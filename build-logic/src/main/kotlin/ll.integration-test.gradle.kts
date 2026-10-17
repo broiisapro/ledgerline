@@ -21,6 +21,12 @@ configurations.named(integrationTest.runtimeOnlyConfigurationName) {
     extendsFrom(configurations.getByName("testRuntimeOnly"))
 }
 
+// Unlike the built-in `test` source set, a custom source set does not see the main output on its
+// own, so both its compile and runtime classpaths need it explicitly.
+dependencies {
+    add(integrationTest.implementationConfigurationName, sourceSets.getByName("main").output)
+}
+
 dependencies {
     "integrationTestImplementation"(platform(libs.findLibrary("testcontainers-bom").get()))
     "integrationTestImplementation"(libs.findLibrary("testcontainers-postgresql").get())

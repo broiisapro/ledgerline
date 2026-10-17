@@ -8,4 +8,44 @@ dependencies {
     implementation(libs.flyway.core)
     implementation(libs.flyway.postgresql)
     implementation(libs.jooq)
+    implementation(libs.postgresql)
+}
+
+// The committed jOOQ classes are a source directory of the main source set, so a plain
+// `./gradlew build` compiles them without Docker.
+sourceSets.getByName("main").java.srcDir("src/generated/java")
+
+// Generation is a separate source set with its own classpath: it needs a throwaway PostgreSQL
+// (Testcontainers), Flyway and the jOOQ code generator, none of which belong on the app classpath.
+val codegen = sourceSets.create("codegen")
+
+configurations.named(codegen.implementationConfigurationName) {
+    extendsFrom(configurations.getByName("implementation"))
+}
+
+dependencies {
+    add(codegen.implementationConfigurationName, platform(libs.testcontainers.bom))
+    add(codegen.implementationConfigurationName, libs.jooq.codegen)
+    add(codegen.implementationConfigurationName, libs.testcontainers)
+    add(codegen.implementationConfigurationName, libs.testcontainers.postgresql)
+}
+
+// The roles script and the image pin are shared with compose.yaml and the integration tests.
+val rolesScript = rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql")
+val postgresImage = "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+
+tasks.register<JavaExec>("jooqCodegen") {
+    group = "build"
+    description = "Regenerates the committed jOOQ classes from the migrations, using a throwaway PostgreSQL."
+    classpath = codegen.runtimeClasspath
+    mainClass.set("dev.ledgerline.db.codegen.JooqCodegen")
+    systemProperty("ledgerline.migrations.dir", layout.projectDirectory.dir("src/main/resources/db/migration").asFile.absolutePath)
+    systemProperty("ledgerline.generated.dir", layout.projectDirectory.dir("src/generated/java").asFile.absolutePath)
+    systemProperty("ledgerline.roles.script", rolesScript.asFile.absolutePath)
+    systemProperty("ledgerline.postgres.image", postgresImage)
+}
+
+tasks.named<Test>("integrationTest") {
+    systemProperty("ledgerline.roles.script", rolesScript.asFile.absolutePath)
+    systemProperty("ledgerline.postgres.image", postgresImage)
 }
