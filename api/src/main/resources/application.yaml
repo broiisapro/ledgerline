@@ -1,0 +1,59 @@
+# Ledgerline API configuration.
+#
+# Only cross-cutting settings live here: server, database, flyway, actuator, logging. Everything
+# that belongs to one workstream goes into application-<area>.yaml and is imported below, so no two
+# agents ever edit the same YAML file (decision A10).
+spring:
+  application:
+    name: ledgerline-api
+  threads:
+    virtual:
+      enabled: true
+  config:
+    import:
+      - classpath:application-ledger.yaml
+      - classpath:application-payments.yaml
+      - classpath:application-idempotency.yaml
+      - classpath:application-outbox.yaml
+      - classpath:application-webhooks.yaml
+      - classpath:application-versioning.yaml
+      - classpath:application-auth.yaml
+      - classpath:application-recon.yaml
+      - classpath:application-sim.yaml
+
+  # The application connects as ledgerline_app, which has DML rights only; the journal tables are
+  # append-only for it (GRANT SELECT, INSERT). Flyway runs as ledgerline_owner, the role that owns
+  # the schema (see docker/postgres/init/01-roles.sql).
+  datasource:
+    url: jdbc:postgresql://${LEDGERLINE_DB_HOST:localhost}:${LEDGERLINE_DB_PORT:5432}/${LEDGERLINE_DB_NAME:ledgerline}
+    username: ${LEDGERLINE_DB_APP_USER:ledgerline_app}
+    password: ${LEDGERLINE_DB_APP_PASSWORD:ledgerline_app}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    url: jdbc:postgresql://${LEDGERLINE_DB_HOST:localhost}:${LEDGERLINE_DB_PORT:5432}/${LEDGERLINE_DB_NAME:ledgerline}
+    user: ${LEDGERLINE_DB_OWNER_USER:ledgerline_owner}
+    password: ${LEDGERLINE_DB_OWNER_PASSWORD:ledgerline_owner}
+  jooq:
+    sql-dialect: postgres
+
+server:
+  port: ${LEDGERLINE_API_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+
+logging:
+  pattern:
+    # request_id comes from the request-id filter; every log line of a request carries it
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{request_id:-}] %logger{36} - %msg%n"

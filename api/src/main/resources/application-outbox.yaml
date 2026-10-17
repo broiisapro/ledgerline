@@ -1,0 +1,6 @@
+# Transactional outbox configuration (workstream C, Epic 03, decision K4).
+ledgerline:
+  outbox:
+    # relay:
+    #   batch-size: 100
+    #   poll-interval-ms: 500

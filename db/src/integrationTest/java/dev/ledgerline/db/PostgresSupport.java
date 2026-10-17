@@ -7,7 +7,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
@@ -27,7 +27,7 @@ final class PostgresSupport {
     static final String APP_PASSWORD = "ledgerline_app_it";
     static final String DATABASE = "ledgerline";
 
-    private static final PostgreSQLContainer<?> POSTGRES;
+    private static final PostgreSQLContainer POSTGRES;
 
     static {
         String image = System.getProperty("ledgerline.postgres.image");
@@ -36,7 +36,7 @@ final class PostgresSupport {
             throw new IllegalStateException("the integrationTest task must set ledgerline.postgres.image "
                     + "and ledgerline.roles.script (see db/build.gradle.kts)");
         }
-        POSTGRES = new PostgreSQLContainer<>(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"))
+        POSTGRES = new PostgreSQLContainer(DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"))
                 .withEnv("LEDGERLINE_DB_OWNER_PASSWORD", OWNER_PASSWORD)
                 .withEnv("LEDGERLINE_DB_APP_PASSWORD", APP_PASSWORD)
                 .withCopyFileToContainer(MountableFile.forHostPath(Path.of(rolesScript)),

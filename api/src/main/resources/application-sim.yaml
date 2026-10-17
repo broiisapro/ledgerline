@@ -1,0 +1,5 @@
+# Demo-mode simulator controls (workstream H, Epic 08): simulated clock, settlement and fault
+# injection. Everything here is inert unless demo mode is on.
+ledgerline:
+  sim:
+    enabled: ${LEDGERLINE_DEMO_MODE:false}

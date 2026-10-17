@@ -40,6 +40,12 @@ val integrationTestTask = tasks.register<Test>("integrationTest") {
     classpath = integrationTest.runtimeClasspath
     shouldRunAfter(tasks.named("test"))
     maxHeapSize = "768m"
+    // The pinned PostgreSQL image (decision S10) and the roles script compose mounts, so every
+    // module's integration tests start the same database as the local stack and cannot drift.
+    systemProperty("ledgerline.postgres.image",
+            "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24")
+    systemProperty("ledgerline.roles.script",
+            rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql").asFile.absolutePath)
 }
 
 tasks.named("check") {

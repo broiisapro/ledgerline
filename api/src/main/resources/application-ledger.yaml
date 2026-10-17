@@ -1,0 +1,8 @@
+# Ledger engine configuration (workstream A, Epic 01). One file per area so two workstreams never
+# edit the same YAML (decision A10); imported by application.yaml.
+ledgerline:
+  ledger:
+    # retry:
+    #   base-delay-ms: 5
+    #   max-delay-ms: 200
+    #   max-attempts: 8

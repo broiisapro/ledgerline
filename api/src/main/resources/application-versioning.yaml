@@ -1,0 +1,4 @@
+# API versioning configuration (workstream C, Epic 03, FR-1.21).
+ledgerline:
+  versioning:
+    default-version: 2026-11-01
