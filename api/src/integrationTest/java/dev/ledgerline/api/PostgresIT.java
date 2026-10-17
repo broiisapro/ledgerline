@@ -1,0 +1,70 @@
+package dev.ledgerline.api;
+
+import java.nio.file.Path;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * Base class for the API's integration tests (PRD section 9): one PostgreSQL container for the whole
+ * test JVM, started with the same roles script compose mounts and the same pinned image.
+ *
+ * <p>{@code @ServiceConnection} is deliberately not used. It wires a single connection as the
+ * container's superuser, and this application needs two roles: Flyway migrates as
+ * {@code ledgerline_owner} (which owns the schema) while the application's datasource connects as
+ * {@code ledgerline_app} (which has DML rights only, and no UPDATE/DELETE/TRUNCATE on the journal).
+ * Wiring both through {@link DynamicPropertySource} is the only way to express that, and it also
+ * means {@code spring.datasource.*} in the tests is exactly what the roles require.
+ */
+@SpringBootTest
+public abstract class PostgresIT {
+
+    static final String OWNER_USER = "ledgerline_owner";
+    static final String OWNER_PASSWORD = "ledgerline_owner_it";
+    static final String APP_USER = "ledgerline_app";
+    static final String APP_PASSWORD = "ledgerline_app_it";
+    static final String DATABASE = "ledgerline";
+
+    private static final PostgreSQLContainer POSTGRES = startPostgres();
+
+    private static PostgreSQLContainer startPostgres() {
+        String image = System.getProperty("ledgerline.postgres.image");
+        String rolesScript = System.getProperty("ledgerline.roles.script");
+        if (image == null || rolesScript == null) {
+            throw new IllegalStateException("the integrationTest task must set ledgerline.postgres.image and "
+                    + "ledgerline.roles.script (see the ll.integration-test convention plugin)");
+        }
+        PostgreSQLContainer container = new PostgreSQLContainer(
+                DockerImageName.parse(image).asCompatibleSubstituteFor("postgres"))
+                .withEnv("LEDGERLINE_DB_OWNER_PASSWORD", OWNER_PASSWORD)
+                .withEnv("LEDGERLINE_DB_APP_PASSWORD", APP_PASSWORD)
+                .withCopyFileToContainer(MountableFile.forHostPath(Path.of(rolesScript)),
+                        "/docker-entrypoint-initdb.d/01-roles.sql");
+        container.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(container::stop));
+        return container;
+    }
+
+    @DynamicPropertySource
+    static void ledgerlineDatabase(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", PostgresIT::jdbcUrl);
+        registry.add("spring.datasource.username", () -> APP_USER);
+        registry.add("spring.datasource.password", () -> APP_PASSWORD);
+        registry.add("spring.flyway.url", PostgresIT::jdbcUrl);
+        registry.add("spring.flyway.user", () -> OWNER_USER);
+        registry.add("spring.flyway.password", () -> OWNER_PASSWORD);
+    }
+
+    static String jdbcUrl() {
+        return "jdbc:postgresql://%s:%d/%s".formatted(POSTGRES.getHost(),
+                POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT), DATABASE);
+    }
+
+    /** A connection as the migration role, for asserting what only it can see (Flyway's history). */
+    static java.sql.Connection asOwner() throws java.sql.SQLException {
+        return java.sql.DriverManager.getConnection(jdbcUrl(), OWNER_USER, OWNER_PASSWORD);
+    }
+}

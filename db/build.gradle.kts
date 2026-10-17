@@ -30,7 +30,8 @@ dependencies {
     add(codegen.implementationConfigurationName, libs.testcontainers.postgresql)
 }
 
-// The roles script and the image pin are shared with compose.yaml and the integration tests.
+// The roles script and the image pin are shared with compose.yaml and the integration tests; the
+// integration test task gets both from the ll.integration-test convention plugin.
 val rolesScript = rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql")
 val postgresImage = "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
 
@@ -41,11 +42,6 @@ tasks.register<JavaExec>("jooqCodegen") {
     mainClass.set("dev.ledgerline.db.codegen.JooqCodegen")
     systemProperty("ledgerline.migrations.dir", layout.projectDirectory.dir("src/main/resources/db/migration").asFile.absolutePath)
     systemProperty("ledgerline.generated.dir", layout.projectDirectory.dir("src/generated/java").asFile.absolutePath)
-    systemProperty("ledgerline.roles.script", rolesScript.asFile.absolutePath)
-    systemProperty("ledgerline.postgres.image", postgresImage)
-}
-
-tasks.named<Test>("integrationTest") {
     systemProperty("ledgerline.roles.script", rolesScript.asFile.absolutePath)
     systemProperty("ledgerline.postgres.image", postgresImage)
 }

@@ -10,7 +10,7 @@ import org.jooq.meta.jaxb.Generator;
 import org.jooq.meta.jaxb.Jdbc;
 import org.jooq.meta.jaxb.Logging;
 import org.jooq.meta.jaxb.Target;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
@@ -40,7 +40,7 @@ public final class JooqCodegen {
         String rolesScript = required("ledgerline.roles.script");
         String image = required("ledgerline.postgres.image");
 
-        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(DockerImageName.parse(image)
+        try (PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse(image)
                 // the pin carries a digest, which Testcontainers cannot recognise on its own
                 .asCompatibleSubstituteFor("postgres"))
                 .withEnv("LEDGERLINE_DB_OWNER_PASSWORD", OWNER_PASSWORD)
