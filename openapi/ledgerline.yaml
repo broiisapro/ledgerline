@@ -2065,7 +2065,7 @@ paths:
                       - refund.succeeded
                     api_version: '2027-02-01'
                     status: enabled
-                    secret: whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw
+                    secret: whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw # gitleaks:allow public reference test vector, not a credential
                     created_at: '2026-10-17T14:03:21Z'
         '400':
           $ref: '#/components/responses/BadRequest400'
@@ -2659,7 +2659,7 @@ paths:
                     display_prefix: sk_test_9fK2
                     status: active
                     default_api_version: '2027-02-01'
-                    secret: sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h
+                    secret: sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h # gitleaks:allow fabricated example in the documented format, not a credential
                     created_at: '2026-10-17T14:03:21Z'
         '400':
           $ref: '#/components/responses/BadRequest400'
@@ -2726,7 +2726,7 @@ paths:
                     display_prefix: sk_test_3wQ8
                     status: active
                     default_api_version: '2027-02-01'
-                    secret: sk_test_3wQ8eR5tY2uI9oP6aS3dF0gH7jK4lZ1x
+                    secret: sk_test_3wQ8eR5tY2uI9oP6aS3dF0gH7jK4lZ1x # gitleaks:allow fabricated example in the documented format, not a credential
                     rolled_at: '2026-10-17T14:10:00Z'
                     created_at: '2026-10-17T14:03:21Z'
         '401':
@@ -5132,7 +5132,7 @@ components:
         secret:
           type: string
           description: The full `sk_test_…` secret. Present only in create and roll responses; shown once.
-          example: sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h
+          example: sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h # gitleaks:allow fabricated example in the documented format, not a credential
         last_used_at:
           type: string
           format: date-time
