@@ -1,0 +1,5 @@
+# Webhook dispatcher configuration (workstream C, Epic 03, FR-1.20).
+ledgerline:
+  webhooks:
+    # tolerance: 5m
+    # schedule-compression-factor: 1

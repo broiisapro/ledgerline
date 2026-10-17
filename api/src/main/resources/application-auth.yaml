@@ -1,0 +1,6 @@
+# Authentication configuration (workstream C, Epic 03, FR-1.22): API keys and dashboard sessions.
+ledgerline:
+  auth:
+    # key-prefix: sk_test_
+    # session:
+    #   cookie-name: ledgerline_session

@@ -1,0 +1,6 @@
+# Payments configuration (workstream E, Epic 03): intents, refunds, disputes, payouts.
+ledgerline:
+  payments:
+    # recovery:
+    #   initial-backoff-ms: 1000
+    #   max-backoff-ms: 60000
