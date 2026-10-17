@@ -1,0 +1,110 @@
+name: ci
+
+# Pull-request pipeline. Jobs: java (build + full test suite) and attribution
+# (scans commits, author/committer emails, PR title and body against the
+# repository variables ATTRIBUTION_DENYLIST and EXPECTED_AUTHOR_EMAIL).
+# The dashboard and openapi jobs are added by the other foundation workstream
+# once this workflow is on main.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: ci-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    name: java
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Build and test
+        run: ./gradlew check --no-daemon
+      - name: Remove containers left behind by the test suite
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker ps -aq --filter label=org.testcontainers=true > "${RUNNER_TEMP}/ledgerline-containers.txt" || true
+          while read -r container; do
+            if [ -n "${container}" ]; then
+              docker rm -f "${container}" >/dev/null
+            fi
+          done < "${RUNNER_TEMP}/ledgerline-containers.txt"
+
+  attribution:
+    name: attribution
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Scan commits, PR title and PR body
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          DENYLIST: ${{ vars.ATTRIBUTION_DENYLIST }}
+          EXPECTED_AUTHOR_EMAIL: ${{ vars.EXPECTED_AUTHOR_EMAIL }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DENYLIST:-}" ]; then
+            echo "repository variable ATTRIBUTION_DENYLIST is not set" >&2
+            exit 1
+          fi
+          if [ -z "${EXPECTED_AUTHOR_EMAIL:-}" ]; then
+            echo "repository variable EXPECTED_AUTHOR_EMAIL is not set" >&2
+            exit 1
+          fi
+
+          patterns="$(mktemp)"
+          printf '%s\n' "${DENYLIST}" | grep -v '^[[:space:]]*$' > "${patterns}"
+          if [ ! -s "${patterns}" ]; then
+            echo "repository variable ATTRIBUTION_DENYLIST has no usable patterns" >&2
+            exit 1
+          fi
+
+          status=0
+          check() {
+            # $1 = label shown in the failure message, $2 = text to scan
+            if [ -n "${2:-}" ] && printf '%s' "${2}" | grep -Eiq -f "${patterns}"; then
+              echo "$1 matches a disallowed pattern" >&2
+              status=1
+            fi
+          }
+
+          for sha in $(git rev-list --no-merges "origin/${BASE_REF}..HEAD"); do
+            check "commit ${sha} message" "$(git show -s --format=%B "${sha}")"
+            author="$(git show -s --format=%ae "${sha}")"
+            committer="$(git show -s --format=%ce "${sha}")"
+            check "commit ${sha} author email <${author}>" "${author}"
+            check "commit ${sha} committer email <${committer}>" "${committer}"
+            if [ "${author}" != "${EXPECTED_AUTHOR_EMAIL}" ]; then
+              echo "commit ${sha} author email <${author}> is not the expected identity" >&2
+              status=1
+            fi
+            if [ "${committer}" != "${EXPECTED_AUTHOR_EMAIL}" ]; then
+              echo "commit ${sha} committer email <${committer}> is not the expected identity" >&2
+              status=1
+            fi
+          done
+
+          check "PR title" "${PR_TITLE:-}"
+          check "PR body" "${PR_BODY:-}"
+
+          if [ "${status}" -ne 0 ]; then
+            echo "attribution scan failed" >&2
+            exit 1
+          fi
+          echo "attribution scan passed"
