@@ -1,0 +1,17 @@
+# gitleaks configuration for Ledgerline.
+#
+# Ledgerline is a simulation, so the contract documents test values on purpose: the webhook
+# secret example is the public reference vector from the Standard Webhooks test suite, and the
+# API key examples are fabricated strings in the documented sk_test_ format. Those lines carry
+# inline `gitleaks:allow` markers in openapi/ledgerline.yaml.
+#
+# The two entries below are generated from that spec by `pnpm openapi:types` and
+# `pnpm -C dashboard mocks:generate`. CI requires both to regenerate byte-identically, so they
+# cannot carry markers of their own; the allowlist keeps full-history scans at zero findings
+# without weakening any other rule or path.
+[[allowlists]]
+description = "Documented test vectors copied into the generated contract artifacts"
+paths = [
+  '''dashboard/src/api/schema\.d\.ts''',
+  '''dashboard/src/mocks/handlers\.generated\.ts''',
+]

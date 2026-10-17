@@ -116,7 +116,7 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - name: Lint the OpenAPI contract
+      - name: Lint the contract and check the generated types for drift
         shell: bash
         run: |
           set -euo pipefail
@@ -125,3 +125,25 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
           pnpm openapi:lint
+          pnpm openapi:types
+          git diff --exit-code dashboard/src/api/schema.d.ts
+
+  dashboard:
+    name: dashboard
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Lint, typecheck, test and build the dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(fnm env)"
+          fnm use
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm -C dashboard lint
+          pnpm -C dashboard typecheck
+          pnpm -C dashboard test
+          pnpm -C dashboard build
