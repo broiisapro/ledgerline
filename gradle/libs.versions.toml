@@ -1,0 +1,83 @@
+# Ledgerline version catalog: every dependency version used by the build lives here.
+#
+# Versions of jOOQ, Flyway, JUnit, Testcontainers, Jackson 3, Spring Security,
+# Micrometer and Awaitility are managed by the Spring Boot BOM
+# (org.springframework.boot:spring-boot-dependencies) and are deliberately not
+# pinned a second time in this file, so they can never diverge from the BOM.
+# Testcontainers is additionally pinned via its own BOM (decision S6).
+
+[versions]
+spring-boot = "4.1.1"
+springdoc = "3.1.1"
+testcontainers = "2.0.5"
+jetcheck = "0.3.0"
+archunit = "1.5.1"
+openapi-validator = "3.0.0"
+gatling = "3.16.0"
+bouncycastle = "1.86"
+
+[libraries]
+# --- platform ---
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+
+# --- Spring Boot starters (modular, Boot 4) ---
+spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
+spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
+spring-boot-starter-jdbc = { module = "org.springframework.boot:spring-boot-starter-jdbc" }
+spring-boot-starter-jooq = { module = "org.springframework.boot:spring-boot-starter-jooq" }
+spring-boot-starter-jooq-test = { module = "org.springframework.boot:spring-boot-starter-jooq-test" }
+spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
+spring-boot-starter-flyway-test = { module = "org.springframework.boot:spring-boot-starter-flyway-test" }
+spring-boot-starter-jackson = { module = "org.springframework.boot:spring-boot-starter-jackson" }
+spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+spring-boot-starter-security = { module = "org.springframework.boot:spring-boot-starter-security" }
+spring-boot-starter-security-test = { module = "org.springframework.boot:spring-boot-starter-security-test" }
+spring-boot-starter-restclient = { module = "org.springframework.boot:spring-boot-starter-restclient" }
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }
+micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
+
+# --- persistence ---
+jooq = { module = "org.jooq:jooq" }
+jooq-meta = { module = "org.jooq:jooq-meta" }
+jooq-codegen = { module = "org.jooq:jooq-codegen" }
+flyway-core = { module = "org.flywaydb:flyway-core" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+postgresql = { module = "org.postgresql:postgresql" }
+
+# --- serialization (Jackson 3 keeps com.fasterxml.jackson.annotation) ---
+jackson-databind = { module = "tools.jackson.core:jackson-databind" }
+
+# --- test ---
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version.ref = "testcontainers" }
+testcontainers = { module = "org.testcontainers:testcontainers" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter" }
+jetcheck = { module = "org.jetbrains:jetCheck", version.ref = "jetcheck" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
+archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+openapi-request-validator-mockmvc = { module = "com.atlassian.oai:openapi-request-validator-mockmvc", version.ref = "openapi-validator" }
+awaitility = { module = "org.awaitility:awaitility" }
+
+# --- load test (Epic 06) ---
+gatling-core = { module = "io.gatling:gatling-core", version.ref = "gatling" }
+gatling-core-java = { module = "io.gatling:gatling-core-java", version.ref = "gatling" }
+gatling-app = { module = "io.gatling:gatling-app", version.ref = "gatling" }
+gatling-charts-highcharts = { module = "io.gatling.highcharts:gatling-charts-highcharts", version.ref = "gatling" }
+
+# --- security ---
+bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+
+# --- API docs ---
+springdoc-openapi-starter-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+ll-java = { id = "ll.java" }
+ll-spring-app = { id = "ll.spring-app" }
+ll-integration-test = { id = "ll.integration-test" }
+ll-property-test = { id = "ll.property-test" }

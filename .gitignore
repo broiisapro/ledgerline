@@ -15,6 +15,9 @@ build/
 *.log
 hs_err_pid*
 
+# Kotlin DSL
+.kotlin/
+
 # Node
 node_modules/
 dist/
