@@ -127,6 +127,16 @@ jobs:
           pnpm openapi:lint
           pnpm openapi:types
           git diff --exit-code dashboard/src/api/schema.d.ts
+      - name: Regenerate the jOOQ classes and fail on drift
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :db:jooqCodegen --no-daemon
+          if [ -n "$(git status --porcelain db/)" ]; then
+            echo "db/ changed after :db:jooqCodegen; commit the regenerated classes" >&2
+            git status --porcelain db/
+            exit 1
+          fi
 
   dashboard:
     name: dashboard
