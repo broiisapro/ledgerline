@@ -1,0 +1,48 @@
+# Ledgerline local stack.
+#
+# Wave 0 ships Postgres only; the api, processor-sim, webhook-sink and seed services are added by
+# later epics and are shown as commented placeholders at the bottom so their shape is agreed.
+#
+# Passwords and ports come from .env (see .env.example). Every image is pinned by tag *and* index
+# digest, and every image is linux/arm64 (decision S10).
+name: ledgerline
+
+services:
+  postgres:
+    image: postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LEDGERLINE_DB_SUPERUSER_PASSWORD:-postgres}
+      POSTGRES_DB: ${LEDGERLINE_DB_NAME:-ledgerline}
+      # read by docker/postgres/init/01-roles.sql
+      LEDGERLINE_DB_OWNER_PASSWORD: ${LEDGERLINE_DB_OWNER_PASSWORD:-ledgerline_owner}
+      LEDGERLINE_DB_APP_PASSWORD: ${LEDGERLINE_DB_APP_PASSWORD:-ledgerline_app}
+    ports:
+      - "${LEDGERLINE_DB_PORT:-5432}:5432"
+    volumes:
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${LEDGERLINE_DB_NAME:-ledgerline}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    # Several agents, four CI runners and Docker share this machine (PRD section 8).
+    mem_limit: 512m
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+
+# Added later, in the epic that owns them:
+#
+#   processor-sim:   image built from docker/Dockerfile.sim  (Epic 02)
+#                    environment: PROCESSOR_SIM_SEED, PROCESSOR_SIM_* injection rates
+#                    healthcheck: GET /actuator/health
+#   api:             image built from docker/Dockerfile.api  (Epic 08), depends_on postgres healthy
+#                    environment: SPRING_DATASOURCE_* (ledgerline_app), LEDGERLINE_PROCESSOR_MODE,
+#                                 LEDGERLINE_DEMO_MODE, LEDGERLINE_DB_OWNER_PASSWORD (Flyway)
+#                    mem_limit: 768m, port ${LEDGERLINE_API_PORT:-8080}:8080
+#   webhook-sink:    built from tools/webhook-sink      (Epic 03), port ${WEBHOOK_SINK_PORT:-8090}:8090
+#   seed:            one-shot seeding of the demo merchant (Epic 08), depends_on api healthy
