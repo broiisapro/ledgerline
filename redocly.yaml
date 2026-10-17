@@ -1,0 +1,15 @@
+# Redocly lint configuration for the design-first contract in openapi/ledgerline.yaml.
+extends:
+  - recommended
+rules:
+  # The API really is served from http://localhost:8080 in the compose stack (and from the
+  # API origin once hosted); the hosted hostname is only known at ship time. The rule exists to
+  # catch leftover example.com placeholders, so it is turned off for this spec instead of
+  # inventing a hostname that does not resolve yet.
+  no-server-example.com: off
+
+  # The per-event webhook payload schemas (PaymentIntentSucceededEvent, …) are published for
+  # consumers but are not referenced by any operation: the events feed returns the generic
+  # `Event` envelope and webhook bodies are rendered by the dispatcher, not by an endpoint in
+  # this spec. Keep them published, so keep the unused-components rule off.
+  no-unused-components: off

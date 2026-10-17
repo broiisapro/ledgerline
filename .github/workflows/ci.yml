@@ -108,3 +108,20 @@ jobs:
             exit 1
           fi
           echo "attribution scan passed"
+
+  openapi:
+    name: openapi
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Lint the OpenAPI contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(fnm env)"
+          fnm use
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm openapi:lint
