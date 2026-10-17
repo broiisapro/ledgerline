@@ -1,0 +1,30 @@
+# Orchestration and agent worktrees (never committed)
+.orchestration/
+.worktrees/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Gradle / Java
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+*.log
+hs_err_pid*
+
+# Node
+node_modules/
+dist/
+coverage/
+.pnpm-store/
+playwright-report/
+test-results/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
