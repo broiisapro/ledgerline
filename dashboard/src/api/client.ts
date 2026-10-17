@@ -1,0 +1,47 @@
+import createClient from "openapi-fetch";
+
+import type { paths } from "./schema";
+
+/**
+ * The typed client. Every request and response shape comes from `schema.d.ts`, which is produced
+ * from `openapi/ledgerline.yaml` by `pnpm openapi:types`; nothing in this app hand-writes an API
+ * type.
+ *
+ * - No `baseUrl`: requests are same-origin. In development `vite.config.ts` proxies `/v1` and
+ *   `/auth` to the compose API; in production the SPA is served from the API origin.
+ * - `credentials: "include"` sends the `ll_session` cookie used by `/auth/*` and `/v1/api_keys`.
+ * - Every mutating request carries an `Idempotency-Key` when the caller did not set one, and the
+ *   `Ledgerline-Version` header pins the representation documented in the contract.
+ */
+/**
+ * Requests are same-origin. The origin is read at module load because a relative URL cannot be
+ * resolved by every fetch implementation (jsdom under Vitest is one); in the browser this is
+ * simply the page origin, and in development `vite.config.ts` proxies `/v1` and `/auth` to the
+ * compose API. In production the SPA is served from the API origin.
+ */
+const sameOrigin =
+  typeof window !== "undefined" && window.location.origin !== "null" ? window.location.origin : undefined;
+
+export const api = createClient<paths>({
+  baseUrl: sameOrigin,
+  credentials: "include",
+  // openapi-fetch captures `globalThis.fetch` when the client is created; resolve it per request
+  // instead so interceptors installed after module load (MSW in tests and dev) see the calls.
+  fetch: (request: Request) => globalThis.fetch(request),
+});
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export const API_VERSION = "2027-02-01";
+
+api.use({
+  onRequest({ request }) {
+    if (!request.headers.has("Ledgerline-Version")) {
+      request.headers.set("Ledgerline-Version", API_VERSION);
+    }
+    if (MUTATING_METHODS.has(request.method.toUpperCase()) && !request.headers.has("Idempotency-Key")) {
+      request.headers.set("Idempotency-Key", crypto.randomUUID());
+    }
+    return request;
+  },
+});
