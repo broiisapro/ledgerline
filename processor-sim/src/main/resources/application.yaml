@@ -1,0 +1,38 @@
+# Simulated processor and bank rail.
+#
+# The engine is a library; this app is the HTTP face of it (FR-1.13), used in compose and by the
+# contract tests. It talks to no database.
+spring:
+  application:
+    name: ledgerline-processor-sim
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PROCESSOR_SIM_PORT:8081}
+  shutdown: graceful
+
+# Deterministic fault injection (FR-1.13): latency, declines, timeouts, 5xx and settlement
+# corruption are all derived from this seed, so a failing run can be replayed exactly.
+processor-sim:
+  seed: ${PROCESSOR_SIM_SEED:20261017}
+  injection:
+    # latency-p50-ms: 20
+    # latency-p99-ms: 150
+    # decline-rate: 0.05
+    # timeout-rate: 0.01
+    # error-rate: 0.0
+    # settlement:
+    #   drop-rate: 0.0
+    #   duplicate-rate: 0.0
+    #   amount-skew-minor: 0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized

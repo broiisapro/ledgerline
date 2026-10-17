@@ -1,0 +1,63 @@
+# Ledgerline test card allowlist (PRD section 6, FR-1.11, decision A11).
+#
+# Ledgerline is a simulation: only the cards and tokens below are accepted, and any other number is
+# rejected with `400 test_mode_only`. A card number is never persisted and never logged - only
+# `brand` and the last four digits reach the database, and the CVC is checked in memory only.
+#
+# Format
+# ------
+#   version        1 (bump when the shape changes)
+#   cards[]        the accepted test PANs
+#     brand         value stored as `pm_brand` (visa, mastercard, amex)
+#     pan           the full test number; use only numbers published for testing
+#     behaviour     success | decline_generic | decline_insufficient_funds |
+#                   dispute_after_success | timeout
+#     decline_code  the code returned when behaviour is a decline, otherwise null
+#   tokens[]       the shorthand a client may send instead of a PAN
+#     token         `pm_test_...`
+#     behaviour     as above
+#     decline_code  as above
+#
+# A `timeout` charge succeeds on the rail and hangs the caller past its client timeout, which is how
+# FR-1.14's unknown-outcome recovery is exercised; the engine never charges twice for one key.
+
+version: 1
+
+cards:
+  - brand: visa
+    pan: '4242424242424242'
+    behaviour: success
+    decline_code: null
+  - brand: visa
+    pan: '4000000000000002'
+    behaviour: decline_generic
+    decline_code: card_declined
+  - brand: visa
+    pan: '4000000000009995'
+    behaviour: decline_insufficient_funds
+    decline_code: insufficient_funds
+  - brand: visa
+    pan: '4000000000000259'
+    behaviour: dispute_after_success
+    decline_code: null
+  - brand: visa
+    pan: '4000000000000119'
+    behaviour: timeout
+    decline_code: null
+
+tokens:
+  - token: pm_test_visa
+    behaviour: success
+    decline_code: null
+  - token: pm_test_decline_generic
+    behaviour: decline_generic
+    decline_code: card_declined
+  - token: pm_test_decline_insufficient_funds
+    behaviour: decline_insufficient_funds
+    decline_code: insufficient_funds
+  - token: pm_test_timeout
+    behaviour: timeout
+    decline_code: null
+  - token: pm_test_dispute
+    behaviour: dispute_after_success
+    decline_code: null
