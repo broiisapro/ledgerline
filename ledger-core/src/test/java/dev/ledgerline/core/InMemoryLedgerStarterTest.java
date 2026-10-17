@@ -78,6 +78,7 @@ class InMemoryLedgerStarterTest {
         assertTrue(posted.entry().balanced());
         assertFalse(posted.overdrawnByForcedEntry());
         assertEquals(START, posted.entry().effectiveAt());
+        assertEquals(START, posted.entry().createdAt());
 
         Balances merchantBalances = ledger.balances(merchant.id());
         assertEquals(0, merchantBalances.posted(), "a capture sits in the PENDING layer");
@@ -348,6 +349,8 @@ class InMemoryLedgerStarterTest {
         assertEquals(NormalSide.CREDIT, merchant.normalSide());
         assertEquals(NormalSide.DEBIT, cash.normalSide());
         assertEquals(NormalSide.CREDIT, feeRevenue.normalSide());
+        assertEquals("credit", merchant.normalSide().wireName());
+        assertEquals("debit", NormalSide.DEBIT.wireName());
         assertEquals(Money.of(0, CurrencyCode.CAD), cash.overdraftLimit());
         assertThrows(IllegalArgumentException.class,
                 () -> ledger.balances(LedgerFixtures.accountId(777)));

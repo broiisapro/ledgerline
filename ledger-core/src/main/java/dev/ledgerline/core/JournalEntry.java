@@ -11,17 +11,20 @@ import java.util.Optional;
  * posting a reversal (FR-1.3), never by updating or deleting one.
  *
  * <p>{@code effectiveAt} is server-assigned as {@code max(now, last_effective_at of every touched
- * account)} so that each account's history is monotone (FR-1.7).
+ * account)} so that each account's history is monotone (FR-1.7); {@code createdAt} is the instant
+ * the entry was written, which is what the API and the row expose as creation time. A reversal is
+ * found from its target through the {@code reverses} link of the reversal entry.
  */
 public record JournalEntry(EntryId id, EntryType type, String description, Instant effectiveAt,
-                           Optional<EntryId> reverses, String reversalReason, boolean forced,
-                           Map<String, String> metadata, List<Posting> postings) {
+                           Instant createdAt, Optional<EntryId> reverses, String reversalReason,
+                           boolean forced, Map<String, String> metadata, List<Posting> postings) {
 
     public JournalEntry {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(description, "description");
         Objects.requireNonNull(effectiveAt, "effectiveAt");
+        Objects.requireNonNull(createdAt, "createdAt");
         reverses = Objects.requireNonNull(reverses, "reverses");
         reversalReason = reversalReason == null ? "" : reversalReason;
         metadata = Map.copyOf(Objects.requireNonNull(metadata, "metadata"));

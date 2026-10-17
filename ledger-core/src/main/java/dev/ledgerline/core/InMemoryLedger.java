@@ -258,8 +258,8 @@ public final class InMemoryLedger implements LedgerService {
                 .map(request -> new Posting(id, request.account(), request.amountMinor(), request.currency(),
                         request.layer(), effectiveAt))
                 .toList();
-        JournalEntry entry = new JournalEntry(id, type, description, effectiveAt, reverses, reversalReason,
-                forced, metadata, postings);
+        JournalEntry entry = new JournalEntry(id, type, description, effectiveAt, clock.instant(), reverses,
+                reversalReason, forced, metadata, postings);
         entries.put(id, entry);
         Map<AccountId, Deltas> deltas = deltasByAccount(postings);
         deltas.forEach((accountId, accountDeltas) -> {
