@@ -1,0 +1,5331 @@
+openapi: 3.0.3
+info:
+  title: Ledgerline API
+  version: '2027-02-01'
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  description: |
+    Ledgerline is a simulated double-entry ledger and payments API for merchants.
+
+    ## Compliance boundary
+
+    Ledgerline is a simulation. It never touches real card data, real money, or a real payment
+    network. It accepts only a fixed allowlist of documented test card numbers and test
+    payment-method tokens. Any other card number gets a `400` with error code `test_mode_only`.
+    Card numbers are never persisted or logged, only brand and last four digits. Nothing in this
+    project is in PCI DSS scope, and the project makes no claim of PCI compliance.
+
+    ## Authentication
+
+    API requests authenticate with `Authorization: Bearer sk_test_<32 random base62 characters>`.
+    Keys are created in the dashboard, shown in full only once, and can be rolled or revoked.
+    Dashboard endpoints (`/v1/api_keys`, `/sim-control/*`) and `/auth/*` use the `ll_session`
+    session cookie instead; the cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when the
+    service is served over HTTPS.
+
+    ## Idempotency
+
+    Every mutating `POST` under `/v1` requires an `Idempotency-Key` header (1-255 characters,
+    an RFC 8941 `sf-string` or a bare token). Keys are scoped per merchant and **expire after
+    24 hours**; after expiry a key may be reused. Replaying a completed request returns the
+    byte-identical stored status, allowlisted headers and body, plus `Idempotent-Replayed: true`.
+    A key seen with a different request fingerprint fails with `422 idempotency_key_reused`, and
+    a key whose original request is still in flight fails with `409 idempotency_request_in_progress`.
+    The stored response commits in the same database transaction as the business effect.
+    See draft-ietf-httpapi-idempotency-key-header-07.
+
+    ## Versioning
+
+    Behaviour is selected by the optional `Ledgerline-Version` header (date format). Each API key
+    has a default version pinned at creation. Two versions ship in Phase 1:
+
+    - `2026-11-01`: timestamps are Unix seconds (integers), and payment intents carry
+      `amount_refunded_minor` (integer minor units).
+    - `2027-02-01` (the representation documented by this spec): timestamps are RFC 3339 strings,
+      and payment intents carry `refunds: {total_minor, count}` instead of `amount_refunded_minor`.
+
+    Unknown versions are rejected with `400 unknown_api_version`. Webhook payloads render at the
+    endpoint's pinned version.
+
+    ## Webhooks
+
+    Deliveries follow the Standard Webhooks specification. Every request carries three headers:
+    `webhook-id` (the event id, also the delivery's dedupe key), `webhook-timestamp` (Unix
+    seconds), and `webhook-signature` (`v1,<base64(HMAC-SHA256(secret, "{id}.{timestamp}.{raw body}"))>`).
+    Secrets are returned once when an endpoint is created and are prefixed `whsec_`. Receivers
+    must verify against the **raw request bytes**, compare signatures in constant time, and reject
+    timestamps more than 5 minutes in the past or future. A reference consumer using the official
+    `standardwebhooks` library lives in `tools/webhook-sink` and verifies the signatures this API
+    produces:
+
+    ```js
+    import { Webhook } from "standardwebhooks";
+
+    const wh = new Webhook(process.env.WEBHOOK_SECRET); // whsec_… (full secret)
+    const event = wh.verify(rawBody, {
+      "webhook-id": req.headers["webhook-id"],
+      "webhook-timestamp": req.headers["webhook-timestamp"],
+      "webhook-signature": req.headers["webhook-signature"],
+    });
+    ```
+
+    Delivery attempts are logged and retried on a fixed schedule; `GET /v1/webhook_endpoints/{id}/deliveries`
+    lists them and `POST /v1/webhook_deliveries/{id}/retry` re-sends with the same `webhook-id`.
+
+    ## Money representation
+
+    All amounts are integer minor units (`format: int64`) with an ISO 4217 currency code. The
+    minor-unit exponent of each supported currency is published as the root extension
+    `x-currency-exponents`. Postings are signed, debit positive and credit negative; normal-side
+    presentation happens only at this API boundary.
+
+    ## Errors
+
+    Every error is RFC 9457 `application/problem+json` with `type`, `title`, `status`, `code`,
+    `detail` and `request_id`. Cross-merchant access returns `404` (never `403`, to avoid leaking
+    the existence of another merchant's objects).
+x-currency-exponents:
+  CAD: 2
+  USD: 2
+  EUR: 2
+  JPY: 0
+servers:
+  - url: http://localhost:8080
+    description: Local Docker Compose stack
+tags:
+  - name: Ledger accounts
+    description: Chart of accounts and per-account balances.
+  - name: Journal entries
+    description: Balanced, append-only journal entries, transfers and reversals.
+  - name: Holds
+    description: Encumbrances (auth holds) that can be released or captured.
+  - name: Reporting
+    description: Trial balance and ledger integrity checks.
+  - name: FX
+    description: Multi-currency quotes and conversions.
+  - name: Payment intents
+    description: Payment lifecycle, confirmation with test cards, and the payment timeline.
+  - name: Refunds
+    description: Full and partial refunds of captured payments.
+  - name: Balances
+    description: Merchant-level pending, posted and available balances.
+  - name: Payouts
+    description: Manual and scheduled payouts to the merchant's bank account.
+  - name: Webhook endpoints
+    description: Webhook endpoint registration and delivery logs.
+  - name: Events
+    description: The event feed that fans out to webhook deliveries.
+  - name: Reconciliation
+    description: Settlement-file reconciliation runs, breaks and CSV export.
+  - name: API keys
+    description: Dashboard-only management of merchant API keys.
+  - name: Auth
+    description: Dashboard session login, logout and current user.
+  - name: Simulator
+    description: Demo-mode controls for the simulated clock, settlement file and fault injection.
+paths:
+  /v1/ledger/accounts:
+    post:
+      operationId: createLedgerAccount
+      tags: [Ledger accounts]
+      summary: Create a ledger account
+      description: >-
+        Creates an account in the merchant's chart of accounts. The account's normal side is
+        derived from its type (ASSET/EXPENSE are debit-normal; LIABILITY/EQUITY/REVENUE are
+        credit-normal). Type and currency are immutable after creation.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+            examples:
+              liability:
+                summary: A CAD merchant balance account
+                value:
+                  type: LIABILITY
+                  currency: CAD
+                  name: merchant_balance
+                  metadata:
+                    owner: demo
+      responses:
+        '201':
+          description: The account was created.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+              examples:
+                created:
+                  value:
+                    id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: LIABILITY
+                    normal_side: credit
+                    currency: CAD
+                    name: merchant_balance
+                    overdraft_limit_minor: 0
+                    metadata:
+                      owner: demo
+                    created_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+    get:
+      operationId: listLedgerAccounts
+      tags: [Ledger accounts]
+      summary: List ledger accounts
+      description: Lists the merchant's accounts, newest first.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: currency
+          in: query
+          description: Only return accounts in this currency.
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - name: type
+          in: query
+          description: Only return accounts of this type.
+          schema:
+            $ref: '#/components/schemas/AccountType'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        type: LIABILITY
+                        normal_side: credit
+                        currency: CAD
+                        name: merchant_balance
+                        overdraft_limit_minor: 0
+                        metadata:
+                          owner: demo
+                        created_at: '2026-10-17T14:03:21Z'
+                      - id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        type: ASSET
+                        normal_side: debit
+                        currency: CAD
+                        name: processor_receivable
+                        overdraft_limit_minor: 0
+                        metadata: {}
+                        created_at: '2026-10-17T14:03:21Z'
+                    next_cursor: cur_vav8qg9xm8hqznbhb4xmm1k47f
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/ledger/accounts/{id}:
+    get:
+      operationId: getLedgerAccount
+      tags: [Ledger accounts]
+      summary: Get a ledger account
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/AccountIdPath'
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+              examples:
+                found:
+                  value:
+                    id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: LIABILITY
+                    normal_side: credit
+                    currency: CAD
+                    name: merchant_balance
+                    overdraft_limit_minor: 0
+                    metadata:
+                      owner: demo
+                    created_at: '2026-10-17T14:03:21Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/ledger/accounts/{id}/balances:
+    get:
+      operationId: getLedgerAccountBalances
+      tags: [Ledger accounts]
+      summary: Get an account's balances, optionally as of a past instant
+      description: >-
+        Returns the account's POSTED, PENDING and available balances in normal-side presentation
+        (positive when the account holds its normal balance). `posted` is the sum of POSTED-layer
+        postings; `pending` is the sum of POSTED and PENDING postings; `available` is the sum of
+        POSTED postings minus the absolute ENCUMBERED total. With `as_of`, only postings whose
+        `effective_at` is less than or equal to `as_of` are counted (inclusive boundary).
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/AccountIdPath'
+        - name: as_of
+          in: query
+          description: RFC 3339 instant; the boundary is inclusive.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-10-16T00:00:00Z'
+      responses:
+        '200':
+          description: The account's balances.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Balances'
+              examples:
+                current:
+                  value:
+                    account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    currency: CAD
+                    posted_minor: 125000
+                    pending_minor: 142500
+                    available_minor: 125000
+                    version: 7
+                    as_of: '2026-10-17T14:03:21Z'
+                asOf:
+                  value:
+                    account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    currency: CAD
+                    posted_minor: 100000
+                    pending_minor: 100000
+                    available_minor: 100000
+                    version: 5
+                    as_of: '2026-10-16T00:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/ledger/entries:
+    post:
+      operationId: createJournalEntry
+      tags: [Journal entries]
+      summary: Post a balanced journal entry
+      description: >-
+        Posts 2-100 postings as one immutable journal entry. Every currency and layer group must
+        sum to zero, each posting's currency must match its account's currency, and no posting
+        amount may be zero. The entry and the account balance projection commit together under
+        optimistic concurrency; the same rules are enforced again by a deferred constraint
+        trigger at commit time.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJournalEntryRequest'
+            examples:
+              transfer:
+                summary: A two-posting POSTED-layer transfer
+                value:
+                  type: TRANSFER
+                  description: Move 10.00 CAD from receivable to merchant balance
+                  postings:
+                    - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                      amount_minor: 1000
+                      currency: CAD
+                      layer: POSTED
+                    - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                      amount_minor: -1000
+                      currency: CAD
+                      layer: POSTED
+      responses:
+        '201':
+          description: The entry was posted.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntry'
+              examples:
+                posted:
+                  value:
+                    id: je_tk70ze99cwj132w1jws193rpye
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: TRANSFER
+                    description: Move 10.00 CAD from receivable to merchant balance
+                    effective_at: '2026-10-17T14:03:21Z'
+                    created_at: '2026-10-17T14:03:21Z'
+                    postings:
+                      - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: 1000
+                      - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: -1000
+                    metadata: {}
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '422':
+          description: >-
+            The entry was rejected by the ledger: `unbalanced_entry` when a currency or layer
+            group does not sum to zero, `currency_mismatch` when a posting's currency differs
+            from its account's, `zero_amount` when a posting amount is zero, or
+            `insufficient_funds` when a posting would take an account below its overdraft limit.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                unbalancedEntry:
+                  value:
+                    type: https://ledgerline.test/problems/unbalanced_entry
+                    title: Unbalanced entry
+                    status: 422
+                    code: unbalanced_entry
+                    detail: CAD POSTED postings sum to 1000; every currency and layer group must sum to zero.
+                    request_id: req_8f3c1d2e
+                currencyMismatch:
+                  value:
+                    type: https://ledgerline.test/problems/currency_mismatch
+                    title: Currency mismatch
+                    status: 422
+                    code: currency_mismatch
+                    detail: Posting currency USD does not match account acct_nzrafkmpsmvkq48bptr2jjkakv currency CAD.
+                    request_id: req_8f3c1d2e
+                zeroAmount:
+                  value:
+                    type: https://ledgerline.test/problems/zero_amount
+                    title: Zero posting amount
+                    status: 422
+                    code: zero_amount
+                    detail: Posting amounts must be non-zero integers in minor units.
+                    request_id: req_8f3c1d2e
+                insufficientFunds:
+                  value:
+                    type: https://ledgerline.test/problems/insufficient_funds
+                    title: Insufficient funds
+                    status: 422
+                    code: insufficient_funds
+                    detail: Account acct_h1wb7znbys5bbagmw80mb05qmr would fall below its overdraft limit.
+                    request_id: req_8f3c1d2e
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable503'
+    get:
+      operationId: listJournalEntries
+      tags: [Journal entries]
+      summary: List journal entries
+      description: Lists journal entries newest first, optionally filtered by account, type or time range.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: account_id
+          in: query
+          description: Only return entries that touch this account.
+          schema:
+            $ref: '#/components/schemas/AccountId'
+        - name: type
+          in: query
+          description: Only return entries of this type.
+          schema:
+            $ref: '#/components/schemas/EntryType'
+        - name: from
+          in: query
+          description: Only return entries with `effective_at` greater than or equal to this instant.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Only return entries with `effective_at` less than or equal to this instant.
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of journal entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntryList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: je_tk70ze99cwj132w1jws193rpye
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        type: TRANSFER
+                        description: Move 10.00 CAD from receivable to merchant balance
+                        effective_at: '2026-10-17T14:03:21Z'
+                        created_at: '2026-10-17T14:03:21Z'
+                        postings:
+                          - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                            currency: CAD
+                            layer: POSTED
+                            amount_minor: 1000
+                          - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                            currency: CAD
+                            layer: POSTED
+                            amount_minor: -1000
+                        metadata: {}
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/ledger/entries/{id}:
+    get:
+      operationId: getJournalEntry
+      tags: [Journal entries]
+      summary: Get a journal entry
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/EntryIdPath'
+      responses:
+        '200':
+          description: The journal entry with all of its postings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntry'
+              examples:
+                found:
+                  value:
+                    id: je_tk70ze99cwj132w1jws193rpye
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: TRANSFER
+                    description: Move 10.00 CAD from receivable to merchant balance
+                    effective_at: '2026-10-17T14:03:21Z'
+                    created_at: '2026-10-17T14:03:21Z'
+                    postings:
+                      - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: 1000
+                      - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: -1000
+                    metadata: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/ledger/entries/{id}/reverse:
+    post:
+      operationId: reverseJournalEntry
+      tags: [Journal entries]
+      summary: Reverse a journal entry
+      description: >-
+        Writes a new entry with the negated postings of the original entry and links the two.
+        An entry can be reversed at most once; the original is never modified.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/EntryIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReverseJournalEntryRequest'
+            examples:
+              reason:
+                value:
+                  reason: Duplicate of je_cy6pqtxvqyzyy8pw0wj51zpjpq
+      responses:
+        '201':
+          description: The reversal entry.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntry'
+              examples:
+                reversed:
+                  value:
+                    id: je_cy6pqtxvqyzyy8pw0wj51zpjpq
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: REVERSAL
+                    description: 'Reversal: Duplicate of je_cy6pqtxvqyzyy8pw0wj51zpjpq'
+                    effective_at: '2026-10-17T14:05:00Z'
+                    created_at: '2026-10-17T14:05:00Z'
+                    reverses_entry_id: je_tk70ze99cwj132w1jws193rpye
+                    postings:
+                      - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: -1000
+                      - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: 1000
+                    metadata: {}
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable503'
+  /v1/ledger/transfers:
+    post:
+      operationId: createTransfer
+      tags: [Journal entries]
+      summary: Transfer between two accounts
+      description: >-
+        Convenience endpoint that posts a two-posting POSTED-layer entry (debit `from_account`,
+        credit `to_account`) under the same balance and concurrency rules as
+        `POST /v1/ledger/entries`.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTransferRequest'
+            examples:
+              transfer:
+                value:
+                  from_account: acct_nzrafkmpsmvkq48bptr2jjkakv
+                  to_account: acct_h1wb7znbys5bbagmw80mb05qmr
+                  amount_minor: 2500
+                  currency: CAD
+                  description: Payout of available funds
+      responses:
+        '201':
+          description: The transfer entry was posted.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntry'
+              examples:
+                posted:
+                  value:
+                    id: je_wrryq78ck77vvncxg4xxvssyhv
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: TRANSFER
+                    description: Payout of available funds
+                    effective_at: '2026-10-17T15:00:00Z'
+                    created_at: '2026-10-17T15:00:00Z'
+                    postings:
+                      - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: 2500
+                      - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: -2500
+                    metadata: {}
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '422':
+          description: >-
+            The transfer was rejected: `insufficient_funds` when the source account's available
+            balance would fall below its overdraft limit, or `currency_mismatch` when the
+            transfer currency differs from an account's currency.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                insufficientFunds:
+                  value:
+                    type: https://ledgerline.test/problems/insufficient_funds
+                    title: Insufficient funds
+                    status: 422
+                    code: insufficient_funds
+                    detail: Account acct_nzrafkmpsmvkq48bptr2jjkakv would fall below its overdraft limit.
+                    request_id: req_8f3c1d2e
+                currencyMismatch:
+                  value:
+                    type: https://ledgerline.test/problems/currency_mismatch
+                    title: Currency mismatch
+                    status: 422
+                    code: currency_mismatch
+                    detail: Transfer currency CAD does not match account acct_nzrafkmpsmvkq48bptr2jjkakv currency USD.
+                    request_id: req_8f3c1d2e
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable503'
+  /v1/ledger/holds:
+    post:
+      operationId: createHold
+      tags: [Holds]
+      summary: Place a hold
+      description: >-
+        Encumbers funds on an account by writing an ENCUMBERED-layer entry against the account
+        and a system `holds_contra` account. Expired holds are released automatically within
+        60 seconds of `expires_at`.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateHoldRequest'
+            examples:
+              hold:
+                value:
+                  account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                  amount_minor: 5000
+                  currency: CAD
+                  expires_at: '2026-10-17T15:03:21Z'
+                  description: Authorization hold for pi_12cn5n7129d5cck25fqxdzjrzw
+      responses:
+        '201':
+          description: The hold was placed.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Hold'
+              examples:
+                placed:
+                  value:
+                    id: hl_bvmw7kydzhy23ypte3d7qs68sm
+                    account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    amount_minor: 5000
+                    currency: CAD
+                    state: active
+                    expires_at: '2026-10-17T15:03:21Z'
+                    entry_id: je_bve7nfxeetkbstsfvqmvp4xjrr
+                    created_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity422'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable503'
+    get:
+      operationId: listHolds
+      tags: [Holds]
+      summary: List holds
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: account_id
+          in: query
+          description: Only return holds on this account.
+          schema:
+            $ref: '#/components/schemas/AccountId'
+        - name: state
+          in: query
+          description: Only return holds in this state.
+          schema:
+            $ref: '#/components/schemas/HoldState'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of holds.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: hl_bvmw7kydzhy23ypte3d7qs68sm
+                        account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        amount_minor: 5000
+                        currency: CAD
+                        state: active
+                        expires_at: '2026-10-17T15:03:21Z'
+                        entry_id: je_bve7nfxeetkbstsfvqmvp4xjrr
+                        created_at: '2026-10-17T14:03:21Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/ledger/holds/{id}:
+    get:
+      operationId: getHold
+      tags: [Holds]
+      summary: Get a hold
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/HoldIdPath'
+      responses:
+        '200':
+          description: The hold.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Hold'
+              examples:
+                found:
+                  value:
+                    id: hl_bvmw7kydzhy23ypte3d7qs68sm
+                    account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    amount_minor: 5000
+                    currency: CAD
+                    state: active
+                    expires_at: '2026-10-17T15:03:21Z'
+                    entry_id: je_bve7nfxeetkbstsfvqmvp4xjrr
+                    created_at: '2026-10-17T14:03:21Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/ledger/holds/{id}/release:
+    post:
+      operationId: releaseHold
+      tags: [Holds]
+      summary: Release a hold
+      description: Releases the encumbrance by writing a reversing ENCUMBERED-layer entry.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/HoldIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseHoldRequest'
+            examples:
+              reason:
+                value:
+                  reason: Authorization expired
+      responses:
+        '200':
+          description: The released hold.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Hold'
+              examples:
+                released:
+                  value:
+                    id: hl_bvmw7kydzhy23ypte3d7qs68sm
+                    account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                    amount_minor: 5000
+                    currency: CAD
+                    state: released
+                    expires_at: '2026-10-17T15:03:21Z'
+                    entry_id: je_bve7nfxeetkbstsfvqmvp4xjrr
+                    release_entry_id: je_x5ey3x2r1vxpf1drv6v6aftnx4
+                    created_at: '2026-10-17T14:03:21Z'
+                    released_at: '2026-10-17T14:10:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+  /v1/ledger/holds/{id}/capture:
+    post:
+      operationId: captureHold
+      tags: [Holds]
+      summary: Capture a hold
+      description: >-
+        Atomically releases the encumbrance and posts a POSTED-layer transfer of at most the held
+        amount. Capturing less than the held amount releases the remainder.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/HoldIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureHoldRequest'
+            examples:
+              partial:
+                value:
+                  amount_minor: 4000
+      responses:
+        '200':
+          description: The captured hold and the POSTED-layer entry that was posted.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldCaptureResult'
+              examples:
+                captured:
+                  value:
+                    hold:
+                      id: hl_bvmw7kydzhy23ypte3d7qs68sm
+                      account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                      amount_minor: 5000
+                      currency: CAD
+                      state: captured
+                      expires_at: '2026-10-17T15:03:21Z'
+                      entry_id: je_bve7nfxeetkbstsfvqmvp4xjrr
+                      release_entry_id: je_x5ey3x2r1vxpf1drv6v6aftnx4
+                      capture_entry_id: je_x5ey3x2r1vxpf1drv6v6aftnx4
+                      captured_minor: 4000
+                      created_at: '2026-10-17T14:03:21Z'
+                      captured_at: '2026-10-17T14:09:00Z'
+                    entry:
+                      id: je_x5ey3x2r1vxpf1drv6v6aftnx4
+                      merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                      type: TRANSFER
+                      description: Capture of hold hl_bvmw7kydzhy23ypte3d7qs68sm
+                      effective_at: '2026-10-17T14:09:00Z'
+                      created_at: '2026-10-17T14:09:00Z'
+                      postings:
+                        - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                          currency: CAD
+                          layer: POSTED
+                          amount_minor: 4000
+                        - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                          currency: CAD
+                          layer: POSTED
+                          amount_minor: -4000
+                      metadata: {}
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity422'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable503'
+  /v1/ledger/trial_balance:
+    get:
+      operationId: getTrialBalance
+      tags: [Reporting]
+      summary: Trial balance
+      description: >-
+        Returns one row per currency and layer with the sum of debits, the sum of credits and the
+        net (always zero in a balanced ledger). The net being zero at every point in time is the
+        project's central invariant.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: as_of
+          in: query
+          description: RFC 3339 instant; the boundary is inclusive.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-10-16T00:00:00Z'
+      responses:
+        '200':
+          description: The trial balance rows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrialBalance'
+              examples:
+                balanced:
+                  value:
+                    as_of: '2026-10-17T14:03:21Z'
+                    balanced: true
+                    rows:
+                      - currency: CAD
+                        layer: POSTED
+                        debits_minor: 143500
+                        credits_minor: 143500
+                        net_minor: 0
+                      - currency: CAD
+                        layer: PENDING
+                        debits_minor: 17500
+                        credits_minor: 17500
+                        net_minor: 0
+                      - currency: CAD
+                        layer: ENCUMBERED
+                        debits_minor: 5000
+                        credits_minor: 5000
+                        net_minor: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/ledger/integrity:
+    get:
+      operationId: getLedgerIntegrity
+      tags: [Reporting]
+      summary: Ledger integrity report
+      description: >-
+        Recomputes every account's balances from the raw postings and compares them with the
+        `account_balances` projection. `ok` is true only when every projection matches and every
+        entry balances.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+      responses:
+        '200':
+          description: The integrity report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrityReport'
+              examples:
+                healthy:
+                  value:
+                    ok: true
+                    checked_at: '2026-10-17T14:03:21Z'
+                    accounts_checked: 7
+                    entries_checked: 42
+                    mismatches: []
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/fx/quotes:
+    post:
+      operationId: createFxQuote
+      tags: [FX]
+      summary: Create an FX quote
+      description: >-
+        Returns a quote with the rate as a decimal string (8 dp), the target amount in minor units
+        computed with HALF_EVEN rounding at exactly this one place, and a 60-second expiry.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFxQuoteRequest'
+            examples:
+              quote:
+                value:
+                  from_currency: CAD
+                  to_currency: USD
+                  from_amount_minor: 10000
+      responses:
+        '201':
+          description: The quote.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FxQuote'
+              examples:
+                quoted:
+                  value:
+                    id: fxq_0ytgqy8qensnja8sz6tqg69166
+                    from_currency: CAD
+                    to_currency: USD
+                    from_amount_minor: 10000
+                    to_amount_minor: 7132
+                    rate: '0.71315000'
+                    expires_at: '2026-10-17T14:04:21Z'
+                    created_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+    get:
+      operationId: listFxQuotes
+      tags: [FX]
+      summary: List FX quotes
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of FX quotes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FxQuoteList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: fxq_0ytgqy8qensnja8sz6tqg69166
+                        from_currency: CAD
+                        to_currency: USD
+                        from_amount_minor: 10000
+                        to_amount_minor: 7132
+                        rate: '0.71315000'
+                        expires_at: '2026-10-17T14:04:21Z'
+                        created_at: '2026-10-17T14:03:21Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/fx/conversions:
+    post:
+      operationId: createFxConversion
+      tags: [FX]
+      summary: Convert using a quote
+      description: >-
+        Posts one entry with four postings: from-merchant debit / from-`fx_position` credit in the
+        source currency, and to-`fx_position` debit / to-merchant credit in the target currency.
+        The entry balances per currency and records the quote's rate.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFxConversionRequest'
+            examples:
+              convert:
+                value:
+                  quote_id: fxq_0ytgqy8qensnja8sz6tqg69166
+      responses:
+        '201':
+          description: The FX conversion entry.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntry'
+              examples:
+                converted:
+                  value:
+                    id: je_bve7nfxeetkbstsfvqmvp4xjrr
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    type: FX_CONVERSION
+                    description: 'FX conversion CAD to USD at 0.71315000'
+                    effective_at: '2026-10-17T14:03:40Z'
+                    created_at: '2026-10-17T14:03:40Z'
+                    postings:
+                      - account_id: acct_h1wb7znbys5bbagmw80mb05qmr
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: 10000
+                      - account_id: acct_bws47ej106d607wxkepzqs1wyq
+                        currency: CAD
+                        layer: POSTED
+                        amount_minor: -10000
+                      - account_id: acct_bws47ej106d607wxkepzqs1wyq
+                        currency: USD
+                        layer: POSTED
+                        amount_minor: 7132
+                      - account_id: acct_nzrafkmpsmvkq48bptr2jjkakv
+                        currency: USD
+                        layer: POSTED
+                        amount_minor: -7132
+                    fx:
+                      quote_id: fxq_0ytgqy8qensnja8sz6tqg69166
+                      from_currency: CAD
+                      to_currency: USD
+                      rate: '0.71315000'
+                    metadata: {}
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity422'
+  /v1/payment_intents:
+    post:
+      operationId: createPaymentIntent
+      tags: [Payment intents]
+      summary: Create a payment intent
+      description: Creates an intent in `requires_payment_method`.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentIntentRequest'
+            examples:
+              create:
+                value:
+                  amount_minor: 10000
+                  currency: CAD
+                  description: Order #1042
+                  metadata:
+                    order_id: '1042'
+      responses:
+        '201':
+          description: The payment intent.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+              examples:
+                created:
+                  value:
+                    id: pi_12cn5n7129d5cck25fqxdzjrzw
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    amount_minor: 10000
+                    currency: CAD
+                    description: Order #1042
+                    state: requires_payment_method
+                    refunds:
+                      total_minor: 0
+                      count: 0
+                    metadata:
+                      order_id: '1042'
+                    created_at: '2026-10-17T14:03:21Z'
+                    updated_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+    get:
+      operationId: listPaymentIntents
+      tags: [Payment intents]
+      summary: List payment intents
+      description: Lists payment intents newest first, with optional status, currency and date filters.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: status
+          in: query
+          description: Only return intents in this state.
+          schema:
+            $ref: '#/components/schemas/PaymentIntentState'
+        - name: currency
+          in: query
+          description: Only return intents in this currency.
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - name: created_from
+          in: query
+          description: Only return intents created at or after this instant.
+          schema:
+            type: string
+            format: date-time
+        - name: created_to
+          in: query
+          description: Only return intents created at or before this instant.
+          schema:
+            type: string
+            format: date-time
+        - name: q
+          in: query
+          description: Search by payment intent id or description.
+          schema:
+            type: string
+          example: pi_12cn
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of payment intents.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntentList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: pi_12cn5n7129d5cck25fqxdzjrzw
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        amount_minor: 10000
+                        currency: CAD
+                        description: Order #1042
+                        state: succeeded
+                        payment_method:
+                          brand: visa
+                          last4: '4242'
+                          exp_month: 12
+                          exp_year: 2028
+                        processor_ref: ch_9f2b71c4
+                        refunds:
+                          total_minor: 2500
+                          count: 1
+                        metadata:
+                          order_id: '1042'
+                        created_at: '2026-10-17T14:03:21Z'
+                        updated_at: '2026-10-17T14:06:00Z'
+                      - id: pi_asxwsxs1rajf9z0bwwdvf1a0fd
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        amount_minor: 4500
+                        currency: USD
+                        state: processing
+                        refunds:
+                          total_minor: 0
+                          count: 0
+                        metadata: {}
+                        created_at: '2026-10-17T14:02:00Z'
+                        updated_at: '2026-10-17T14:02:00Z'
+                    next_cursor: cur_qdav2a6pq4h4ytym30vtmk85hc
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/payment_intents/{id}:
+    get:
+      operationId: getPaymentIntent
+      tags: [Payment intents]
+      summary: Get a payment intent
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/PaymentIntentIdPath'
+      responses:
+        '200':
+          description: The payment intent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+              examples:
+                succeeded:
+                  value:
+                    id: pi_12cn5n7129d5cck25fqxdzjrzw
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    amount_minor: 10000
+                    currency: CAD
+                    description: Order #1042
+                    state: succeeded
+                    payment_method:
+                      brand: visa
+                      last4: '4242'
+                      exp_month: 12
+                      exp_year: 2028
+                    processor_ref: ch_9f2b71c4
+                    refunds:
+                      total_minor: 2500
+                      count: 1
+                    metadata:
+                      order_id: '1042'
+                    created_at: '2026-10-17T14:03:21Z'
+                    updated_at: '2026-10-17T14:06:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/payment_intents/{id}/confirm:
+    post:
+      operationId: confirmPaymentIntent
+      tags: [Payment intents]
+      summary: Confirm a payment intent with a test payment method
+      description: >-
+        Accepts either a test token (`pm_test_visa`, `pm_test_decline_generic`,
+        `pm_test_decline_insufficient_funds`, `pm_test_timeout`, `pm_test_dispute`) or an
+        allowlisted test PAN with expiry and CVC. Any non-allowlisted PAN returns `400`
+        `test_mode_only`, and card data is reduced to brand, last four digits and expiry before
+        anything is stored or logged. On success the intent becomes `succeeded` and a
+        PENDING-layer capture entry is posted (gross receivable, merchant balance net of fee,
+        fee revenue). On a decline it becomes `failed` with a `failure_code`.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/PaymentIntentIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmPaymentIntentRequest'
+            examples:
+              token:
+                summary: Confirm with a test token
+                value:
+                  payment_method: pm_test_visa
+              card:
+                summary: Confirm with an allowlisted test PAN
+                value:
+                  payment_method: '4242424242424242'
+                  card_exp_month: 12
+                  card_exp_year: 2028
+                  card_cvc: '123'
+      responses:
+        '200':
+          description: >-
+            The updated intent. It is `succeeded`, `failed` (declines are a business outcome, not
+            an HTTP error), or `processing` when the processor call timed out and a recovery
+            worker will resolve the outcome from the processor's answer.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+              examples:
+                succeeded:
+                  value:
+                    id: pi_12cn5n7129d5cck25fqxdzjrzw
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    amount_minor: 10000
+                    currency: CAD
+                    state: succeeded
+                    payment_method:
+                      brand: visa
+                      last4: '4242'
+                      exp_month: 12
+                      exp_year: 2028
+                    processor_ref: ch_9f2b71c4
+                    refunds:
+                      total_minor: 0
+                      count: 0
+                    metadata: {}
+                    created_at: '2026-10-17T14:03:21Z'
+                    updated_at: '2026-10-17T14:03:24Z'
+                failed:
+                  value:
+                    id: pi_jhxjfeekyg02rdh2m8xaktak2a
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    amount_minor: 10000
+                    currency: CAD
+                    state: failed
+                    failure_code: card_declined
+                    payment_method:
+                      brand: visa
+                      last4: '0002'
+                      exp_month: 12
+                      exp_year: 2028
+                    refunds:
+                      total_minor: 0
+                      count: 0
+                    metadata: {}
+                    created_at: '2026-10-17T14:03:21Z'
+                    updated_at: '2026-10-17T14:03:24Z'
+        '400':
+          description: >-
+            The request is malformed, or the payment method is not a documented test token or an
+            allowlisted test PAN (`test_mode_only`), or a required header is missing.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                testModeOnly:
+                  value:
+                    type: https://ledgerline.test/problems/test_mode_only
+                    title: Test mode only
+                    status: 400
+                    code: test_mode_only
+                    detail: 'Ledgerline is a simulation: only documented test cards and tokens are accepted.'
+                    request_id: req_8f3c1d2e
+                invalidRequest:
+                  value:
+                    type: https://ledgerline.test/problems/invalid_request
+                    title: Invalid request
+                    status: 400
+                    code: invalid_request
+                    detail: '`payment_method` is required.'
+                    request_id: req_8f3c1d2e
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+  /v1/payment_intents/{id}/cancel:
+    post:
+      operationId: cancelPaymentIntent
+      tags: [Payment intents]
+      summary: Cancel a payment intent
+      description: Moves an intent in `requires_payment_method` to `canceled`. Any other state is rejected.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/PaymentIntentIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelPaymentIntentRequest'
+            examples:
+              reason:
+                value:
+                  reason: Customer abandoned checkout
+      responses:
+        '200':
+          description: The canceled intent.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntent'
+              examples:
+                canceled:
+                  value:
+                    id: pi_asxwsxs1rajf9z0bwwdvf1a0fd
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    amount_minor: 4500
+                    currency: USD
+                    state: canceled
+                    refunds:
+                      total_minor: 0
+                      count: 0
+                    metadata: {}
+                    created_at: '2026-10-17T14:02:00Z'
+                    updated_at: '2026-10-17T14:07:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+  /v1/payment_intents/{id}/timeline:
+    get:
+      operationId: getPaymentIntentTimeline
+      tags: [Payment intents]
+      summary: Get a payment intent timeline
+      description: >-
+        One chronological feed of everything that happened to an intent: state transitions,
+        processor calls with latency and outcome, ledger entries, refunds, disputes and webhook
+        deliveries.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/PaymentIntentIdPath'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: The timeline, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentIntentTimeline'
+              examples:
+                timeline:
+                  value:
+                    payment_intent_id: pi_12cn5n7129d5cck25fqxdzjrzw
+                    data:
+                      - type: state_transition
+                        occurred_at: '2026-10-17T14:03:21Z'
+                        summary: requires_payment_method -> processing
+                        state_transition:
+                          from: requires_payment_method
+                          to: processing
+                          actor: api
+                          reason: Confirmation accepted
+                      - type: processor_attempt
+                        occurred_at: '2026-10-17T14:03:22Z'
+                        summary: charge approved
+                        processor_attempt:
+                          attempt: 1
+                          processor_ref: ch_9f2b71c4
+                          outcome: approved
+                          latency_ms: 214
+                      - type: state_transition
+                        occurred_at: '2026-10-17T14:03:24Z'
+                        summary: processing -> succeeded
+                        state_transition:
+                          from: processing
+                          to: succeeded
+                          actor: api
+                          reason: Charge approved
+                      - type: ledger_entry
+                        occurred_at: '2026-10-17T14:03:24Z'
+                        summary: PENDING capture entry posted
+                        entry_id: je_tk70ze99cwj132w1jws193rpye
+                      - type: webhook_delivery
+                        occurred_at: '2026-10-17T14:03:25Z'
+                        summary: payment_intent.succeeded delivered
+                        webhook_delivery_id: whd_fd31n3jj9tn9y15yf16869ps6d
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/refunds:
+    post:
+      operationId: createRefund
+      tags: [Refunds]
+      summary: Refund a payment intent
+      description: >-
+        Refunds the full remaining amount by default or a partial amount. The cumulative refunded
+        amount can never exceed the captured amount. A refund requires the merchant's `available`
+        balance to cover it, debits the merchant and credits `processor_receivable` in the
+        PENDING layer until the refund's settlement record matches, and moves the intent to
+        `partially_refunded` or `refunded` (platform fees are not returned).
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRefundRequest'
+            examples:
+              partial:
+                value:
+                  payment_intent: pi_12cn5n7129d5cck25fqxdzjrzw
+                  amount_minor: 2500
+                  reason: requested_by_customer
+      responses:
+        '201':
+          description: The refund. Its `status` is `pending` until the settlement record matches.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+              examples:
+                created:
+                  value:
+                    id: re_sv6zxrfv4em7dbpmgvzze8vmh9
+                    payment_intent: pi_12cn5n7129d5cck25fqxdzjrzw
+                    amount_minor: 2500
+                    currency: CAD
+                    status: pending
+                    reason: requested_by_customer
+                    entry_id: je_wrryq78ck77vvncxg4xxvssyhv
+                    created_at: '2026-10-17T14:06:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+        '422':
+          description: >-
+            `refund_exceeds_captured` when the cumulative refunded amount would exceed the
+            captured amount, or `insufficient_funds` when the merchant's available balance does
+            not cover the refund.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                refundExceedsCaptured:
+                  value:
+                    type: https://ledgerline.test/problems/refund_exceeds_captured
+                    title: Refund exceeds captured amount
+                    status: 422
+                    code: refund_exceeds_captured
+                    detail: Refunding 8000 minor units would exceed pi_12cn5n7129d5cck25fqxdzjrzw captured amount by 500 minor units.
+                    request_id: req_8f3c1d2e
+                insufficientFunds:
+                  value:
+                    type: https://ledgerline.test/problems/insufficient_funds
+                    title: Insufficient funds
+                    status: 422
+                    code: insufficient_funds
+                    detail: The merchant's available balance does not cover this refund.
+                    request_id: req_8f3c1d2e
+    get:
+      operationId: listRefunds
+      tags: [Refunds]
+      summary: List refunds
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: payment_intent
+          in: query
+          description: Only return refunds of this payment intent.
+          schema:
+            $ref: '#/components/schemas/PaymentIntentId'
+        - name: status
+          in: query
+          description: Only return refunds in this status.
+          schema:
+            $ref: '#/components/schemas/RefundStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of refunds.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: re_sv6zxrfv4em7dbpmgvzze8vmh9
+                        payment_intent: pi_12cn5n7129d5cck25fqxdzjrzw
+                        amount_minor: 2500
+                        currency: CAD
+                        status: succeeded
+                        reason: requested_by_customer
+                        entry_id: je_wrryq78ck77vvncxg4xxvssyhv
+                        created_at: '2026-10-17T14:06:00Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/refunds/{id}:
+    get:
+      operationId: getRefund
+      tags: [Refunds]
+      summary: Get a refund
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/RefundIdPath'
+      responses:
+        '200':
+          description: The refund.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+              examples:
+                found:
+                  value:
+                    id: re_sv6zxrfv4em7dbpmgvzze8vmh9
+                    payment_intent: pi_12cn5n7129d5cck25fqxdzjrzw
+                    amount_minor: 2500
+                    currency: CAD
+                    status: succeeded
+                    reason: requested_by_customer
+                    entry_id: je_wrryq78ck77vvncxg4xxvssyhv
+                    created_at: '2026-10-17T14:06:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/balances:
+    get:
+      operationId: getMerchantBalances
+      tags: [Balances]
+      summary: Merchant balances per currency
+      description: >-
+        Returns pending, posted and available balances for the merchant's `merchant_balance`
+        account in every currency it holds, in normal-side presentation. Funds become available
+        only after settlement, so `available` never includes PENDING-layer funds.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: as_of
+          in: query
+          description: RFC 3339 instant; the boundary is inclusive.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-10-16T00:00:00Z'
+      responses:
+        '200':
+          description: The merchant's balances.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantBalances'
+              examples:
+                current:
+                  value:
+                    as_of: '2026-10-17T14:03:21Z'
+                    data:
+                      - currency: CAD
+                        pending_minor: 142500
+                        posted_minor: 125000
+                        available_minor: 125000
+                      - currency: USD
+                        pending_minor: 0
+                        posted_minor: 7132
+                        available_minor: 7132
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/payouts:
+    post:
+      operationId: createPayout
+      tags: [Payouts]
+      summary: Start a payout run
+      description: >-
+        Computes the merchant's available balance for the currency, creates a payout with an
+        ENCUMBERED hold, and sends it to the simulated bank rail. With `amount_minor` omitted the
+        whole available balance is paid out. Payouts never include PENDING funds, and two
+        concurrent runs produce exactly one payout.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePayoutRequest'
+            examples:
+              full:
+                value:
+                  currency: CAD
+              partial:
+                value:
+                  currency: CAD
+                  amount_minor: 50000
+      responses:
+        '201':
+          description: The payout.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payout'
+              examples:
+                created:
+                  value:
+                    id: po_5yhdp2e08er1nvtq9r7eh79rsw
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    currency: CAD
+                    amount_minor: 125000
+                    status: pending
+                    payout_date: '2026-10-17'
+                    hold_id: hl_mpejjah645t5cddvrtqav51936
+                    created_at: '2026-10-17T15:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity422'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable503'
+    get:
+      operationId: listPayouts
+      tags: [Payouts]
+      summary: List payouts
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: status
+          in: query
+          description: Only return payouts in this status.
+          schema:
+            $ref: '#/components/schemas/PayoutStatus'
+        - name: currency
+          in: query
+          description: Only return payouts in this currency.
+          schema:
+            $ref: '#/components/schemas/CurrencyCode'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of payouts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: po_5yhdp2e08er1nvtq9r7eh79rsw
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        currency: CAD
+                        amount_minor: 125000
+                        status: paid
+                        payout_date: '2026-10-17'
+                        processor_ref: bank_7c41aa02
+                        entry_id: je_cy6pqtxvqyzyy8pw0wj51zpjpq
+                        created_at: '2026-10-17T15:00:00Z'
+                        paid_at: '2026-10-17T15:00:12Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/payouts/{id}:
+    get:
+      operationId: getPayout
+      tags: [Payouts]
+      summary: Get a payout
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/PayoutIdPath'
+      responses:
+        '200':
+          description: The payout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payout'
+              examples:
+                found:
+                  value:
+                    id: po_5yhdp2e08er1nvtq9r7eh79rsw
+                    merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    currency: CAD
+                    amount_minor: 125000
+                    status: paid
+                    payout_date: '2026-10-17'
+                    processor_ref: bank_7c41aa02
+                    entry_id: je_cy6pqtxvqyzyy8pw0wj51zpjpq
+                    created_at: '2026-10-17T15:00:00Z'
+                    paid_at: '2026-10-17T15:00:12Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/payout_schedule:
+    get:
+      operationId: getPayoutSchedule
+      tags: [Payouts]
+      summary: Get the payout schedule
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+      responses:
+        '200':
+          description: The merchant's payout schedule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutSchedule'
+              examples:
+                daily:
+                  value:
+                    mode: daily
+                    hour_utc: 6
+                    updated_at: '2026-10-16T09:12:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+    put:
+      operationId: updatePayoutSchedule
+      tags: [Payouts]
+      summary: Update the payout schedule
+      description: >-
+        Sets the schedule to a daily UTC hour or to manual. The `Idempotency-Key` header is
+        required on this mutation as well.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePayoutScheduleRequest'
+            examples:
+              daily:
+                value:
+                  mode: daily
+                  hour_utc: 6
+      responses:
+        '200':
+          description: The updated schedule.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutSchedule'
+              examples:
+                updated:
+                  value:
+                    mode: daily
+                    hour_utc: 6
+                    updated_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/webhook_endpoints:
+    post:
+      operationId: createWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Register a webhook endpoint
+      description: >-
+        Registers an HTTPS endpoint for a set of event types. The `whsec_` signing secret is
+        returned in this response only; store it and verify deliveries against it.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWebhookEndpointRequest'
+            examples:
+              endpoint:
+                value:
+                  url: https://merchant.example.test/hooks/ledgerline
+                  enabled_events:
+                    - payment_intent.succeeded
+                    - payment_intent.failed
+                    - refund.succeeded
+                  api_version: '2027-02-01'
+      responses:
+        '201':
+          description: The endpoint, including its signing secret (shown once).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+              examples:
+                created:
+                  value:
+                    id: whe_m91a8v7tdct1g1h194mvjat20s
+                    url: https://merchant.example.test/hooks/ledgerline
+                    enabled_events:
+                      - payment_intent.succeeded
+                      - payment_intent.failed
+                      - refund.succeeded
+                    api_version: '2027-02-01'
+                    status: enabled
+                    secret: whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw
+                    created_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+    get:
+      operationId: listWebhookEndpoints
+      tags: [Webhook endpoints]
+      summary: List webhook endpoints
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of webhook endpoints.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: whe_m91a8v7tdct1g1h194mvjat20s
+                        url: https://merchant.example.test/hooks/ledgerline
+                        enabled_events:
+                          - payment_intent.succeeded
+                          - payment_intent.failed
+                          - refund.succeeded
+                        api_version: '2027-02-01'
+                        status: enabled
+                        created_at: '2026-10-17T14:03:21Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/webhook_endpoints/{id}:
+    get:
+      operationId: getWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Get a webhook endpoint
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+      responses:
+        '200':
+          description: The endpoint. The `secret` is never returned again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+              examples:
+                found:
+                  value:
+                    id: whe_m91a8v7tdct1g1h194mvjat20s
+                    url: https://merchant.example.test/hooks/ledgerline
+                    enabled_events:
+                      - payment_intent.succeeded
+                      - payment_intent.failed
+                      - refund.succeeded
+                    api_version: '2027-02-01'
+                    status: enabled
+                    created_at: '2026-10-17T14:03:21Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+    patch:
+      operationId: updateWebhookEndpoint
+      tags: [Webhook endpoints]
+      summary: Update a webhook endpoint
+      description: >-
+        Updates the URL, subscribed event types or enabled flag. Auto-disabled endpoints can be
+        re-enabled here. The `Idempotency-Key` header is required on this mutation as well.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookEndpointRequest'
+            examples:
+              disable:
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The updated endpoint.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpoint'
+              examples:
+                updated:
+                  value:
+                    id: whe_m91a8v7tdct1g1h194mvjat20s
+                    url: https://merchant.example.test/hooks/ledgerline
+                    enabled_events:
+                      - payment_intent.succeeded
+                      - payment_intent.failed
+                      - refund.succeeded
+                    api_version: '2027-02-01'
+                    status: disabled
+                    created_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/webhook_endpoints/{id}/deliveries:
+    get:
+      operationId: listWebhookEndpointDeliveries
+      tags: [Webhook endpoints]
+      summary: List deliveries for an endpoint
+      description: Lists delivery attempts newest first, including the per-attempt log.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/WebhookEndpointIdPath'
+        - name: status
+          in: query
+          description: Only return deliveries in this status.
+          schema:
+            $ref: '#/components/schemas/WebhookDeliveryStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of webhook deliveries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: whd_fd31n3jj9tn9y15yf16869ps6d
+                        endpoint_id: whe_m91a8v7tdct1g1h194mvjat20s
+                        event_id: evt_4wx8983kvvv31p3bjxq7zg9bgm
+                        type: payment_intent.succeeded
+                        status: succeeded
+                        attempt_count: 1
+                        created_at: '2026-10-17T14:03:25Z'
+                        delivered_at: '2026-10-17T14:03:25Z'
+                        attempts:
+                          - attempt: 1
+                            attempted_at: '2026-10-17T14:03:25Z'
+                            status_code: 204
+                            latency_ms: 38
+                      - id: whd_ytq5grk2b5xgrdatr8dw2vf982
+                        endpoint_id: whe_m91a8v7tdct1g1h194mvjat20s
+                        event_id: evt_m7stgck9wg12qxjhj9kq3qgrt0
+                        type: refund.succeeded
+                        status: failed
+                        attempt_count: 2
+                        next_attempt_at: '2026-10-17T14:08:25Z'
+                        created_at: '2026-10-17T14:03:25Z'
+                        attempts:
+                          - attempt: 1
+                            attempted_at: '2026-10-17T14:03:25Z'
+                            status_code: 500
+                            latency_ms: 120
+                            error: server_error
+                            response_snippet: Internal Server Error
+                          - attempt: 2
+                            attempted_at: '2026-10-17T14:03:30Z'
+                            error: timeout
+                            latency_ms: 10000
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/webhook_deliveries/{id}/retry:
+    post:
+      operationId: retryWebhookDelivery
+      tags: [Webhook endpoints]
+      summary: Retry a webhook delivery
+      description: >-
+        Queues another attempt for the delivery. The retry re-sends the event with the same
+        `webhook-id`, so receivers can dedupe.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/WebhookDeliveryIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The delivery was queued for another attempt.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+              examples:
+                queued:
+                  value:
+                    id: whd_ytq5grk2b5xgrdatr8dw2vf982
+                    endpoint_id: whe_m91a8v7tdct1g1h194mvjat20s
+                    event_id: evt_m7stgck9wg12qxjhj9kq3qgrt0
+                    type: refund.succeeded
+                    status: pending
+                    attempt_count: 2
+                    next_attempt_at: '2026-10-17T14:04:25Z'
+                    created_at: '2026-10-17T14:03:25Z'
+                    attempts:
+                      - attempt: 1
+                        attempted_at: '2026-10-17T14:03:25Z'
+                        status_code: 500
+                        latency_ms: 120
+                        error: server_error
+                        response_snippet: Internal Server Error
+                      - attempt: 2
+                        attempted_at: '2026-10-17T14:03:30Z'
+                        error: timeout
+                        latency_ms: 10000
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+  /v1/events:
+    get:
+      operationId: listEvents
+      tags: [Events]
+      summary: List events
+      description: Lists the merchant's event feed newest first.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - name: type
+          in: query
+          description: Only return events of this type.
+          schema:
+            $ref: '#/components/schemas/EventType'
+        - name: aggregate_id
+          in: query
+          description: Only return events about this aggregate (for example a payment intent id).
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: evt_4wx8983kvvv31p3bjxq7zg9bgm
+                        type: payment_intent.succeeded
+                        api_version: '2027-02-01'
+                        created: '2026-10-17T14:03:25Z'
+                        data:
+                          object:
+                            id: pi_12cn5n7129d5cck25fqxdzjrzw
+                            merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                            amount_minor: 10000
+                            currency: CAD
+                            state: succeeded
+                            refunds:
+                              total_minor: 0
+                              count: 0
+                            metadata: {}
+                            created_at: '2026-10-17T14:03:21Z'
+                            updated_at: '2026-10-17T14:03:24Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/events/{id}:
+    get:
+      operationId: getEvent
+      tags: [Events]
+      summary: Get an event
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/EventIdPath'
+      responses:
+        '200':
+          description: The event.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+              examples:
+                found:
+                  value:
+                    id: evt_4wx8983kvvv31p3bjxq7zg9bgm
+                    type: payment_intent.succeeded
+                    api_version: '2027-02-01'
+                    created: '2026-10-17T14:03:25Z'
+                    data:
+                      object:
+                        id: pi_12cn5n7129d5cck25fqxdzjrzw
+                        merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                        amount_minor: 10000
+                        currency: CAD
+                        state: succeeded
+                        refunds:
+                          total_minor: 0
+                          count: 0
+                        metadata: {}
+                        created_at: '2026-10-17T14:03:21Z'
+                        updated_at: '2026-10-17T14:03:24Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/reconciliation/runs:
+    post:
+      operationId: createReconciliationRun
+      tags: [Reconciliation]
+      summary: Reconcile a settlement date
+      description: >-
+        Fetches the processor's settlement file for the business date (UTC midnight to midnight),
+        matches each record to the ledger by `processor_ref` (falling back to `idempotency_key`),
+        posts settlement entries for matches and writes a breaks report. Re-running the same date
+        is idempotent: no duplicate settlement entries and the same report.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReconciliationRunRequest'
+            examples:
+              run:
+                value:
+                  settlement_date: '2026-10-16'
+      responses:
+        '201':
+          description: The reconciliation run report.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRun'
+              examples:
+                completed:
+                  value:
+                    id: rr_5rzxkm8x1rs38251nw2eewgsc8
+                    settlement_date: '2026-10-16'
+                    status: completed
+                    started_at: '2026-10-17T06:00:00Z'
+                    completed_at: '2026-10-17T06:00:02Z'
+                    matched_count: 24
+                    breaks_count: 3
+                    breaks_by_type:
+                      missing_in_ledger: 1
+                      missing_in_settlement: 0
+                      duplicate: 1
+                      amount_mismatch: 1
+                      total: 3
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '422':
+          description: The settlement date is in the future relative to the simulated clock.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                futureDate:
+                  value:
+                    type: https://ledgerline.test/problems/invalid_request
+                    title: Invalid request
+                    status: 422
+                    code: invalid_request
+                    detail: '`settlement_date` 2026-10-20 is after the current business date 2026-10-17.'
+                    request_id: req_8f3c1d2e
+    get:
+      operationId: listReconciliationRuns
+      tags: [Reconciliation]
+      summary: List reconciliation runs
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of reconciliation runs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRunList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: rr_5rzxkm8x1rs38251nw2eewgsc8
+                        settlement_date: '2026-10-16'
+                        status: completed
+                        started_at: '2026-10-17T06:00:00Z'
+                        completed_at: '2026-10-17T06:00:02Z'
+                        matched_count: 24
+                        breaks_count: 3
+                        breaks_by_type:
+                          missing_in_ledger: 1
+                          missing_in_settlement: 0
+                          duplicate: 1
+                          amount_mismatch: 1
+                          total: 3
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/reconciliation/runs/{id}:
+    get:
+      operationId: getReconciliationRun
+      tags: [Reconciliation]
+      summary: Get a reconciliation run
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/ReconciliationRunIdPath'
+      responses:
+        '200':
+          description: The reconciliation run report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRun'
+              examples:
+                found:
+                  value:
+                    id: rr_5rzxkm8x1rs38251nw2eewgsc8
+                    settlement_date: '2026-10-16'
+                    status: completed
+                    started_at: '2026-10-17T06:00:00Z'
+                    completed_at: '2026-10-17T06:00:02Z'
+                    matched_count: 24
+                    breaks_count: 3
+                    breaks_by_type:
+                      missing_in_ledger: 1
+                      missing_in_settlement: 0
+                      duplicate: 1
+                      amount_mismatch: 1
+                      total: 3
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/reconciliation/runs/{id}/breaks:
+    get:
+      operationId: listReconciliationBreaks
+      tags: [Reconciliation]
+      summary: List reconciliation breaks
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/ReconciliationRunIdPath'
+        - name: type
+          in: query
+          description: Only return breaks of this type.
+          schema:
+            $ref: '#/components/schemas/ReconciliationBreakType'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of breaks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationBreakList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: brk_4wd8xk2nqv7t1mz6bp3cy5rs9a
+                        run_id: rr_5rzxkm8x1rs38251nw2eewgsc8
+                        type: AMOUNT_MISMATCH
+                        record_type: CHARGE
+                        processor_ref: ch_9f2b71c4
+                        idempotency_key: pi_12cn5n7129d5cck25fqxdzjrzw:attempt_1
+                        ledgerline_object_id: pi_12cn5n7129d5cck25fqxdzjrzw
+                        currency: CAD
+                        settlement_gross_minor: 9900
+                        ledger_gross_minor: 10000
+                        detail: Settlement gross is 100 minor units below the ledger amount.
+                        entry_id: je_tk70ze99cwj132w1jws193rpye
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/reconciliation/runs/{id}/breaks.csv:
+    get:
+      operationId: getReconciliationBreaksCsv
+      tags: [Reconciliation]
+      summary: Export reconciliation breaks as CSV
+      description: >-
+        Serves the run's breaks as an RFC 4180 CSV download with the same columns as the
+        settlement file plus the break classification.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/ReconciliationRunIdPath'
+      responses:
+        '200':
+          description: The breaks CSV.
+          content:
+            text/csv:
+              schema:
+                type: string
+              examples:
+                csv:
+                  value: |
+                    break_type,settlement_date,record_type,processor_ref,idempotency_key,ledgerline_object_id,currency,gross_minor,processor_fee_minor,net_minor,occurred_at
+                    AMOUNT_MISMATCH,2026-10-16,CHARGE,ch_9f2b71c4,pi_12cn5n7129d5cck25fqxdzjrzw:attempt_1,pi_12cn5n7129d5cck25fqxdzjrzw,CAD,9900,400,9500,2026-10-16T19:44:02Z
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /v1/api_keys:
+    post:
+      operationId: createApiKey
+      tags: [API keys]
+      summary: Create an API key
+      description: >-
+        Creates a secret API key for the merchant. The `sk_test_…` secret is returned in this
+        response only; the list endpoint shows just the display prefix.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKeyRequest'
+            examples:
+              create:
+                value:
+                  name: Production server
+      responses:
+        '201':
+          description: The API key, including its secret (shown once).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKey'
+              examples:
+                created:
+                  value:
+                    id: key_ktjege60dbvv6qrjeqjc9r2tkx
+                    name: Production server
+                    display_prefix: sk_test_9fK2
+                    status: active
+                    default_api_version: '2027-02-01'
+                    secret: sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h
+                    created_at: '2026-10-17T14:03:21Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+    get:
+      operationId: listApiKeys
+      tags: [API keys]
+      summary: List API keys
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of API keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: key_ktjege60dbvv6qrjeqjc9r2tkx
+                        name: Production server
+                        display_prefix: sk_test_9fK2
+                        status: active
+                        default_api_version: '2027-02-01'
+                        last_used_at: '2026-10-17T13:58:00Z'
+                        created_at: '2026-10-17T14:03:21Z'
+                    next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /v1/api_keys/{id}/roll:
+    post:
+      operationId: rollApiKey
+      tags: [API keys]
+      summary: Roll an API key
+      description: Issues a new secret for the key and invalidates the previous one. The new secret is shown once.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/ApiKeyIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The key with its new secret (shown once).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKey'
+              examples:
+                rolled:
+                  value:
+                    id: key_ktjege60dbvv6qrjeqjc9r2tkx
+                    name: Production server
+                    display_prefix: sk_test_3wQ8
+                    status: active
+                    default_api_version: '2027-02-01'
+                    secret: sk_test_3wQ8eR5tY2uI9oP6aS3dF0gH7jK4lZ1x
+                    rolled_at: '2026-10-17T14:10:00Z'
+                    created_at: '2026-10-17T14:03:21Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+  /v1/api_keys/{id}/revoke:
+    post:
+      operationId: revokeApiKey
+      tags: [API keys]
+      summary: Revoke an API key
+      description: Revokes the key permanently. Requests using it fail with `401`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/LedgerlineVersion'
+        - $ref: '#/components/parameters/ApiKeyIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The revoked key.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKey'
+              examples:
+                revoked:
+                  value:
+                    id: key_pdgtby01k8ejkffqkpdwdv9w7b
+                    name: Old laptop
+                    display_prefix: sk_test_6pM4
+                    status: revoked
+                    default_api_version: '2026-11-01'
+                    created_at: '2026-10-01T09:00:00Z'
+                    revoked_at: '2026-10-17T14:11:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '409':
+          $ref: '#/components/responses/Conflict409'
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Sign in to the dashboard
+      description: >-
+        Exchanges email and password for a session cookie (`ll_session`, `HttpOnly`,
+        `SameSite=Lax`). There is no `Idempotency-Key` on this endpoint; repeat logins simply
+        issue a new session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              demo:
+                value:
+                  email: demo@ledgerline.test
+                  password: demo-password
+      responses:
+        '200':
+          description: Signed in; the response sets the session cookie.
+          headers:
+            Set-Cookie:
+              description: The `ll_session` session cookie.
+              schema:
+                type: string
+              example: ll_session=8dF2…; Path=/; HttpOnly; SameSite=Lax
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                signedIn:
+                  value:
+                    user:
+                      id: usr_ybff16jp42x584mz6qap0dnf8d
+                      email: demo@ledgerline.test
+                      name: Demo Merchant
+                      role: owner
+                      created_at: '2026-10-01T09:00:00Z'
+                    merchant:
+                      id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                      name: Ledgerline Demo
+                      fee_bps: 290
+                      fixed_fee_minor: 30
+                      default_api_version: '2027-02-01'
+                      created_at: '2026-10-01T09:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Sign out of the dashboard
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: The session cookie was cleared.
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /auth/me:
+    get:
+      operationId: getCurrentSession
+      tags: [Auth]
+      summary: Get the signed-in user and merchant
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The current session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                signedIn:
+                  value:
+                    user:
+                      id: usr_ybff16jp42x584mz6qap0dnf8d
+                      email: demo@ledgerline.test
+                      name: Demo Merchant
+                      role: owner
+                      created_at: '2026-10-01T09:00:00Z'
+                    merchant:
+                      id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                      name: Ledgerline Demo
+                      fee_bps: 290
+                      fixed_fee_minor: 30
+                      default_api_version: '2027-02-01'
+                      created_at: '2026-10-01T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+  /sim-control/clock/advance:
+    post:
+      operationId: advanceSimClock
+      tags: [Simulator]
+      summary: Advance the simulated clock
+      description: >-
+        Demo mode only (returns `404` otherwise). Moves the simulated clock forward; scheduled
+        jobs (hold expiry, settlement, reconciliation, payouts) run against the new time.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvanceClockRequest'
+            examples:
+              oneDay:
+                value:
+                  duration_seconds: 86400
+      responses:
+        '200':
+          description: The new clock value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimClock'
+              examples:
+                advanced:
+                  value:
+                    now: '2026-10-18T14:03:21Z'
+                    advanced_seconds: 86400
+                    demo_mode: true
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /sim-control/settlement/run:
+    post:
+      operationId: runSimSettlement
+      tags: [Simulator]
+      summary: Emit a settlement file for a business date
+      description: >-
+        Demo mode only (returns `404` otherwise). Asks the simulated processor to write the
+        settlement CSV for a UTC business date so reconciliation has something to match.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunSimSettlementRequest'
+            examples:
+              today:
+                value:
+                  settlement_date: '2026-10-17'
+      responses:
+        '200':
+          description: Summary of the file that was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimSettlementResult'
+              examples:
+                written:
+                  value:
+                    settlement_date: '2026-10-17'
+                    records_written: 7
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+  /sim-control/faults:
+    get:
+      operationId: getSimFaults
+      tags: [Simulator]
+      summary: Get the processor fault-injection settings
+      description: Demo mode only (returns `404` otherwise).
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The current settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultInjection'
+              examples:
+                current:
+                  value:
+                    decline_rate: 0.05
+                    timeout_rate: 0.02
+                    error_rate: 0.01
+                    latency_p50_ms: 120
+                    latency_p99_ms: 900
+                    settlement_drop_rate: 0
+                    settlement_duplicate_rate: 0
+                    settlement_amount_skew_minor: 0
+                    seed: 20261017
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+    put:
+      operationId: updateSimFaults
+      tags: [Simulator]
+      summary: Update the processor fault-injection settings
+      description: >-
+        Demo mode only (returns `404` otherwise). Injection is deterministic for a given seed,
+        so the same fault settings and seed produce the same stream of charges.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FaultInjection'
+            examples:
+              aggressive:
+                value:
+                  decline_rate: 0.2
+                  timeout_rate: 0.1
+                  error_rate: 0.05
+                  latency_p50_ms: 200
+                  latency_p99_ms: 1500
+                  settlement_drop_rate: 0
+                  settlement_duplicate_rate: 0
+                  settlement_amount_skew_minor: 0
+                  seed: 20261017
+      responses:
+        '200':
+          description: The updated settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultInjection'
+              examples:
+                updated:
+                  value:
+                    decline_rate: 0.2
+                    timeout_rate: 0.1
+                    error_rate: 0.05
+                    latency_p50_ms: 200
+                    latency_p99_ms: 1500
+                    settlement_drop_rate: 0
+                    settlement_duplicate_rate: 0
+                    settlement_amount_skew_minor: 0
+                    seed: 20261017
+        '400':
+          $ref: '#/components/responses/BadRequest400'
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+      description: >-
+        Merchant secret API key, `Authorization: Bearer sk_test_<32 base62 characters>`. Keys are
+        scoped to one merchant; requests for another merchant's objects return `404`.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: ll_session
+      description: >-
+        Dashboard session cookie set by `POST /auth/login`. `HttpOnly`, `SameSite=Lax`, and
+        `Secure` when served over HTTPS.
+  parameters:
+    LedgerlineVersion:
+      name: Ledgerline-Version
+      in: header
+      required: false
+      description: >-
+        Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to
+        the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+      schema:
+        type: string
+      example: '2027-02-01'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare
+        token), scoped to the merchant and expiring after 24 hours. Replays return the stored
+        response with `Idempotent-Replayed: true`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: ik_4d2f8a1c9b7e
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from the previous page's `next_cursor`. Omit for the first page.
+      schema:
+        type: string
+      example: cur_vav8qg9xm8hqznbhb4xmm1k47f
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+    AccountIdPath:
+      name: id
+      in: path
+      required: true
+      description: The account id.
+      schema:
+        $ref: '#/components/schemas/AccountId'
+    EntryIdPath:
+      name: id
+      in: path
+      required: true
+      description: The journal entry id.
+      schema:
+        $ref: '#/components/schemas/EntryId'
+    HoldIdPath:
+      name: id
+      in: path
+      required: true
+      description: The hold id.
+      schema:
+        $ref: '#/components/schemas/HoldId'
+    PaymentIntentIdPath:
+      name: id
+      in: path
+      required: true
+      description: The payment intent id.
+      schema:
+        $ref: '#/components/schemas/PaymentIntentId'
+    RefundIdPath:
+      name: id
+      in: path
+      required: true
+      description: The refund id.
+      schema:
+        $ref: '#/components/schemas/RefundId'
+    PayoutIdPath:
+      name: id
+      in: path
+      required: true
+      description: The payout id.
+      schema:
+        $ref: '#/components/schemas/PayoutId'
+    WebhookEndpointIdPath:
+      name: id
+      in: path
+      required: true
+      description: The webhook endpoint id.
+      schema:
+        $ref: '#/components/schemas/WebhookEndpointId'
+    WebhookDeliveryIdPath:
+      name: id
+      in: path
+      required: true
+      description: The webhook delivery id.
+      schema:
+        $ref: '#/components/schemas/WebhookDeliveryId'
+    EventIdPath:
+      name: id
+      in: path
+      required: true
+      description: The event id.
+      schema:
+        $ref: '#/components/schemas/EventId'
+    ReconciliationRunIdPath:
+      name: id
+      in: path
+      required: true
+      description: The reconciliation run id.
+      schema:
+        $ref: '#/components/schemas/ReconciliationRunId'
+    ApiKeyIdPath:
+      name: id
+      in: path
+      required: true
+      description: The API key id.
+      schema:
+        $ref: '#/components/schemas/ApiKeyId'
+  headers:
+    IdempotentReplayed:
+      description: Present and `true` when this response was replayed from a stored idempotency record.
+      schema:
+        type: string
+      example: 'true'
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+      example: 1
+  responses:
+    BadRequest400:
+      description: The request is malformed or a required header is missing.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            invalidRequest:
+              value:
+                type: https://ledgerline.test/problems/invalid_request
+                title: Invalid request
+                status: 400
+                code: invalid_request
+                detail: '`amount_minor` must be a positive integer in minor units.'
+                request_id: req_8f3c1d2e
+            idempotencyKeyRequired:
+              value:
+                type: https://ledgerline.test/problems/idempotency_key_required
+                title: Idempotency key required
+                status: 400
+                code: idempotency_key_required
+                detail: Every mutating POST under /v1 requires an Idempotency-Key header.
+                request_id: req_8f3c1d2e
+            unknownApiVersion:
+              value:
+                type: https://ledgerline.test/problems/unknown_api_version
+                title: Unknown API version
+                status: 400
+                code: unknown_api_version
+                detail: 'Unknown Ledgerline-Version `2025-01-01`; supported versions are 2026-11-01 and 2027-02-01.'
+                request_id: req_8f3c1d2e
+            testModeOnly:
+              value:
+                type: https://ledgerline.test/problems/test_mode_only
+                title: Test mode only
+                status: 400
+                code: test_mode_only
+                detail: 'Ledgerline is a simulation: only documented test cards and tokens are accepted.'
+                request_id: req_8f3c1d2e
+    Unauthorized401:
+      description: The request is not authenticated.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unauthenticated:
+              value:
+                type: https://ledgerline.test/problems/unauthenticated
+                title: Unauthenticated
+                status: 401
+                code: unauthenticated
+                detail: The bearer key is missing, revoked or unknown.
+                request_id: req_8f3c1d2e
+            invalidCredentials:
+              value:
+                type: https://ledgerline.test/problems/invalid_credentials
+                title: Invalid credentials
+                status: 401
+                code: invalid_credentials
+                detail: Email or password is incorrect.
+                request_id: req_8f3c1d2e
+    NotFound404:
+      description: >-
+        No such object for this merchant (cross-merchant access returns `404` rather than `403`),
+        or the requested demo-mode-only endpoint is unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notFound:
+              value:
+                type: https://ledgerline.test/problems/not_found
+                title: Not found
+                status: 404
+                code: not_found
+                detail: No payment intent with that id for this merchant.
+                request_id: req_8f3c1d2e
+            demoModeOnly:
+              value:
+                type: https://ledgerline.test/problems/not_found
+                title: Not found
+                status: 404
+                code: not_found
+                detail: Simulator controls are available in demo mode only.
+                request_id: req_8f3c1d2e
+    Conflict409:
+      description: >-
+        The request conflicts with the object's current state: an illegal state transition, an
+        entry that was already reversed, a quote that was already used, or an idempotency key
+        whose original request is still in flight.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            invalidStateTransition:
+              value:
+                type: https://ledgerline.test/problems/invalid_state_transition
+                title: Invalid state transition
+                status: 409
+                code: invalid_state_transition
+                detail: Payment intent pi_12cn5n7129d5cck25fqxdzjrzw is in state succeeded; cancel is not allowed.
+                request_id: req_8f3c1d2e
+                current_state: succeeded
+                allowed_actions:
+                  - refund
+                  - dispute
+            alreadyReversed:
+              value:
+                type: https://ledgerline.test/problems/already_reversed
+                title: Entry already reversed
+                status: 409
+                code: already_reversed
+                detail: Journal entry je_tk70ze99cwj132w1jws193rpye was already reversed by je_cy6pqtxvqyzyy8pw0wj51zpjpq.
+                request_id: req_8f3c1d2e
+            quoteUsed:
+              value:
+                type: https://ledgerline.test/problems/quote_used
+                title: Quote already used
+                status: 409
+                code: quote_used
+                detail: FX quote fxq_0ytgqy8qensnja8sz6tqg69166 was already converted.
+                request_id: req_8f3c1d2e
+            idempotencyRequestInProgress:
+              value:
+                type: https://ledgerline.test/problems/idempotency_request_in_progress
+                title: Idempotent request in progress
+                status: 409
+                code: idempotency_request_in_progress
+                detail: A request with this Idempotency-Key is still being processed; retry shortly.
+                request_id: req_8f3c1d2e
+    UnprocessableEntity422:
+      description: >-
+        The request is well formed but the ledger refuses the operation: an unbalanced entry,
+        a currency mismatch, a zero posting amount, insufficient funds, a refund above the
+        captured amount, an expired FX quote, or an idempotency key reused with a different
+        request body.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unbalancedEntry:
+              value:
+                type: https://ledgerline.test/problems/unbalanced_entry
+                title: Unbalanced entry
+                status: 422
+                code: unbalanced_entry
+                detail: CAD POSTED postings sum to 1000; every currency and layer group must sum to zero.
+                request_id: req_8f3c1d2e
+            currencyMismatch:
+              value:
+                type: https://ledgerline.test/problems/currency_mismatch
+                title: Currency mismatch
+                status: 422
+                code: currency_mismatch
+                detail: Posting currency USD does not match account acct_nzrafkmpsmvkq48bptr2jjkakv currency CAD.
+                request_id: req_8f3c1d2e
+            zeroAmount:
+              value:
+                type: https://ledgerline.test/problems/zero_amount
+                title: Zero posting amount
+                status: 422
+                code: zero_amount
+                detail: Posting amounts must be non-zero integers in minor units.
+                request_id: req_8f3c1d2e
+            unknownAccount:
+              value:
+                type: https://ledgerline.test/problems/unknown_account
+                title: Unknown account
+                status: 422
+                code: unknown_account
+                detail: No account acct_x59t0jzzp857rbn5z93cz93r44 for this merchant.
+                request_id: req_8f3c1d2e
+            insufficientFunds:
+              value:
+                type: https://ledgerline.test/problems/insufficient_funds
+                title: Insufficient funds
+                status: 422
+                code: insufficient_funds
+                detail: Account acct_h1wb7znbys5bbagmw80mb05qmr would fall below its overdraft limit.
+                request_id: req_8f3c1d2e
+            refundExceedsCaptured:
+              value:
+                type: https://ledgerline.test/problems/refund_exceeds_captured
+                title: Refund exceeds captured amount
+                status: 422
+                code: refund_exceeds_captured
+                detail: Refunding 8000 minor units would exceed pi_12cn5n7129d5cck25fqxdzjrzw captured amount by 500 minor units.
+                request_id: req_8f3c1d2e
+            quoteExpired:
+              value:
+                type: https://ledgerline.test/problems/quote_expired
+                title: Quote expired
+                status: 422
+                code: quote_expired
+                detail: FX quote fxq_0ytgqy8qensnja8sz6tqg69166 expired at 2026-10-17T14:04:21Z.
+                request_id: req_8f3c1d2e
+            idempotencyKeyReused:
+              value:
+                type: https://ledgerline.test/problems/idempotency_key_reused
+                title: Idempotency key reused
+                status: 422
+                code: idempotency_key_reused
+                detail: This Idempotency-Key was already used with a different request fingerprint.
+                request_id: req_8f3c1d2e
+    ServiceUnavailable503:
+      description: >-
+        The transaction lost a concurrency race and the retry budget was exhausted. `Retry-After`
+        tells the client how long to wait.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            concurrencyConflict:
+              value:
+                type: https://ledgerline.test/problems/concurrency_conflict
+                title: Concurrency conflict
+                status: 503
+                code: concurrency_conflict
+                detail: The balance projection changed under this request and retries were exhausted.
+                request_id: req_8f3c1d2e
+  schemas:
+    CurrencyCode:
+      type: string
+      description: ISO 4217 currency code. Phase 1 supports CAD, USD, EUR and JPY.
+      enum: [CAD, USD, EUR, JPY]
+      example: CAD
+    AccountType:
+      type: string
+      description: Account type; the normal side is derived from it.
+      enum: [ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE]
+      example: LIABILITY
+    NormalSide:
+      type: string
+      description: The side on which this account's balance increases (ASSET/EXPENSE debit; LIABILITY/EQUITY/REVENUE credit).
+      enum: [debit, credit]
+      example: credit
+    Layer:
+      type: string
+      description: Balance layer a posting belongs to.
+      enum: [POSTED, PENDING, ENCUMBERED]
+      example: POSTED
+    EntryType:
+      type: string
+      description: Business meaning of a journal entry.
+      enum:
+        - TRANSFER
+        - PAYMENT_CAPTURE
+        - SETTLEMENT
+        - REFUND
+        - DISPUTE_DEBIT
+        - DISPUTE_REVERSAL
+        - PAYOUT
+        - HOLD
+        - HOLD_RELEASE
+        - FX_CONVERSION
+        - REVERSAL
+        - PROCESSOR_ADJUSTMENT
+        - OPENING
+      example: TRANSFER
+    ProblemCode:
+      type: string
+      description: Machine-readable error code.
+      enum:
+        - invalid_request
+        - idempotency_key_required
+        - unknown_api_version
+        - test_mode_only
+        - unauthenticated
+        - invalid_credentials
+        - not_found
+        - invalid_state_transition
+        - already_reversed
+        - quote_used
+        - idempotency_request_in_progress
+        - unbalanced_entry
+        - currency_mismatch
+        - zero_amount
+        - unknown_account
+        - insufficient_funds
+        - refund_exceeds_captured
+        - quote_expired
+        - idempotency_key_reused
+        - concurrency_conflict
+      example: unbalanced_entry
+    AccountId:
+      type: string
+      description: Prefixed, time-ordered account id.
+      pattern: '^acct_[0-9a-hjkmnp-tv-z]{26}$'
+      example: acct_h1wb7znbys5bbagmw80mb05qmr
+    EntryId:
+      type: string
+      description: Prefixed, time-ordered journal entry id.
+      pattern: '^je_[0-9a-hjkmnp-tv-z]{26}$'
+      example: je_tk70ze99cwj132w1jws193rpye
+    HoldId:
+      type: string
+      description: Prefixed, time-ordered hold id.
+      pattern: '^hl_[0-9a-hjkmnp-tv-z]{26}$'
+      example: hl_bvmw7kydzhy23ypte3d7qs68sm
+    FxQuoteId:
+      type: string
+      description: Prefixed, time-ordered FX quote id.
+      pattern: '^fxq_[0-9a-hjkmnp-tv-z]{26}$'
+      example: fxq_0ytgqy8qensnja8sz6tqg69166
+    PaymentIntentId:
+      type: string
+      description: Prefixed, time-ordered payment intent id.
+      pattern: '^pi_[0-9a-hjkmnp-tv-z]{26}$'
+      example: pi_12cn5n7129d5cck25fqxdzjrzw
+    RefundId:
+      type: string
+      description: Prefixed, time-ordered refund id.
+      pattern: '^re_[0-9a-hjkmnp-tv-z]{26}$'
+      example: re_sv6zxrfv4em7dbpmgvzze8vmh9
+    PayoutId:
+      type: string
+      description: Prefixed, time-ordered payout id.
+      pattern: '^po_[0-9a-hjkmnp-tv-z]{26}$'
+      example: po_5yhdp2e08er1nvtq9r7eh79rsw
+    WebhookEndpointId:
+      type: string
+      description: Prefixed, time-ordered webhook endpoint id.
+      pattern: '^whe_[0-9a-hjkmnp-tv-z]{26}$'
+      example: whe_m91a8v7tdct1g1h194mvjat20s
+    WebhookDeliveryId:
+      type: string
+      description: Prefixed, time-ordered webhook delivery id.
+      pattern: '^whd_[0-9a-hjkmnp-tv-z]{26}$'
+      example: whd_fd31n3jj9tn9y15yf16869ps6d
+    EventId:
+      type: string
+      description: Prefixed, time-ordered event id.
+      pattern: '^evt_[0-9a-hjkmnp-tv-z]{26}$'
+      example: evt_4wx8983kvvv31p3bjxq7zg9bgm
+    ReconciliationRunId:
+      type: string
+      description: Prefixed, time-ordered reconciliation run id.
+      pattern: '^rr_[0-9a-hjkmnp-tv-z]{26}$'
+      example: rr_5rzxkm8x1rs38251nw2eewgsc8
+    ReconciliationBreakId:
+      type: string
+      description: Prefixed, time-ordered reconciliation break id.
+      pattern: '^brk_[0-9a-hjkmnp-tv-z]{26}$'
+      example: brk_4wd8xk2nqv7t1mz6bp3cy5rs9a
+    ApiKeyId:
+      type: string
+      description: Prefixed, time-ordered API key id.
+      pattern: '^key_[0-9a-hjkmnp-tv-z]{26}$'
+      example: key_ktjege60dbvv6qrjeqjc9r2tkx
+    UserId:
+      type: string
+      description: Prefixed, time-ordered user id.
+      pattern: '^usr_[0-9a-hjkmnp-tv-z]{26}$'
+      example: usr_ybff16jp42x584mz6qap0dnf8d
+    MerchantId:
+      type: string
+      description: Prefixed, time-ordered merchant id.
+      pattern: '^mch_[0-9a-hjkmnp-tv-z]{26}$'
+      example: mch_v6ptrh4c51w9y14ybax0hxdgzg
+    Problem:
+      type: object
+      description: RFC 9457 problem details for every error response.
+      required: [type, title, status, code, detail, request_id]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: A URI that identifies the problem type.
+          example: https://ledgerline.test/problems/unbalanced_entry
+        title:
+          type: string
+          description: Short human-readable summary.
+          example: Unbalanced entry
+        status:
+          type: integer
+          description: HTTP status code.
+          example: 422
+        code:
+          $ref: '#/components/schemas/ProblemCode'
+        detail:
+          type: string
+          description: Human-readable explanation of this occurrence.
+          example: CAD POSTED postings sum to 1000; every currency and layer group must sum to zero.
+        request_id:
+          type: string
+          description: Correlation id for logs and support.
+          example: req_8f3c1d2e
+        current_state:
+          type: string
+          description: Present on `invalid_state_transition`; the object's current state.
+          example: succeeded
+        allowed_actions:
+          type: array
+          description: Present on `invalid_state_transition`; actions allowed from the current state.
+          items:
+            type: string
+          example: [refund, dispute]
+    Account:
+      type: object
+      required: [id, merchant_id, type, normal_side, currency, name, overdraft_limit_minor, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/AccountId'
+        merchant_id:
+          $ref: '#/components/schemas/MerchantId'
+        type:
+          $ref: '#/components/schemas/AccountType'
+        normal_side:
+          $ref: '#/components/schemas/NormalSide'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        name:
+          type: string
+          description: Human-readable account name, unique per merchant and currency.
+          example: merchant_balance
+        overdraft_limit_minor:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How far the account's available balance may go negative before postings are rejected.
+          example: 0
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+    CreateAccountRequest:
+      type: object
+      required: [type, currency, name]
+      properties:
+        type:
+          $ref: '#/components/schemas/AccountType'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        overdraft_limit_minor:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+    AccountList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Account'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+          example: cur_vav8qg9xm8hqznbhb4xmm1k47f
+    Balances:
+      type: object
+      description: An account's balances in normal-side presentation.
+      required: [account_id, currency, posted_minor, pending_minor, available_minor, version, as_of]
+      properties:
+        account_id:
+          $ref: '#/components/schemas/AccountId'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        posted_minor:
+          type: integer
+          format: int64
+          description: Sum of POSTED-layer postings.
+          example: 125000
+        pending_minor:
+          type: integer
+          format: int64
+          description: Sum of POSTED and PENDING postings.
+          example: 142500
+        available_minor:
+          type: integer
+          format: int64
+          description: Sum of POSTED postings minus the absolute ENCUMBERED total.
+          example: 125000
+        version:
+          type: integer
+          format: int64
+          description: Optimistic-concurrency version of the balance projection.
+          example: 7
+        as_of:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+    PostingRequest:
+      type: object
+      required: [account_id, amount_minor, currency, layer]
+      properties:
+        account_id:
+          $ref: '#/components/schemas/AccountId'
+        amount_minor:
+          type: integer
+          format: int64
+          description: Signed amount in minor units; debit positive, credit negative.
+          example: 1000
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        layer:
+          $ref: '#/components/schemas/Layer'
+    CreateJournalEntryRequest:
+      type: object
+      required: [type, postings]
+      properties:
+        type:
+          $ref: '#/components/schemas/EntryType'
+        description:
+          type: string
+          maxLength: 500
+        postings:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PostingRequest'
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+    Posting:
+      type: object
+      required: [account_id, currency, layer, amount_minor]
+      properties:
+        account_id:
+          $ref: '#/components/schemas/AccountId'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        layer:
+          $ref: '#/components/schemas/Layer'
+        amount_minor:
+          type: integer
+          format: int64
+          description: Signed amount in minor units; debit positive, credit negative.
+          example: 1000
+    FxConversionInfo:
+      type: object
+      description: Present on entries of type `FX_CONVERSION`.
+      required: [quote_id, from_currency, to_currency, rate]
+      properties:
+        quote_id:
+          $ref: '#/components/schemas/FxQuoteId'
+        from_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        to_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        rate:
+          type: string
+          description: Decimal string with 8 decimal places.
+          pattern: '^\d+\.\d{8}$'
+          example: '0.71315000'
+    JournalEntry:
+      type: object
+      required: [id, merchant_id, type, effective_at, created_at, postings]
+      properties:
+        id:
+          $ref: '#/components/schemas/EntryId'
+        merchant_id:
+          $ref: '#/components/schemas/MerchantId'
+        type:
+          $ref: '#/components/schemas/EntryType'
+        description:
+          type: string
+          example: Move 10.00 CAD from receivable to merchant balance
+        effective_at:
+          type: string
+          format: date-time
+          description: >-
+            Server-assigned time the entry takes effect, monotone per account and never earlier
+            than the clock at commit.
+          example: '2026-10-17T14:03:21Z'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        reverses_entry_id:
+          $ref: '#/components/schemas/EntryId'
+        reversed_by_entry_id:
+          $ref: '#/components/schemas/EntryId'
+        postings:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Posting'
+        fx:
+          $ref: '#/components/schemas/FxConversionInfo'
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+    JournalEntryList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/JournalEntry'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    ReverseJournalEntryRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: Duplicate of je_cy6pqtxvqyzyy8pw0wj51zpjpq
+    CreateTransferRequest:
+      type: object
+      required: [from_account, to_account, amount_minor, currency]
+      properties:
+        from_account:
+          $ref: '#/components/schemas/AccountId'
+        to_account:
+          $ref: '#/components/schemas/AccountId'
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 2500
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        description:
+          type: string
+          maxLength: 500
+    HoldState:
+      type: string
+      enum: [active, released, captured, expired]
+      example: active
+    Hold:
+      type: object
+      required: [id, account_id, amount_minor, currency, state, entry_id, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/HoldId'
+        account_id:
+          $ref: '#/components/schemas/AccountId'
+        amount_minor:
+          type: integer
+          format: int64
+          example: 5000
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        state:
+          $ref: '#/components/schemas/HoldState'
+        expires_at:
+          type: string
+          format: date-time
+          description: When set, the hold is released automatically within 60 seconds of this instant.
+          example: '2026-10-17T15:03:21Z'
+        entry_id:
+          $ref: '#/components/schemas/EntryId'
+        release_entry_id:
+          $ref: '#/components/schemas/EntryId'
+        capture_entry_id:
+          $ref: '#/components/schemas/EntryId'
+        captured_minor:
+          type: integer
+          format: int64
+          description: Amount captured from the hold; the remainder was released.
+          example: 4000
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        released_at:
+          type: string
+          format: date-time
+        captured_at:
+          type: string
+          format: date-time
+    HoldList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Hold'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    CreateHoldRequest:
+      type: object
+      required: [account_id, amount_minor, currency]
+      properties:
+        account_id:
+          $ref: '#/components/schemas/AccountId'
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 5000
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        expires_at:
+          type: string
+          format: date-time
+        description:
+          type: string
+          maxLength: 500
+    ReleaseHoldRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          example: Authorization expired
+    CaptureHoldRequest:
+      type: object
+      properties:
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Amount to capture; defaults to the full held amount.
+          example: 4000
+    HoldCaptureResult:
+      type: object
+      required: [hold, entry]
+      properties:
+        hold:
+          $ref: '#/components/schemas/Hold'
+        entry:
+          $ref: '#/components/schemas/JournalEntry'
+    TrialBalanceRow:
+      type: object
+      required: [currency, layer, debits_minor, credits_minor, net_minor]
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        layer:
+          $ref: '#/components/schemas/Layer'
+        debits_minor:
+          type: integer
+          format: int64
+          description: Sum of positive postings in this currency and layer.
+          example: 143500
+        credits_minor:
+          type: integer
+          format: int64
+          description: Sum of negative postings in this currency and layer, shown positive.
+          example: 143500
+        net_minor:
+          type: integer
+          format: int64
+          description: '`debits_minor - credits_minor`; always 0 in a balanced ledger.'
+          example: 0
+    TrialBalance:
+      type: object
+      required: [as_of, balanced, rows]
+      properties:
+        as_of:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        balanced:
+          type: boolean
+          description: True when every row's net is zero.
+          example: true
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrialBalanceRow'
+    IntegrityMismatch:
+      type: object
+      required: [account_id, kind, detail]
+      properties:
+        account_id:
+          $ref: '#/components/schemas/AccountId'
+        kind:
+          type: string
+          enum: [projection_mismatch, unbalanced_entry, missing_projection]
+          example: projection_mismatch
+        detail:
+          type: string
+          example: Projection posted_minor is 125000 but postings recompute to 124000.
+        expected_minor:
+          type: integer
+          format: int64
+        actual_minor:
+          type: integer
+          format: int64
+    IntegrityReport:
+      type: object
+      required: [ok, checked_at, accounts_checked, entries_checked, mismatches]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        checked_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        accounts_checked:
+          type: integer
+          example: 7
+        entries_checked:
+          type: integer
+          example: 42
+        mismatches:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegrityMismatch'
+    FxQuote:
+      type: object
+      required: [id, from_currency, to_currency, from_amount_minor, to_amount_minor, rate, expires_at, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/FxQuoteId'
+        from_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        to_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        from_amount_minor:
+          type: integer
+          format: int64
+          example: 10000
+        to_amount_minor:
+          type: integer
+          format: int64
+          description: Target amount in minor units, rounded HALF_EVEN at exactly this one place.
+          example: 7132
+        rate:
+          type: string
+          description: Decimal string with 8 decimal places.
+          pattern: '^\d+\.\d{8}$'
+          example: '0.71315000'
+        expires_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:04:21Z'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+    FxQuoteList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FxQuote'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    CreateFxQuoteRequest:
+      type: object
+      required: [from_currency, to_currency, from_amount_minor]
+      properties:
+        from_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        to_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        from_amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 10000
+    CreateFxConversionRequest:
+      type: object
+      required: [quote_id]
+      properties:
+        quote_id:
+          $ref: '#/components/schemas/FxQuoteId'
+    PaymentIntentState:
+      type: string
+      description: >-
+        State machine: `requires_payment_method -> processing -> succeeded | failed`;
+        `requires_payment_method -> canceled`; `succeeded -> partially_refunded -> refunded`;
+        `succeeded | partially_refunded -> disputed`; `disputed -> succeeded | partially_refunded`
+        (dispute won) or `disputed -> dispute_lost`.
+      enum:
+        - requires_payment_method
+        - processing
+        - succeeded
+        - failed
+        - canceled
+        - partially_refunded
+        - refunded
+        - disputed
+        - dispute_lost
+      example: succeeded
+    PaymentMethod:
+      type: object
+      description: >-
+        Reduced card metadata. Ledgerline never stores or logs a card number; only the brand,
+        last four digits and expiry survive confirmation.
+      required: [brand, last4, exp_month, exp_year]
+      properties:
+        brand:
+          type: string
+          enum: [visa, mastercard, amex]
+          example: visa
+        last4:
+          type: string
+          pattern: '^\d{4}$'
+          example: '4242'
+        exp_month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          example: 12
+        exp_year:
+          type: integer
+          example: 2028
+    RefundSummary:
+      type: object
+      description: Cumulative refund progress for a payment intent.
+      required: [total_minor, count]
+      properties:
+        total_minor:
+          type: integer
+          format: int64
+          example: 2500
+        count:
+          type: integer
+          example: 1
+    PaymentIntent:
+      type: object
+      required: [id, merchant_id, amount_minor, currency, state, refunds, metadata, created_at, updated_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/PaymentIntentId'
+        merchant_id:
+          $ref: '#/components/schemas/MerchantId'
+        amount_minor:
+          type: integer
+          format: int64
+          example: 10000
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        description:
+          type: string
+          example: Order #1042
+        state:
+          $ref: '#/components/schemas/PaymentIntentState'
+        failure_code:
+          type: string
+          description: Present when the intent is `failed`.
+          example: card_declined
+        payment_method:
+          $ref: '#/components/schemas/PaymentMethod'
+        processor_ref:
+          type: string
+          description: The simulated processor's charge reference.
+          example: ch_9f2b71c4
+        refunds:
+          $ref: '#/components/schemas/RefundSummary'
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:24Z'
+    CreatePaymentIntentRequest:
+      type: object
+      required: [amount_minor, currency]
+      properties:
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 10000
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        description:
+          type: string
+          maxLength: 500
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+    ConfirmPaymentIntentRequest:
+      type: object
+      required: [payment_method]
+      properties:
+        payment_method:
+          type: string
+          description: >-
+            A test payment-method token (`pm_test_visa`, `pm_test_decline_generic`,
+            `pm_test_decline_insufficient_funds`, `pm_test_timeout`, `pm_test_dispute`) or an
+            allowlisted test PAN such as `4242424242424242`. Any other PAN is rejected with
+            `400 test_mode_only`.
+          example: pm_test_visa
+        card_exp_month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Required when `payment_method` is a PAN.
+          example: 12
+        card_exp_year:
+          type: integer
+          description: Required when `payment_method` is a PAN.
+          example: 2028
+        card_cvc:
+          type: string
+          pattern: '^\d{3,4}$'
+          description: Required when `payment_method` is a PAN; never stored.
+          example: '123'
+    CancelPaymentIntentRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          example: Customer abandoned checkout
+    TimelineItem:
+      type: object
+      required: [type, occurred_at, summary]
+      properties:
+        type:
+          type: string
+          enum: [state_transition, processor_attempt, ledger_entry, webhook_delivery, refund, dispute]
+          example: state_transition
+        occurred_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        summary:
+          type: string
+          example: requires_payment_method -> processing
+        state_transition:
+          type: object
+          description: Present when `type` is `state_transition`.
+          required: [from, to, actor]
+          properties:
+            from:
+              $ref: '#/components/schemas/PaymentIntentState'
+            to:
+              $ref: '#/components/schemas/PaymentIntentState'
+            actor:
+              type: string
+              enum: [api, system, processor, dashboard]
+              example: api
+            reason:
+              type: string
+              example: Confirmation accepted
+        processor_attempt:
+          type: object
+          description: Present when `type` is `processor_attempt`.
+          required: [attempt, outcome]
+          properties:
+            attempt:
+              type: integer
+              example: 1
+            processor_ref:
+              type: string
+              example: ch_9f2b71c4
+            outcome:
+              type: string
+              enum: [approved, declined, timed_out, error, unknown]
+              example: approved
+            latency_ms:
+              type: integer
+              example: 214
+        entry_id:
+          $ref: '#/components/schemas/EntryId'
+        webhook_delivery_id:
+          $ref: '#/components/schemas/WebhookDeliveryId'
+        refund_id:
+          $ref: '#/components/schemas/RefundId'
+    PaymentIntentTimeline:
+      type: object
+      required: [payment_intent_id, data]
+      properties:
+        payment_intent_id:
+          $ref: '#/components/schemas/PaymentIntentId'
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    PaymentIntentList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentIntent'
+        next_cursor:
+          type: string
+          example: cur_qdav2a6pq4h4ytym30vtmk85hc
+    RefundStatus:
+      type: string
+      enum: [pending, succeeded, failed]
+      example: pending
+    Refund:
+      type: object
+      required: [id, payment_intent, amount_minor, currency, status, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/RefundId'
+        payment_intent:
+          $ref: '#/components/schemas/PaymentIntentId'
+        amount_minor:
+          type: integer
+          format: int64
+          example: 2500
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        status:
+          $ref: '#/components/schemas/RefundStatus'
+        reason:
+          type: string
+          example: requested_by_customer
+        entry_id:
+          $ref: '#/components/schemas/EntryId'
+        failure_code:
+          type: string
+          example: processor_declined
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:06:00Z'
+    CreateRefundRequest:
+      type: object
+      required: [payment_intent]
+      properties:
+        payment_intent:
+          $ref: '#/components/schemas/PaymentIntentId'
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Partial refund amount; omit to refund the full remaining amount.
+          example: 2500
+        reason:
+          type: string
+          enum: [requested_by_customer, duplicate, fraudulent, other]
+          example: requested_by_customer
+    RefundList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Refund'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    MerchantBalanceEntry:
+      type: object
+      required: [currency, pending_minor, posted_minor, available_minor]
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        pending_minor:
+          type: integer
+          format: int64
+          description: Includes PENDING-layer funds that have not settled yet.
+          example: 142500
+        posted_minor:
+          type: integer
+          format: int64
+          example: 125000
+        available_minor:
+          type: integer
+          format: int64
+          description: Payable now; never includes PENDING funds.
+          example: 125000
+    MerchantBalances:
+      type: object
+      required: [as_of, data]
+      properties:
+        as_of:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantBalanceEntry'
+    PayoutStatus:
+      type: string
+      enum: [pending, in_transit, paid, failed]
+      example: paid
+    Payout:
+      type: object
+      required: [id, merchant_id, currency, amount_minor, status, payout_date, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/PayoutId'
+        merchant_id:
+          $ref: '#/components/schemas/MerchantId'
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount_minor:
+          type: integer
+          format: int64
+          example: 125000
+        status:
+          $ref: '#/components/schemas/PayoutStatus'
+        payout_date:
+          type: string
+          format: date
+          example: '2026-10-17'
+        processor_ref:
+          type: string
+          description: The simulated bank rail's reference.
+          example: bank_7c41aa02
+        hold_id:
+          $ref: '#/components/schemas/HoldId'
+        entry_id:
+          $ref: '#/components/schemas/EntryId'
+        failure_code:
+          type: string
+          example: rail_rejected
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T15:00:00Z'
+        paid_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T15:00:12Z'
+    CreatePayoutRequest:
+      type: object
+      required: [currency]
+      properties:
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Omit to pay out the whole available balance.
+          example: 50000
+    PayoutList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payout'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    PayoutScheduleMode:
+      type: string
+      enum: [daily, manual]
+      example: daily
+    PayoutSchedule:
+      type: object
+      required: [mode, updated_at]
+      properties:
+        mode:
+          $ref: '#/components/schemas/PayoutScheduleMode'
+        hour_utc:
+          type: integer
+          minimum: 0
+          maximum: 23
+          description: UTC hour of the daily run; present when `mode` is `daily`.
+          example: 6
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-10-16T09:12:00Z'
+    UpdatePayoutScheduleRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/PayoutScheduleMode'
+        hour_utc:
+          type: integer
+          minimum: 0
+          maximum: 23
+          example: 6
+    EventType:
+      type: string
+      description: Type of a webhook event.
+      enum:
+        - payment_intent.succeeded
+        - payment_intent.failed
+        - payment_intent.canceled
+        - refund.created
+        - refund.succeeded
+        - dispute.opened
+        - dispute.won
+        - dispute.lost
+        - payout.paid
+        - payout.failed
+        - endpoint.disabled
+        - reconciliation.completed
+      example: payment_intent.succeeded
+    WebhookEndpointStatus:
+      type: string
+      enum: [enabled, disabled]
+      example: enabled
+    WebhookEndpoint:
+      type: object
+      required: [id, url, enabled_events, api_version, status, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/WebhookEndpointId'
+        url:
+          type: string
+          format: uri
+          example: https://merchant.example.test/hooks/ledgerline
+        enabled_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventType'
+        api_version:
+          type: string
+          description: The API version this endpoint's payloads render at.
+          example: '2027-02-01'
+        status:
+          $ref: '#/components/schemas/WebhookEndpointStatus'
+        secret:
+          type: string
+          description: >-
+            The `whsec_` signing secret. Present only in the create and roll responses; never
+            returned again.
+          example: whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+    CreateWebhookEndpointRequest:
+      type: object
+      required: [url, enabled_events]
+      properties:
+        url:
+          type: string
+          format: uri
+          example: https://merchant.example.test/hooks/ledgerline
+        enabled_events:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/EventType'
+        api_version:
+          type: string
+          example: '2027-02-01'
+    UpdateWebhookEndpointRequest:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+        enabled_events:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/EventType'
+        enabled:
+          type: boolean
+          description: Set to false to pause deliveries, or true to re-enable an auto-disabled endpoint.
+          example: false
+    WebhookEndpointList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookEndpoint'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    WebhookDeliveryStatus:
+      type: string
+      enum: [pending, succeeded, failed]
+      example: succeeded
+    WebhookAttempt:
+      type: object
+      required: [attempt, attempted_at]
+      properties:
+        attempt:
+          type: integer
+          example: 1
+        attempted_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:25Z'
+        status_code:
+          type: integer
+          description: Response status code; absent when the attempt timed out.
+          example: 204
+        latency_ms:
+          type: integer
+          example: 38
+        error:
+          type: string
+          enum: [timeout, connection_error, server_error, client_error]
+          example: server_error
+        response_snippet:
+          type: string
+          description: First 2 KB of the response body.
+          example: Internal Server Error
+    WebhookDelivery:
+      type: object
+      required: [id, endpoint_id, event_id, type, status, attempt_count, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/WebhookDeliveryId'
+        endpoint_id:
+          $ref: '#/components/schemas/WebhookEndpointId'
+        event_id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          $ref: '#/components/schemas/EventType'
+        status:
+          $ref: '#/components/schemas/WebhookDeliveryStatus'
+        attempt_count:
+          type: integer
+          example: 1
+        next_attempt_at:
+          type: string
+          format: date-time
+        delivered_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:25Z'
+        attempts:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookAttempt'
+    WebhookDeliveryList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookDelivery'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    EventData:
+      type: object
+      required: [object]
+      properties:
+        object:
+          type: object
+          additionalProperties: true
+          description: The event's subject, rendered at the endpoint's API version.
+    Event:
+      type: object
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          $ref: '#/components/schemas/EventType'
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:25Z'
+        data:
+          $ref: '#/components/schemas/EventData'
+    EventList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    WebhookEventEnvelope:
+      type: object
+      description: >-
+        The body of every webhook delivery. `data.object` holds the event's subject rendered at
+        the endpoint's API version; the per-event schemas below document which object belongs to
+        each event type. Delivered with `webhook-id`, `webhook-timestamp` and
+        `webhook-signature` headers (Standard Webhooks).
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          $ref: '#/components/schemas/EventType'
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:25Z'
+        data:
+          $ref: '#/components/schemas/EventData'
+    PaymentIntentSucceededEvent:
+      type: object
+      description: Delivered as `payment_intent.succeeded`; `data.object` is the succeeded payment intent.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [payment_intent.succeeded]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/PaymentIntent'
+    PaymentIntentFailedEvent:
+      type: object
+      description: Delivered as `payment_intent.failed`; `data.object` is the failed payment intent.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [payment_intent.failed]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/PaymentIntent'
+    PaymentIntentCanceledEvent:
+      type: object
+      description: Delivered as `payment_intent.canceled`; `data.object` is the canceled payment intent.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [payment_intent.canceled]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/PaymentIntent'
+    RefundCreatedEvent:
+      type: object
+      description: Delivered as `refund.created`; `data.object` is the refund.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [refund.created]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/Refund'
+    RefundSucceededEvent:
+      type: object
+      description: Delivered as `refund.succeeded`; `data.object` is the settled refund.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [refund.succeeded]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/Refund'
+    DisputeOpenedEvent:
+      type: object
+      description: Delivered as `dispute.opened`; `data.object` is the disputed payment intent.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [dispute.opened]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/PaymentIntent'
+    DisputeWonEvent:
+      type: object
+      description: Delivered as `dispute.won`; `data.object` is the payment intent after the dispute was won.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [dispute.won]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/PaymentIntent'
+    DisputeLostEvent:
+      type: object
+      description: Delivered as `dispute.lost`; `data.object` is the payment intent after the dispute was lost.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [dispute.lost]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/PaymentIntent'
+    PayoutPaidEvent:
+      type: object
+      description: Delivered as `payout.paid`; `data.object` is the payout.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [payout.paid]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/Payout'
+    PayoutFailedEvent:
+      type: object
+      description: Delivered as `payout.failed`; `data.object` is the payout.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [payout.failed]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/Payout'
+    EndpointDisabledEvent:
+      type: object
+      description: Delivered as `endpoint.disabled`; `data.object` is the endpoint that was auto-disabled.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [endpoint.disabled]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/WebhookEndpoint'
+    ReconciliationCompletedEvent:
+      type: object
+      description: Delivered as `reconciliation.completed`; `data.object` is the reconciliation run.
+      required: [id, type, api_version, created, data]
+      properties:
+        id:
+          $ref: '#/components/schemas/EventId'
+        type:
+          type: string
+          enum: [reconciliation.completed]
+        api_version:
+          type: string
+          example: '2027-02-01'
+        created:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              $ref: '#/components/schemas/ReconciliationRun'
+    ReconciliationBreakType:
+      type: string
+      description: How a settlement record failed to match the ledger.
+      enum: [MISSING_IN_LEDGER, MISSING_IN_SETTLEMENT, DUPLICATE, AMOUNT_MISMATCH]
+      example: AMOUNT_MISMATCH
+    ReconciliationRecordType:
+      type: string
+      description: The settlement record's type.
+      enum: [CHARGE, REFUND, DISPUTE, DISPUTE_REVERSAL, PAYOUT]
+      example: CHARGE
+    ReconciliationBreakCounts:
+      type: object
+      required: [missing_in_ledger, missing_in_settlement, duplicate, amount_mismatch, total]
+      properties:
+        missing_in_ledger:
+          type: integer
+          example: 1
+        missing_in_settlement:
+          type: integer
+          example: 0
+        duplicate:
+          type: integer
+          example: 1
+        amount_mismatch:
+          type: integer
+          example: 1
+        total:
+          type: integer
+          example: 3
+    ReconciliationRunStatus:
+      type: string
+      enum: [running, completed, failed]
+      example: completed
+    ReconciliationRun:
+      type: object
+      required: [id, settlement_date, status, started_at, matched_count, breaks_count, breaks_by_type]
+      properties:
+        id:
+          $ref: '#/components/schemas/ReconciliationRunId'
+        settlement_date:
+          type: string
+          format: date
+          description: UTC business date the settlement file covers.
+          example: '2026-10-16'
+        status:
+          $ref: '#/components/schemas/ReconciliationRunStatus'
+        started_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T06:00:00Z'
+        completed_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T06:00:02Z'
+        matched_count:
+          type: integer
+          example: 24
+        breaks_count:
+          type: integer
+          example: 3
+        breaks_by_type:
+          $ref: '#/components/schemas/ReconciliationBreakCounts'
+    ReconciliationRunList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconciliationRun'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    CreateReconciliationRunRequest:
+      type: object
+      required: [settlement_date]
+      properties:
+        settlement_date:
+          type: string
+          format: date
+          example: '2026-10-16'
+    ReconciliationBreak:
+      type: object
+      required: [id, run_id, type, detail]
+      properties:
+        id:
+          $ref: '#/components/schemas/ReconciliationBreakId'
+        run_id:
+          $ref: '#/components/schemas/ReconciliationRunId'
+        type:
+          $ref: '#/components/schemas/ReconciliationBreakType'
+        record_type:
+          $ref: '#/components/schemas/ReconciliationRecordType'
+        processor_ref:
+          type: string
+          example: ch_9f2b71c4
+        idempotency_key:
+          type: string
+          example: 'pi_12cn5n7129d5cck25fqxdzjrzw:attempt_1'
+        ledgerline_object_id:
+          type: string
+          example: pi_12cn5n7129d5cck25fqxdzjrzw
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        settlement_gross_minor:
+          type: integer
+          format: int64
+          example: 9900
+        ledger_gross_minor:
+          type: integer
+          format: int64
+          example: 10000
+        detail:
+          type: string
+          example: Settlement gross is 100 minor units below the ledger amount.
+        entry_id:
+          $ref: '#/components/schemas/EntryId'
+    ReconciliationBreakList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconciliationBreak'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    ApiKeyStatus:
+      type: string
+      enum: [active, revoked]
+      example: active
+    ApiKey:
+      type: object
+      required: [id, name, display_prefix, status, default_api_version, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/ApiKeyId'
+        name:
+          type: string
+          example: Production server
+        display_prefix:
+          type: string
+          description: Non-secret display prefix shown in the dashboard.
+          example: sk_test_9fK2
+        status:
+          $ref: '#/components/schemas/ApiKeyStatus'
+        default_api_version:
+          type: string
+          example: '2027-02-01'
+        secret:
+          type: string
+          description: The full `sk_test_…` secret. Present only in create and roll responses; shown once.
+          example: sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h
+        last_used_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-17T14:03:21Z'
+        rolled_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+    ApiKeyList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApiKey'
+        next_cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; `null` when this is the last page.
+    CreateApiKeyRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Production server
+    User:
+      type: object
+      required: [id, email, name, role, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        email:
+          type: string
+          format: email
+          example: demo@ledgerline.test
+        name:
+          type: string
+          example: Demo Merchant
+        role:
+          type: string
+          enum: [owner, member]
+          example: owner
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-01T09:00:00Z'
+    Merchant:
+      type: object
+      required: [id, name, fee_bps, fixed_fee_minor, default_api_version, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/MerchantId'
+        name:
+          type: string
+          example: Ledgerline Demo
+        fee_bps:
+          type: integer
+          description: Platform fee in basis points of the gross amount.
+          example: 290
+        fixed_fee_minor:
+          type: integer
+          format: int64
+          example: 30
+        default_api_version:
+          type: string
+          example: '2027-02-01'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-10-01T09:00:00Z'
+    Session:
+      type: object
+      required: [user, merchant]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        merchant:
+          $ref: '#/components/schemas/Merchant'
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: demo@ledgerline.test
+        password:
+          type: string
+          format: password
+          example: demo-password
+    SimClock:
+      type: object
+      required: [now, demo_mode]
+      properties:
+        now:
+          type: string
+          format: date-time
+          example: '2026-10-18T14:03:21Z'
+        advanced_seconds:
+          type: integer
+          description: Present in the advance response; how far the clock moved.
+          example: 86400
+        demo_mode:
+          type: boolean
+          example: true
+    AdvanceClockRequest:
+      type: object
+      required: [duration_seconds]
+      properties:
+        duration_seconds:
+          type: integer
+          minimum: 1
+          maximum: 31536000
+          example: 86400
+    RunSimSettlementRequest:
+      type: object
+      required: [settlement_date]
+      properties:
+        settlement_date:
+          type: string
+          format: date
+          example: '2026-10-17'
+    SimSettlementResult:
+      type: object
+      required: [settlement_date, records_written]
+      properties:
+        settlement_date:
+          type: string
+          format: date
+          example: '2026-10-17'
+        records_written:
+          type: integer
+          example: 7
+    FaultInjection:
+      type: object
+      description: Deterministic fault injection for the simulated processor; the same settings and seed produce the same stream of outcomes.
+      required: [decline_rate, timeout_rate, error_rate, latency_p50_ms, latency_p99_ms, seed]
+      properties:
+        decline_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          example: 0.05
+        timeout_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          example: 0.02
+        error_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          example: 0.01
+        latency_p50_ms:
+          type: integer
+          example: 120
+        latency_p99_ms:
+          type: integer
+          example: 900
+        settlement_drop_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          default: 0
+          description: Fraction of settlement records dropped from the CSV.
+          example: 0
+        settlement_duplicate_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          default: 0
+          description: Fraction of settlement records duplicated in the CSV.
+          example: 0
+        settlement_amount_skew_minor:
+          type: integer
+          format: int64
+          default: 0
+          description: Minor-unit skew applied to some settlement records.
+          example: 0
+        seed:
+          type: integer
+          example: 20261017
