@@ -2,6 +2,13 @@ package dev.ledgerline.sim;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -153,6 +160,139 @@ public final class SimulatedProcessorEngine implements ProcessorEngine {
     @Override
     public void updateFaults(FaultInjection updated) {
         faults.set(Objects.requireNonNull(updated, "updated"));
+    }
+
+    @Override
+    public List<Event> events(String afterCursor, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("limit must be at least 1: " + limit);
+        }
+        Instant now = clock.instant();
+        List<Event> visible = new ArrayList<>();
+        for (Operation operation : operations.values()) {
+            switch (operation) {
+                case ChargeOperation charge -> addDisputeEvents(charge.charge(), now, visible);
+                case PayoutOperation payout -> addPayoutEvent(payout.payout(), now, visible);
+                case RefundOperation ignored -> {
+                }
+            }
+        }
+        visible.sort(Comparator.comparing(Event::occurredAt).thenComparing(Event::id));
+        int start = 0;
+        if (afterCursor != null && !afterCursor.isBlank()) {
+            start = -1;
+            for (int index = 0; index < visible.size(); index++) {
+                if (visible.get(index).id().equals(afterCursor)) {
+                    start = index + 1;
+                    break;
+                }
+            }
+            if (start < 0) {
+                throw new IllegalArgumentException("unknown event cursor: " + afterCursor);
+            }
+        }
+        return List.copyOf(visible.subList(start, Math.min(visible.size(), start + limit)));
+    }
+
+    @Override
+    public String settlementCsv(LocalDate businessDateUtc) {
+        Objects.requireNonNull(businessDateUtc, "businessDateUtc");
+        Instant now = clock.instant();
+        List<SettlementRow> rows = new ArrayList<>();
+        for (Charge charge : chargesByRef.values()) {
+            if (charge.outcome() != Outcome.APPROVED || charge.occurredAt().isAfter(now)) {
+                continue;
+            }
+            rows.add(SettlementRow.of("CHARGE", charge.processorRef(), charge.idempotencyKey(), charge.objectId(),
+                    charge.merchantRef(), charge.currency(), charge.amountMinor(), charge.processorFeeMinor(),
+                    charge.occurredAt()));
+            Dispute dispute = charge.dispute();
+            if (dispute == null) {
+                continue;
+            }
+            if (!dispute.openedAt().isAfter(now)) {
+                rows.add(SettlementRow.of("DISPUTE", dispute.processorRef(), charge.idempotencyKey(),
+                        charge.objectId(), charge.merchantRef(), dispute.currency(),
+                        Math.negateExact(dispute.amountMinor()), dispute.feeMinor(), dispute.openedAt()));
+            }
+            if (dispute.won() && !dispute.resolvedAt().isAfter(now)) {
+                rows.add(SettlementRow.of("DISPUTE_REVERSAL", dispute.processorRef(), charge.idempotencyKey(),
+                        charge.objectId(), charge.merchantRef(), dispute.currency(),
+                        dispute.amountMinor(), 0, dispute.resolvedAt()));
+            }
+        }
+        for (Operation operation : operations.values()) {
+            if (operation instanceof RefundOperation refundOperation) {
+                Refund refund = refundOperation.refund();
+                if (refund.outcome() == Outcome.APPROVED && !refund.occurredAt().isAfter(now)) {
+                    rows.add(SettlementRow.of("REFUND", refund.processorRef(), refund.idempotencyKey(),
+                            refund.objectId(), refund.merchantRef(), refund.currency(),
+                            Math.negateExact(refund.amountMinor()), refund.processorFeeMinor(),
+                            refund.occurredAt()));
+                }
+            } else if (operation instanceof PayoutOperation payoutOperation) {
+                Payout payout = payoutOperation.payout();
+                if (payout.succeeds() && !payout.resolvesAt().isAfter(now)) {
+                    rows.add(SettlementRow.of("PAYOUT", payout.processorRef(), payout.idempotencyKey(),
+                            payout.objectId(), payout.merchantRef(), payout.currency(),
+                            Math.negateExact(payout.amountMinor()), payout.processorFeeMinor(),
+                            payout.resolvesAt()));
+                }
+            }
+        }
+        rows.removeIf(row -> !businessDateUtc.equals(row.occurredAt().atZone(ZoneOffset.UTC).toLocalDate()));
+        rows.sort(Comparator.comparing(SettlementRow::occurredAt).thenComparing(SettlementRow::processorRef));
+        return SettlementCsv.write(businessDateUtc, SettlementCorruption.apply(businessDateUtc, rows, faults()));
+    }
+
+    private void addDisputeEvents(Charge charge, Instant now, List<Event> events) {
+        Dispute dispute = charge.dispute();
+        if (dispute == null) {
+            return;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("charge_ref", charge.processorRef());
+        data.put("processor_ref", dispute.processorRef());
+        data.put("amount_minor", dispute.amountMinor());
+        data.put("currency", dispute.currency().name());
+        putIfPresent(data, "merchant_ref", charge.merchantRef());
+        putIfPresent(data, "object_id", charge.objectId());
+        if (!dispute.openedAt().isAfter(now)) {
+            events.add(new Event(eventId(charge.idempotencyKey(), EventTypes.DISPUTE_OPENED),
+                    EventTypes.DISPUTE_OPENED, dispute.openedAt(), Map.copyOf(data)));
+        }
+        if (!dispute.resolvedAt().isAfter(now)) {
+            String type = dispute.won() ? EventTypes.DISPUTE_WON : EventTypes.DISPUTE_LOST;
+            events.add(new Event(eventId(charge.idempotencyKey(), type), type, dispute.resolvedAt(),
+                    Map.copyOf(data)));
+        }
+    }
+
+    private void addPayoutEvent(Payout payout, Instant now, List<Event> events) {
+        if (payout.resolvesAt().isAfter(now)) {
+            return;
+        }
+        String type = payout.succeeds() ? EventTypes.PAYOUT_PAID : EventTypes.PAYOUT_FAILED;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("processor_ref", payout.processorRef());
+        data.put("amount_minor", payout.amountMinor());
+        data.put("currency", payout.currency().name());
+        data.put("destination_ref", payout.destinationRef());
+        putIfPresent(data, "merchant_ref", payout.merchantRef());
+        putIfPresent(data, "object_id", payout.objectId());
+        putIfPresent(data, "failure_code", payout.failureCode());
+        events.add(new Event(eventId(payout.idempotencyKey(), type), type, payout.resolvesAt(),
+                Map.copyOf(data)));
+    }
+
+    private String eventId(String idempotencyKey, String type) {
+        return SimIds.derive("evt", faults().seed(), idempotencyKey, type);
+    }
+
+    private static void putIfPresent(Map<String, Object> data, String key, String value) {
+        if (value != null) {
+            data.put(key, value);
+        }
     }
 
     private ChargeOperation createCharge(ChargeRequest request) {

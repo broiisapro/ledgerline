@@ -34,6 +34,8 @@ public final class SimIds {
             throw new IllegalStateException("SHA-256 must be available", impossible);
         }
         digest.update(Long.toString(seed).getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) ':');
+        digest.update(prefix.getBytes(StandardCharsets.UTF_8));
         for (String part : parts) {
             byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
             digest.update((byte) ':');
