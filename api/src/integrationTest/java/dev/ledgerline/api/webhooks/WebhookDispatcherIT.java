@@ -162,6 +162,20 @@ class WebhookDispatcherIT extends PostgresIT {
     }
 
     @Test
+    void anEndpointPinnedToAnOlderVersionReceivesThatRendering() {
+        Endpoint endpoint = endpointAt(stub.url(), "2026-11-01", SUCCEEDED);
+        pendingDelivery(endpoint, SUCCEEDED);
+
+        dispatcher.dispatchDue();
+
+        JsonNode envelope = JSON.readTree(stub.requests().get(0).body());
+        assertEquals("2026-11-01", envelope.get("api_version").stringValue());
+        assertTrue(envelope.get("created").isNumber(),
+                "the legacy version renders timestamps as Unix seconds: " + envelope);
+        assertEquals(1000, envelope.get("data").get("object").get("amount_minor").intValue());
+    }
+
+    @Test
     void aFailureIsRetriedOnScheduleUntilSuccess() throws Exception {
         Endpoint endpoint = endpoint(stub.url(), SUCCEEDED);
         Pending pending = pendingDelivery(endpoint, SUCCEEDED);
@@ -283,11 +297,17 @@ class WebhookDispatcherIT extends PostgresIT {
     }
 
     private Endpoint endpoint(String url, String... subscribedTypes) {
+        return endpointAt(url, "2027-02-01", subscribedTypes);
+    }
+
+    private Endpoint endpointAt(String url, String apiVersion, String... subscribedTypes) {
         String id = ids.next("whe");
         dsl.insertInto(WEBHOOK_ENDPOINTS)
                 .columns(WEBHOOK_ENDPOINTS.ID, WEBHOOK_ENDPOINTS.MERCHANT_ID, WEBHOOK_ENDPOINTS.URL,
-                        WEBHOOK_ENDPOINTS.ENABLED_EVENTS, WEBHOOK_ENDPOINTS.STATUS, WEBHOOK_ENDPOINTS.SECRET_ENC)
-                .values(id, merchant.value(), url, subscribedTypes, WebhookDispatcher.ACTIVE, cipher.encrypt(SECRET))
+                        WEBHOOK_ENDPOINTS.ENABLED_EVENTS, WEBHOOK_ENDPOINTS.API_VERSION, WEBHOOK_ENDPOINTS.STATUS,
+                        WEBHOOK_ENDPOINTS.SECRET_ENC)
+                .values(id, merchant.value(), url, subscribedTypes, apiVersion, WebhookDispatcher.ACTIVE,
+                        cipher.encrypt(SECRET))
                 .execute();
         return new Endpoint(id, SECRET);
     }
