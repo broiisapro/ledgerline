@@ -2,6 +2,7 @@ package dev.ledgerline.api.auth;
 
 import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.versioning.ApiVersion;
+import java.util.Optional;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,6 +36,14 @@ public class CurrentMerchant {
      */
     public ApiVersion apiVersion() {
         return principal().apiVersion();
+    }
+
+    /**
+     * The signed-in dashboard user, present only when the request authenticated with a session
+     * (API keys belong to a merchant, not a person).
+     */
+    public Optional<String> userId() {
+        return Optional.ofNullable(principal().userId());
     }
 
     private MerchantPrincipal principal() {

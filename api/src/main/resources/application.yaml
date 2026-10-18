@@ -9,6 +9,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  jackson:
+    # The contract is snake_case everywhere (created_at, display_prefix, fee_bps, ...), so records
+    # are rendered with the same naming strategy instead of an annotation on every field.
+    property-naming-strategy: SNAKE_CASE
   config:
     import:
       - classpath:application-ledger.yaml
