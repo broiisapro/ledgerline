@@ -1,6 +1,7 @@
 package dev.ledgerline.api.web.ledger;
 
 import dev.ledgerline.api.ledger.ConcurrencyConflictException;
+import dev.ledgerline.api.ledger.FxException;
 import dev.ledgerline.api.ledger.HoldException;
 import dev.ledgerline.api.web.ApiProblem;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,6 +47,23 @@ public class LedgerExceptionHandler {
                     requestId(request));
             case AMOUNT_EXCEEDS_HELD -> ApiProblem.of(HttpStatus.UNPROCESSABLE_CONTENT, "invalid_request",
                     failure.getMessage(), requestId(request));
+            case ENTRY_REJECTED -> throw new IllegalStateException("handled above");
+        };
+    }
+
+    @ExceptionHandler(FxException.class)
+    public ProblemDetail fx(FxException failure, HttpServletRequest request) {
+        if (failure.kind() == FxException.Kind.ENTRY_REJECTED) {
+            LedgerRejectionException rejection = LedgerRejections.rejection(failure.rejectionCode(),
+                    failure.getMessage());
+            return ApiProblem.of(rejection.status(), rejection.code(), rejection.getMessage(), requestId(request));
+        }
+        return switch (failure.kind()) {
+            case NOT_FOUND -> ApiProblem.of(HttpStatus.NOT_FOUND, "not_found", failure.getMessage(),
+                    requestId(request));
+            case EXPIRED -> ApiProblem.of(HttpStatus.UNPROCESSABLE_CONTENT, "quote_expired", failure.getMessage(),
+                    requestId(request));
+            case USED -> ApiProblem.of(HttpStatus.CONFLICT, "quote_used", failure.getMessage(), requestId(request));
             case ENTRY_REJECTED -> throw new IllegalStateException("handled above");
         };
     }

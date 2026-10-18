@@ -8,6 +8,10 @@ ledgerline:
       base-delay-ms: 5
       max-delay-ms: 200
       max-attempts: 8
+    fx:
+      # fixed (the bundled synthetic table, default) | boc-valet (Bank of Canada rates, fetched at
+      # most once per day, cached, falling back to fixed on any error)
+      provider: fixed
     holds:
       # The expired-hold release of FR-1.5: the contract promises a release within 60 s of
       # expires_at, and the claim uses FOR UPDATE SKIP LOCKED so instances never double-release.
