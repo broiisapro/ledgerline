@@ -199,10 +199,15 @@ public class JooqLedgerService implements LedgerService {
         for (AccountId accountId : accountIds) {
             AccountState projected = projections.get(accountId);
             long[] actual = recomputed.get(accountId);
-            if (projected != null && actual != null
-                    && projected.posted == actual[Layer.POSTED.ordinal()]
-                    && projected.pendingDelta == actual[Layer.PENDING.ordinal()]
-                    && projected.encumbered == actual[Layer.ENCUMBERED.ordinal()]) {
+            // An account without postings recomputes to zero, which a zero projection already
+            // equals; only a missing projection row with non-zero sums is drift.
+            long recomputedPosted = actual == null ? 0 : actual[Layer.POSTED.ordinal()];
+            long recomputedPending = actual == null ? 0 : actual[Layer.PENDING.ordinal()];
+            long recomputedEncumbered = actual == null ? 0 : actual[Layer.ENCUMBERED.ordinal()];
+            if (projected != null
+                    && projected.posted == recomputedPosted
+                    && projected.pendingDelta == recomputedPending
+                    && projected.encumbered == recomputedEncumbered) {
                 continue;
             }
             CurrencyCode currency = projected != null ? projected.currency : CurrencyCode.CAD;
@@ -210,9 +215,7 @@ public class JooqLedgerService implements LedgerService {
                     projected == null ? 0 : projected.posted,
                     projected == null ? 0 : projected.pendingDelta,
                     projected == null ? 0 : projected.encumbered,
-                    actual == null ? 0 : actual[Layer.POSTED.ordinal()],
-                    actual == null ? 0 : actual[Layer.PENDING.ordinal()],
-                    actual == null ? 0 : actual[Layer.ENCUMBERED.ordinal()]));
+                    recomputedPosted, recomputedPending, recomputedEncumbered));
         }
         List<EntryId> unbalanced = writer.unbalancedEntries(merchant);
         int entriesChecked = Math.toIntExact(writer.countEntries(merchant));

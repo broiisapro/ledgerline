@@ -217,19 +217,22 @@ public final class InMemoryLedger implements LedgerService {
         for (AccountId accountId : accountIds) {
             Projection projected = projections.get(accountId);
             Projection actual = recomputed.get(accountId);
+            // An account without postings recomputes to zero, which a zero projection already
+            // equals; only a missing projection row with non-zero sums is drift.
+            long recomputedPosted = actual == null ? 0 : actual.posted;
+            long recomputedPending = actual == null ? 0 : actual.pendingDelta;
+            long recomputedEncumbered = actual == null ? 0 : actual.encumbered;
             CurrencyCode currency = actual != null ? actual.currency
                     : projected != null ? projected.currency : CurrencyCode.CAD;
-            if (projected == null || actual == null
-                    || projected.posted != actual.posted
-                    || projected.pendingDelta != actual.pendingDelta
-                    || projected.encumbered != actual.encumbered) {
+            if (projected == null
+                    || projected.posted != recomputedPosted
+                    || projected.pendingDelta != recomputedPending
+                    || projected.encumbered != recomputedEncumbered) {
                 mismatches.add(new IntegrityReport.ProjectionMismatch(accountId, currency,
                         projected == null ? 0 : projected.posted,
                         projected == null ? 0 : projected.pendingDelta,
                         projected == null ? 0 : projected.encumbered,
-                        actual == null ? 0 : actual.posted,
-                        actual == null ? 0 : actual.pendingDelta,
-                        actual == null ? 0 : actual.encumbered));
+                        recomputedPosted, recomputedPending, recomputedEncumbered));
             }
         }
         List<EntryId> unbalanced = entries.values().stream()
