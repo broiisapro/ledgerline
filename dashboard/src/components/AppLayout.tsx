@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { useSession, useSignOut } from "../auth/session";
+import { isDemoMode, useSession, useSignOut } from "../auth/session";
 import { navItems } from "../router/pages";
 import { LoginScreen } from "./LoginScreen";
 
@@ -21,6 +21,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const session = useSession();
   const signOut = useSignOut();
   const merchant = session.data?.merchant;
+  // The simulator console is a demo-mode page; its entry hides everywhere else (decision K6/K17).
+  const visibleNavItems = navItems.filter((item) => item.demoOnly !== true || isDemoMode(session.data));
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -32,7 +34,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </a>
 
       {session.isPending ? (
-        <p role="status" className="flex flex-1 items-center justify-center p-16 text-sm text-slate-500">
+        <p role="status" className="flex flex-1 items-center justify-center p-16 text-sm text-slate-500 dark:text-slate-400">
           Loading session…
         </p>
       ) : session.isError ? (
@@ -40,7 +42,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {session.error instanceof Error ? session.error.message : "The session could not be loaded."}
         </p>
       ) : session.data === null ? (
-        <LoginScreen />
+        <main id="main" tabIndex={-1} className="flex w-full flex-1 flex-col outline-none">
+          <LoginScreen />
+        </main>
       ) : (
         <>
           <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -61,7 +65,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             </div>
             <nav aria-label="Sections" className="mx-auto w-full max-w-7xl px-4 pb-3">
               <ul className="flex flex-wrap gap-1">
-                {navItems.map((item) => (
+                {visibleNavItems.map((item) => (
                   <li key={item.path}>
                     <Link to={item.path} className={NAV_LINK} activeProps={{ className: NAV_LINK_ACTIVE }}>
                       {item.label}

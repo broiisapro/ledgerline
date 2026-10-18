@@ -39,13 +39,14 @@ export function problem(status: number, code: Problem["code"], detail: string): 
 }
 
 /**
- * The contract's session example plus the `csrf_token` its information block promises from
- * `GET /auth/me` (decision K14). The `Session` schema does not declare the field yet, so the mock
- * carries it ahead of the schema; the dashboard reads it guardedly.
+ * The contract's session example plus two fields its information block promises but the `Session`
+ * schema does not declare yet: the `csrf_token` from `GET /auth/me` (decision K14) and the
+ * `demo_mode` flag that gates the simulator console. The dashboard reads both guardedly.
  */
-const demoSession: components["schemas"]["Session"] & { csrf_token: string } = {
+const demoSession: components["schemas"]["Session"] & { csrf_token: string; demo_mode: boolean } = {
   ...(specExamples.getCurrentSession as components["schemas"]["Session"]),
   csrf_token: "csrf_mock_9y2m4vq7xk1p",
+  demo_mode: true,
 };
 
 let session: components["schemas"]["Session"] | null = null;
@@ -54,6 +55,22 @@ const MOCK_ENDPOINT_ID = "whe_01jq8m5a7r2e4w6y8s0g3f5c9z";
 export const MOCK_ENDPOINT_SECRET = "whsec_mock_endpoint_0000000000000000";
 export const MOCK_API_KEY_ID = "key_01jq8m5a7r2e4w6y8s0g3f5c9z";
 export const MOCK_API_KEY_SECRET = "sk_test_mock_0000000000000000000";
+
+const SIM_CLOCK_BASE_MS = Date.parse("2026-10-17T14:03:21Z");
+
+function seedSimFaults(): components["schemas"]["FaultInjection"] {
+  return (specExamples.getSimFaults as components["schemas"]["FaultInjection"]) ?? {
+    decline_rate: 0.05,
+    timeout_rate: 0.02,
+    error_rate: 0.01,
+    latency_p50_ms: 120,
+    latency_p99_ms: 900,
+    settlement_drop_rate: 0,
+    settlement_duplicate_rate: 0,
+    settlement_amount_skew_minor: 0,
+    seed: 20261017,
+  };
+}
 
 function seedWebhookEndpoints(): WebhookEndpoint[] {
   return (specExamples.listWebhookEndpoints as { data: WebhookEndpoint[] }).data.map((endpoint) => ({
@@ -91,6 +108,12 @@ export function resetMockState(): void {
   webhookDeliveries = seedWebhookDeliveries();
   apiKeys = seedApiKeys();
   payoutSchedule = seedPayoutSchedule();
+  simClockMs = SIM_CLOCK_BASE_MS;
+  simFaults = seedSimFaults();
+  mockIntentCounter = 0;
+  mockRunCounter = 0;
+  mockIntents.clear();
+  reconciliationRuns = seedReconciliationRuns();
 }
 
 /** Marks the mock session as signed in without exercising the form. */
@@ -442,40 +465,56 @@ let payoutSchedule = seedPayoutSchedule();
  * Reconciliation runs and their breaks. The first run and its three breaks are the contract's
  * examples; the extra rows give the type filter and the both-sides rendering something to show.
  */
-const reconciliationRuns: ReconciliationRun[] = [
-  (specExamples.listReconciliationRuns as { data: ReconciliationRun[] }).data[0] as ReconciliationRun,
-  {
-    id: "rr_4t7w0z3c6f9j2m5p8s1v4y7b0e",
-    settlement_date: "2026-10-15",
-    status: "completed",
-    started_at: "2026-10-16T06:00:00Z",
-    completed_at: "2026-10-16T06:00:01Z",
-    matched_count: 8,
-    breaks_count: 1,
-    breaks_by_type: {
-      missing_in_ledger: 0,
-      missing_in_settlement: 1,
-      duplicate: 0,
-      amount_mismatch: 0,
-      total: 1,
+function seedReconciliationRuns(): ReconciliationRun[] {
+  return [
+    (specExamples.listReconciliationRuns as { data: ReconciliationRun[] }).data[0] as ReconciliationRun,
+    {
+      id: "rr_4t7w0z3c6f9j2m5p8s1v4y7b0e",
+      settlement_date: "2026-10-15",
+      status: "completed",
+      started_at: "2026-10-16T06:00:00Z",
+      completed_at: "2026-10-16T06:00:01Z",
+      matched_count: 8,
+      breaks_count: 1,
+      breaks_by_type: {
+        missing_in_ledger: 0,
+        missing_in_settlement: 1,
+        duplicate: 0,
+        amount_mismatch: 0,
+        total: 1,
+      },
     },
-  },
-  {
-    id: "rr_6n9q2t5w8z1c4f7j0m3p6s9v2y",
-    settlement_date: "2026-10-14",
-    status: "running",
-    started_at: "2026-10-15T06:00:00Z",
-    matched_count: 0,
-    breaks_count: 0,
-    breaks_by_type: {
-      missing_in_ledger: 0,
-      missing_in_settlement: 0,
-      duplicate: 0,
-      amount_mismatch: 0,
-      total: 0,
+    {
+      id: "rr_6n9q2t5w8z1c4f7j0m3p6s9v2y",
+      settlement_date: "2026-10-14",
+      status: "running",
+      started_at: "2026-10-15T06:00:00Z",
+      matched_count: 0,
+      breaks_count: 0,
+      breaks_by_type: {
+        missing_in_ledger: 0,
+        missing_in_settlement: 0,
+        duplicate: 0,
+        amount_mismatch: 0,
+        total: 0,
+      },
     },
-  },
-];
+  ];
+}
+
+let reconciliationRuns = seedReconciliationRuns();
+
+/** Simulator state: the mutable clock, the fault settings, and created-intent ids. */
+let simClockMs = SIM_CLOCK_BASE_MS;
+let simFaults = seedSimFaults();
+let mockIntentCounter = 0;
+let mockRunCounter = 0;
+const mockIntents = new Map<string, PaymentIntent>();
+
+function nextMockIntentId(): string {
+  mockIntentCounter += 1;
+  return `pi_mock${String(mockIntentCounter).padStart(22, "0")}`;
+}
 
 const reconciliationBreaks: ReconciliationBreak[] = [
   {
@@ -912,6 +951,102 @@ export const handlers = [
       data: page,
       next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
     });
+  }),
+
+  /**
+   * The simulator console's paths. Payment creation mirrors the contract's flow (create then
+   * confirm with a documented test token) and maps each token to its documented outcome; the
+   * clock and fault settings are mutable so the console visibly changes something.
+   */
+  http.post("/v1/payment_intents", async ({ request }) => {
+    const body = (await request.json()) as { amount_minor: number; currency: PaymentIntent["currency"] };
+    const intent: PaymentIntent = {
+      id: nextMockIntentId(),
+      merchant_id: MERCHANT_ID,
+      amount_minor: body.amount_minor,
+      currency: body.currency,
+      state: "requires_payment_method",
+      refunds: { total_minor: 0, count: 0 },
+      metadata: {},
+      created_at: "2026-10-17T16:50:00Z",
+      updated_at: "2026-10-17T16:50:00Z",
+    };
+    mockIntents.set(intent.id, intent);
+    return HttpResponse.json(intent, { status: 201 });
+  }),
+
+  http.post("/v1/payment_intents/:id/confirm", async ({ params, request }) => {
+    const id = String(params.id);
+    const body = (await request.json()) as { payment_method: string };
+    const outcomes: Record<string, { state: PaymentIntentState; failure_code?: string }> = {
+      pm_test_visa: { state: "succeeded" },
+      pm_test_dispute: { state: "succeeded" },
+      pm_test_timeout: { state: "processing" },
+      pm_test_decline_generic: { state: "failed", failure_code: "card_declined" },
+      pm_test_decline_insufficient_funds: { state: "failed", failure_code: "insufficient_funds" },
+    };
+    const outcome = outcomes[body.payment_method] ?? { state: "failed", failure_code: "card_declined" };
+    const created = mockIntents.get(id);
+    const intent: PaymentIntent = {
+      id,
+      merchant_id: created?.merchant_id ?? MERCHANT_ID,
+      amount_minor: created?.amount_minor ?? 1000,
+      currency: created?.currency ?? "CAD",
+      state: outcome.state,
+      ...(outcome.failure_code !== undefined ? { failure_code: outcome.failure_code } : {}),
+      payment_method: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2028 },
+      refunds: { total_minor: 0, count: 0 },
+      metadata: {},
+      created_at: created?.created_at ?? "2026-10-17T16:50:00Z",
+      updated_at: "2026-10-17T16:50:01Z",
+    };
+    mockIntents.set(id, intent);
+    return HttpResponse.json(intent);
+  }),
+
+  http.post("/sim-control/clock/advance", async ({ request }) => {
+    const body = (await request.json()) as { duration_seconds: number };
+    simClockMs += body.duration_seconds * 1000;
+    return HttpResponse.json({
+      now: new Date(simClockMs).toISOString(),
+      advanced_seconds: body.duration_seconds,
+      demo_mode: true,
+    });
+  }),
+
+  http.post("/sim-control/settlement/run", async ({ request }) => {
+    const body = (await request.json()) as { settlement_date: string };
+    return HttpResponse.json({ settlement_date: body.settlement_date, records_written: 7 });
+  }),
+
+  http.get("/sim-control/faults", () => HttpResponse.json(simFaults)),
+
+  http.put("/sim-control/faults", async ({ request }) => {
+    simFaults = (await request.json()) as components["schemas"]["FaultInjection"];
+    return HttpResponse.json(simFaults);
+  }),
+
+  http.post("/v1/reconciliation/runs", async ({ request }) => {
+    const body = (await request.json()) as { settlement_date: string };
+    mockRunCounter += 1;
+    const run: ReconciliationRun = {
+      id: `rr_mock${String(mockRunCounter).padStart(22, "0")}`,
+      settlement_date: body.settlement_date,
+      status: "completed",
+      started_at: "2026-10-17T16:55:00Z",
+      completed_at: "2026-10-17T16:55:02Z",
+      matched_count: 24,
+      breaks_count: 3,
+      breaks_by_type: {
+        missing_in_ledger: 1,
+        missing_in_settlement: 0,
+        duplicate: 1,
+        amount_mismatch: 1,
+        total: 3,
+      },
+    };
+    reconciliationRuns = [run, ...reconciliationRuns];
+    return HttpResponse.json(run, { status: 201 });
   }),
 
   // Everything else answers with the contract's own examples.
