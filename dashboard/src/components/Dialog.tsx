@@ -6,18 +6,21 @@ const FOCUSABLE =
 /**
  * A modal dialog with the keyboard behaviour WCAG expects: focus moves into the panel on open,
  * Tab cycles inside it, Escape closes it, and focus returns to the element that opened it. The
- * backdrop click closes as well; the panel is labelled by its title.
+ * backdrop click closes as well; the panel is labelled by its title. `variant: "drawer"` pins the
+ * panel to the right edge instead of centring it.
  */
 export function Dialog({
   open,
   title,
   onClose,
   children,
+  variant = "center",
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
+  variant?: "center" | "drawer";
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -75,7 +78,7 @@ export function Dialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className={`fixed inset-0 z-50 flex p-4 ${variant === "drawer" ? "justify-end" : "items-center justify-center"}`}>
       <div aria-hidden="true" className="absolute inset-0 bg-slate-950/50" onClick={onClose} />
       <div
         ref={panelRef}
@@ -83,7 +86,9 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative max-h-full w-full max-w-lg overflow-y-auto rounded-lg border border-slate-200 bg-white p-5 shadow-xl outline-none dark:border-slate-700 dark:bg-slate-900"
+        className={`relative w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-5 shadow-xl outline-none dark:border-slate-700 dark:bg-slate-900 ${
+          variant === "drawer" ? "h-full max-w-md" : "max-h-full max-w-lg"
+        }`}
       >
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="text-base font-semibold tracking-tight">

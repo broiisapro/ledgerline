@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
+import { Link, useSearch } from "@tanstack/react-router";
 import { useId, useMemo, useState } from "react";
 
 import { api, newIdempotencyKey } from "../../api/client";
@@ -31,6 +32,7 @@ const SMALL_BUTTON =
 export function LedgerExplorerPage() {
   const queryClient = useQueryClient();
   const reasonId = useId();
+  const { entry: linkedEntryId } = useSearch({ from: "/ledger" });
 
   const [accountCursorStack, setAccountCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [entryCursorStack, setEntryCursorStack] = useState<(string | undefined)[]>([undefined]);
@@ -62,6 +64,24 @@ export function LedgerExplorerPage() {
     () => new Map(accountRows.map((account) => [account.id, account])),
     [accountRows],
   );
+
+  /** `/ledger?entry=je_…`, linked from payouts and reconciliation, pins one entry with its postings. */
+  const linkedEntry = useQuery({
+    queryKey: ["journal-entry", linkedEntryId ?? "none"],
+    enabled: linkedEntryId !== undefined,
+    queryFn: async () => {
+      if (linkedEntryId === undefined) {
+        throw new Error("no linked entry id");
+      }
+      const { data, error, response } = await api.GET("/v1/ledger/entries/{id}", {
+        params: { path: { id: linkedEntryId } },
+      });
+      if (data === undefined) {
+        throw new Error(problemDetail(error, `GET /v1/ledger/entries/${linkedEntryId} failed with ${response.status}`));
+      }
+      return data;
+    },
+  });
 
   const selectedBalances = useQuery({
     queryKey: ["account-balances", selectedAccount?.id ?? "none", balancesAsOfInstant ?? "current"],
@@ -217,11 +237,46 @@ export function LedgerExplorerPage() {
         </p>
       </div>
 
+      {linkedEntryId !== undefined && (
+        <section aria-labelledby="linked-entry-title" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="linked-entry-title" className="text-lg font-semibold tracking-tight">
+              Linked entry
+            </h2>
+            <Link to="/ledger" search={{}} className="text-sm text-sky-700 hover:underline dark:text-sky-400">
+              Clear
+            </Link>
+          </div>
+          {linkedEntry.isPending ? (
+            <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
+              Loading entry…
+            </p>
+          ) : linkedEntry.isError ? (
+            <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+              {linkedEntry.error instanceof Error ? linkedEntry.error.message : "The entry could not be loaded."}
+            </p>
+          ) : (
+            <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {linkedEntry.data.type}
+                </span>
+                <code className="font-mono text-xs">{linkedEntry.data.id}</code>
+                {linkedEntry.data.description !== undefined && <p className="text-sm">{linkedEntry.data.description}</p>}
+                <Timestamp value={linkedEntry.data.effective_at} className="ml-auto text-xs text-slate-500 dark:text-slate-400" />
+              </div>
+              <div className="mt-2">
+                <PostingsTable postings={linkedEntry.data.postings} accounts={accountsById} />
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       <section aria-labelledby="accounts-title" className="space-y-3">
         <h2 id="accounts-title" className="text-lg font-semibold tracking-tight">
           Accounts
         </h2>
-
         {accounts.isError && (
           <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
             {accounts.error instanceof Error ? accounts.error.message : "The accounts could not be loaded."}
