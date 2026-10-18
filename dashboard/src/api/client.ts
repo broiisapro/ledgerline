@@ -42,13 +42,30 @@ export function newIdempotencyKey(): string {
   return crypto.randomUUID();
 }
 
+/**
+ * The CSRF token for session-authenticated mutating requests. `auth/session.ts` sets it from the
+ * session response whenever `GET /auth/me` resolves and clears it on sign-out; until the contract
+ * declares where the token travels, this is the one place the dashboard keeps it. Requests made
+ * before a session exists (sign-in) and after sign-out carry no token, which matches decision K14.
+ */
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
 api.use({
   onRequest({ request }) {
     if (!request.headers.has("Ledgerline-Version")) {
       request.headers.set("Ledgerline-Version", API_VERSION);
     }
-    if (MUTATING_METHODS.has(request.method.toUpperCase()) && !request.headers.has("Idempotency-Key")) {
-      request.headers.set("Idempotency-Key", crypto.randomUUID());
+    if (MUTATING_METHODS.has(request.method.toUpperCase())) {
+      if (!request.headers.has("Idempotency-Key")) {
+        request.headers.set("Idempotency-Key", crypto.randomUUID());
+      }
+      if (csrfToken !== null && !request.headers.has("X-CSRF-Token")) {
+        request.headers.set("X-CSRF-Token", csrfToken);
+      }
     }
     return request;
   },

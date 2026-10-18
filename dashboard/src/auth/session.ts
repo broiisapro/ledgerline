@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "../api/client";
+import { api, setCsrfToken } from "../api/client";
 import type { components } from "../api/schema";
 
 export type Session = components["schemas"]["Session"];
@@ -8,6 +8,17 @@ export type Merchant = components["schemas"]["Merchant"];
 export type User = components["schemas"]["User"];
 
 export const sessionQueryKey = ["session"] as const;
+
+/**
+ * The CSRF token decision K14 promises from `GET /auth/me`. The contract's information block says
+ * the session response carries it, but the `Session` schema does not declare the field yet
+ * (agent-e's #19/#20 own that amendment), so it is read guardedly: the moment the API returns a
+ * string `csrf_token`, session-authenticated mutations start sending `X-CSRF-Token`.
+ */
+function csrfTokenOf(session: Session): string | null {
+  const token = (session as { csrf_token?: unknown }).csrf_token;
+  return typeof token === "string" && token.length > 0 ? token : null;
+}
 
 /**
  * Reads the dashboard session from `GET /auth/me`. A 401 is the signed-out state, not an error:
@@ -20,11 +31,13 @@ export function useSession() {
     queryFn: async (): Promise<Session | null> => {
       const { data, response } = await api.GET("/auth/me");
       if (response.status === 401) {
+        setCsrfToken(null);
         return null;
       }
       if (data === undefined) {
         throw new Error(`GET /auth/me failed with ${response.status}`);
       }
+      setCsrfToken(csrfTokenOf(data));
       return data;
     },
   });
@@ -35,6 +48,7 @@ export function useSignOut(): () => Promise<void> {
   const queryClient = useQueryClient();
   return async () => {
     await api.POST("/auth/logout");
+    setCsrfToken(null);
     await queryClient.invalidateQueries({ queryKey: sessionQueryKey });
   };
 }
