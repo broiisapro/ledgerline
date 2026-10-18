@@ -77,7 +77,7 @@ public final class LedgerCommands {
         return env -> {
             LedgerUnderTest underTest = underTestFactory.get();
             try {
-                LedgerSession session = new LedgerSession(underTest.ledger(), operations);
+                LedgerSession session = new LedgerSession(underTest, operations);
                 for (LedgerOp.CreateAccount account : env.generateValue(chartOfAccounts(), "chart of accounts")) {
                     session.executeAndCheck(account);
                 }

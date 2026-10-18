@@ -3,16 +3,23 @@ package dev.ledgerline.core.fixtures.gen;
 import dev.ledgerline.core.Balances;
 import dev.ledgerline.core.BalanceMath;
 import dev.ledgerline.core.Cursor;
+import dev.ledgerline.core.EntryId;
 import dev.ledgerline.core.EntryQuery;
 import dev.ledgerline.core.EntryValidator;
 import dev.ledgerline.core.IntegrityReport;
 import dev.ledgerline.core.JournalEntry;
+import dev.ledgerline.core.LedgerService;
 import dev.ledgerline.core.NormalSide;
 import dev.ledgerline.core.Posting;
 import dev.ledgerline.core.PostResult;
 import dev.ledgerline.core.RejectionCode;
 import dev.ledgerline.core.TrialBalance;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -30,7 +37,10 @@ import java.util.Optional;
  *       below its overdraft limit outside an entry a forced type drove there;
  *   <li>{@code verifyIntegrity()} still holds;
  *   <li>the forced-entry flag on {@link PostResult.Posted} matches whether the forced entry pushed
- *       a touched account below its limit.
+ *       a touched account below its limit;
+ *   <li>when the under-test exposes a reference implementation, the two agree on every balance, the
+ *       trial balance and every entry, mapped through the session's account/entry indexes (the
+ *       FR-1.25 differential check).
  * </ol>
  *
  * <p>A violation is thrown as an {@link AssertionError} so jetCheck treats it as a falsified
@@ -50,6 +60,7 @@ final class Invariants {
         assertNoOverdraftOutsideForcedEntries(session);
         assertVerifyIntegrity(session);
         assertForcedFlag(session, step);
+        assertDifferential(session);
     }
 
     private static void assertOutcome(LedgerSession session, StepResult step) {
@@ -147,21 +158,6 @@ final class Invariants {
         }
     }
 
-    /**
-     * The in-memory ledger reports a projection mismatch for an account with no postings at all:
-     * its projection and its recomputation are both all-zero, so there is nothing that differs. The
-     * false positive is filtered here; a mismatch with any non-zero side is real drift. Reported to
-     * the ledger engine as a foundation finding.
-     */
-    private static boolean isRealDrift(IntegrityReport.ProjectionMismatch mismatch) {
-        return mismatch.projectedPosted() != 0
-                || mismatch.projectedPending() != 0
-                || mismatch.projectedEncumbered() != 0
-                || mismatch.recomputedPosted() != 0
-                || mismatch.recomputedPending() != 0
-                || mismatch.recomputedEncumbered() != 0;
-    }
-
     private static void assertForcedFlag(LedgerSession session, StepResult step) {
         if (!(step.result() instanceof PostResult.Posted posted)) {
             return;
@@ -179,5 +175,104 @@ final class Invariants {
                     + " on " + posted.entry().id() + " but the forced flag is " + posted.entry().forced()
                     + " and a touched account is below its limit: " + anyTouchedBelow);
         }
+    }
+
+    /**
+     * The differential check (FR-1.25): with a reference implementation, every operation was fed to
+     * both, and after every step the two must agree on every account's balances, the trial balance
+     * and every entry — mapped through the session's creation-order indexes, because each
+     * implementation mints its own ids.
+     */
+    private static void assertDifferential(LedgerSession session) {
+        if (session.reference().isEmpty()) {
+            return;
+        }
+        LedgerService reference = session.reference().get();
+        for (LedgerSession.ModelAccount account : session.accounts()) {
+            Balances primary = session.ledger().balances(account.id());
+            Balances other = reference.balances(account.referenceId());
+            if (primary.posted() != other.posted() || primary.pending() != other.pending()
+                    || primary.available() != other.available()) {
+                throw new AssertionError("the differential check failed for account " + account.id() + ": "
+                        + primary + " vs " + other);
+            }
+        }
+        TrialBalance primaryTrial = session.ledger().trialBalance(Optional.empty());
+        TrialBalance referenceTrial = reference.trialBalance(Optional.empty());
+        if (!primaryTrial.equals(referenceTrial)) {
+            throw new AssertionError("the two implementations disagree on the trial balance: "
+                    + primaryTrial.byCurrency() + " vs " + referenceTrial.byCurrency());
+        }
+        Map<EntryId, JournalEntry> primaryEntries = entriesById(session.ledger());
+        Map<EntryId, JournalEntry> referenceEntries = entriesById(reference);
+        if (primaryEntries.size() != referenceEntries.size() || primaryEntries.size() != session.entryCount()) {
+            throw new AssertionError("the two implementations store different numbers of entries: "
+                    + primaryEntries.size() + " vs " + referenceEntries.size());
+        }
+        for (int index = 0; index < session.entryCount(); index++) {
+            JournalEntry primary = primaryEntries.get(session.entry(index).id());
+            JournalEntry other = referenceEntries.get(session.referenceEntryId(index));
+            if (primary == null || other == null) {
+                throw new AssertionError("an entry is missing on one side at index " + index + " (differential check)");
+            }
+            if (primary.type() != other.type() || primary.forced() != other.forced()
+                    || primary.reverses().isPresent() != other.reverses().isPresent()) {
+                throw new AssertionError("the two implementations disagree on entry #" + index + ": "
+                        + primary + " vs " + other);
+            }
+            if (!fingerprint(session, primary, false).equals(fingerprint(session, other, true))) {
+                throw new AssertionError("the two implementations disagree on the postings of entry #" + index
+                        + ": " + primary.postings() + " vs " + other.postings());
+            }
+            if (primary.reverses().isPresent()) {
+                Integer primaryTarget = session.entryIndex(primary.reverses().get(), false);
+                Integer referenceTarget = session.entryIndex(other.reverses().get(), true);
+                if (!Objects.equals(primaryTarget, referenceTarget)) {
+                    throw new AssertionError("the two implementations disagree on the reversal target of entry #"
+                            + index + ": " + primaryTarget + " vs " + referenceTarget);
+                }
+            }
+        }
+        IntegrityReport referenceReport = reference.verifyIntegrity();
+        List<IntegrityReport.ProjectionMismatch> referenceDrift = referenceReport.projectionMismatches().stream()
+                .filter(Invariants::isRealDrift)
+                .toList();
+        if (!referenceDrift.isEmpty() || !referenceReport.unbalancedEntries().isEmpty()) {
+            throw new AssertionError("the reference implementation failed verifyIntegrity: " + referenceReport);
+        }
+    }
+
+    private static Map<EntryId, JournalEntry> entriesById(LedgerService ledger) {
+        Map<EntryId, JournalEntry> byId = new LinkedHashMap<>();
+        for (JournalEntry entry : ledger.entries(EntryQuery.firstPage(EntryQuery.MAX_LIMIT), Cursor.NONE).items()) {
+            byId.put(entry.id(), entry);
+        }
+        return byId;
+    }
+
+    /** One entry's postings in implementation-independent terms, sorted for order-insensitive equality. */
+    private static List<String> fingerprint(LedgerSession session, JournalEntry entry, boolean referenceSide) {
+        List<String> keys = new ArrayList<>();
+        for (Posting posting : entry.postings()) {
+            keys.add(session.accountIndex(posting.accountId(), referenceSide) + "|" + posting.currency() + "|"
+                    + posting.layer() + "|" + posting.amountMinor());
+        }
+        Collections.sort(keys);
+        return keys;
+    }
+
+    /**
+     * The in-memory ledger reports a projection mismatch for an account with no postings at all:
+     * its projection and its recomputation are both all-zero, so there is nothing that differs. The
+     * false positive is filtered here; a mismatch with any non-zero side is real drift. Reported to
+     * the ledger engine as a foundation finding.
+     */
+    private static boolean isRealDrift(IntegrityReport.ProjectionMismatch mismatch) {
+        return mismatch.projectedPosted() != 0
+                || mismatch.projectedPending() != 0
+                || mismatch.projectedEncumbered() != 0
+                || mismatch.recomputedPosted() != 0
+                || mismatch.recomputedPending() != 0
+                || mismatch.recomputedEncumbered() != 0;
     }
 }
