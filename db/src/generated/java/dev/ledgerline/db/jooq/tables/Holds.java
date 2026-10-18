@@ -128,6 +128,16 @@ public class Holds extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("now()"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
 
+    /**
+     * The column <code>holds.released_at</code>.
+     */
+    public final TableField<Record, OffsetDateTime> RELEASED_AT = createField(DSL.name("released_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
+    /**
+     * The column <code>holds.captured_at</code>.
+     */
+    public final TableField<Record, OffsetDateTime> CAPTURED_AT = createField(DSL.name("captured_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
     private Holds(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

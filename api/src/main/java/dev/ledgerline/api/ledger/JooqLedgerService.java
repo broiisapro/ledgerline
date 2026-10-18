@@ -126,6 +126,19 @@ public class JooqLedgerService implements LedgerService {
         return retryPolicy.retry(() -> transactions.inTransaction(() -> postOnce(req)));
     }
 
+    /**
+     * Posts an entry that is not subject to the funds guard — a hold release or capture, where the
+     * entry returns already-encumbered funds and the only legal path out of a hold must not be
+     * rejectable. Same transaction and retry rules as {@link #post(EntryRequest)}.
+     */
+    public PostResult postWithoutFundsGuard(EntryRequest req) {
+        Objects.requireNonNull(req, "req");
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return store(req, false, "");
+        }
+        return retryPolicy.retry(() -> transactions.inTransaction(() -> store(req, false, "")));
+    }
+
     @Override
     public PostResult reverse(EntryId id, String reason) {
         Objects.requireNonNull(id, "id");
