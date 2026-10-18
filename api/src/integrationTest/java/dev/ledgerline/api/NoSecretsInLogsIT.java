@@ -65,13 +65,24 @@ class NoSecretsInLogsIT extends PostgresIT {
         mockMvc.perform(get("/v1/reconciliation/runs").header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
                 .andExpect(status().isNotImplemented());
 
-        mockMvc.perform(post("/v1/payment_intents/pi_12cn5n7129d5cck25fqxdzjrzw/confirm")
+        // a real confirm carrying a test PAN: the card is reduced to brand and last four before
+        // anything is persisted or logged, so the full number may not appear in any log line
+        MvcResult intent = mockMvc.perform(post("/v1/payment_intents")
+                        .header(HttpHeaders.AUTHORIZATION, merchant.authorization())
+                        .header("Idempotency-Key", "ik_logs_intent")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount_minor\":1000,\"currency\":\"CAD\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String intentId = JsonPath.read(intent.getResponse().getContentAsString(), "$.id");
+
+        mockMvc.perform(post("/v1/payment_intents/" + intentId + "/confirm")
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization())
                         .header("Idempotency-Key", "ik_logs_pan")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"payment_method\":\"4242424242424242\",\"card_exp_month\":12,"
                                 + "\"card_exp_year\":2028,\"card_cvc\":\"123\"}"))
-                .andExpect(status().isNotImplemented());
+                .andExpect(status().isOk());
 
         LoggerFactory.getLogger(NoSecretsInLogsIT.class).info("ran the representative request set");
 

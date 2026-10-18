@@ -1,9 +1,15 @@
 # Payments configuration (workstream E, Epic 03): intents, refunds, disputes, payouts.
 ledgerline:
   payments:
-    # recovery:
-    #   initial-backoff-ms: 1000
-    #   max-backoff-ms: 60000
+    # Unknown-outcome recovery (FR-1.14): the worker looks an unknown charge up by its
+    # deterministic key with 1 s, 2 s, 4 s ... backoff capped at 60 s. Integration tests leave it
+    # off and drive the worker directly, like the other workers (K22).
+    recovery:
+      enabled: true
+      poll-interval-ms: 1000
+      batch-size: 50
+      initial-backoff-ms: 1000
+      max-backoff-ms: 60000
   # Processor adapter selection (workstream B, Epic 02, issue #32; decision K17).
   # embedded | http
   processor:
