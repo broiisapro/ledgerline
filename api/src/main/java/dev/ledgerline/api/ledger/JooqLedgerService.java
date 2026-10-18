@@ -16,6 +16,7 @@ import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.EntryId;
 import dev.ledgerline.core.EntryQuery;
 import dev.ledgerline.core.EntryRequest;
+import dev.ledgerline.core.EntryType;
 import dev.ledgerline.core.EntryValidator;
 import dev.ledgerline.core.IntegrityReport;
 import dev.ledgerline.core.JournalEntry;
@@ -27,6 +28,7 @@ import dev.ledgerline.core.PostResult;
 import dev.ledgerline.core.Posting;
 import dev.ledgerline.core.PostingRequest;
 import dev.ledgerline.core.RejectionCode;
+import dev.ledgerline.core.Totals;
 import dev.ledgerline.core.TrialBalance;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -34,11 +36,14 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.jooq.DSLContext;
 import org.jooq.Record;
@@ -123,12 +128,19 @@ public class JooqLedgerService implements LedgerService {
 
     @Override
     public PostResult reverse(EntryId id, String reason) {
-        throw new UnsupportedOperationException("reverse lands with issue #24");
+        Objects.requireNonNull(id, "id");
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return reverseOnce(id, reason);
+        }
+        return retryPolicy.retry(() -> transactions.inTransaction(() -> reverseOnce(id, reason)));
     }
 
     @Override
     public Balances balances(AccountId id) {
-        throw new UnsupportedOperationException("balances lands with issue #24");
+        Objects.requireNonNull(id, "id");
+        AccountState state = requireState(id);
+        return BalanceMath.present(state.type.normalSide(), state.posted, state.pendingDelta, state.encumbered,
+                state.version, clock.instant());
     }
 
     @Override
@@ -138,17 +150,77 @@ public class JooqLedgerService implements LedgerService {
 
     @Override
     public TrialBalance trialBalance(Optional<Instant> asOf) {
-        throw new UnsupportedOperationException("trialBalance lands with issue #24");
+        Objects.requireNonNull(asOf, "asOf");
+        Map<CurrencyCode, Map<Layer, long[]>> sums = writer.trialBalanceSums(asOf, merchant);
+        Map<CurrencyCode, Map<Layer, Totals>> byCurrency = new LinkedHashMap<>();
+        sums.forEach((currency, layers) -> {
+            Map<Layer, Totals> totals = new EnumMap<>(Layer.class);
+            layers.forEach((layer, pair) -> totals.put(layer, Totals.of(pair[0], pair[1])));
+            byCurrency.put(currency, totals);
+        });
+        return new TrialBalance(byCurrency);
     }
 
     @Override
     public Page<JournalEntry> entries(EntryQuery q, Cursor c) {
-        throw new UnsupportedOperationException("entries lands with issue #24");
+        Objects.requireNonNull(q, "query");
+        Objects.requireNonNull(c, "cursor");
+        List<JournalEntry> fetched = writer.entriesPage(q, c, merchant);
+        boolean hasMore = fetched.size() > q.limit();
+        List<JournalEntry> page = hasMore ? List.copyOf(fetched.subList(0, q.limit())) : List.copyOf(fetched);
+        return hasMore ? Page.of(page, Cursor.of(page.getLast().id().value())) : Page.last(page);
     }
 
     @Override
     public IntegrityReport verifyIntegrity() {
-        throw new UnsupportedOperationException("verifyIntegrity lands with issue #24");
+        Map<AccountId, AccountState> projections = loadStatesForMerchant();
+        Map<AccountId, long[]> recomputed = writer.recomputedSums(merchant);
+        List<IntegrityReport.ProjectionMismatch> mismatches = new ArrayList<>();
+        Set<AccountId> accountIds = new LinkedHashSet<>(projections.keySet());
+        accountIds.addAll(recomputed.keySet());
+        for (AccountId accountId : accountIds) {
+            AccountState projected = projections.get(accountId);
+            long[] actual = recomputed.get(accountId);
+            if (projected != null && actual != null
+                    && projected.posted == actual[Layer.POSTED.ordinal()]
+                    && projected.pendingDelta == actual[Layer.PENDING.ordinal()]
+                    && projected.encumbered == actual[Layer.ENCUMBERED.ordinal()]) {
+                continue;
+            }
+            CurrencyCode currency = projected != null ? projected.currency : CurrencyCode.CAD;
+            mismatches.add(new IntegrityReport.ProjectionMismatch(accountId, currency,
+                    projected == null ? 0 : projected.posted,
+                    projected == null ? 0 : projected.pendingDelta,
+                    projected == null ? 0 : projected.encumbered,
+                    actual == null ? 0 : actual[Layer.POSTED.ordinal()],
+                    actual == null ? 0 : actual[Layer.PENDING.ordinal()],
+                    actual == null ? 0 : actual[Layer.ENCUMBERED.ordinal()]));
+        }
+        List<EntryId> unbalanced = writer.unbalancedEntries(merchant);
+        int entriesChecked = Math.toIntExact(writer.countEntries(merchant));
+        return mismatches.isEmpty() && unbalanced.isEmpty()
+                ? IntegrityReport.ok(projections.size(), entriesChecked)
+                : IntegrityReport.broken(projections.size(), entriesChecked, mismatches, unbalanced);
+    }
+
+    private PostResult reverseOnce(EntryId id, String reason) {
+        JournalEntry target = writer.findEntry(id, merchant)
+                .orElseThrow(() -> new IllegalArgumentException("unknown entry: " + id));
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("a reversal requires a reason (FR-1.3)");
+        }
+        if (writer.reversalExists(id, merchant)) {
+            return rejected(RejectionCode.ALREADY_REVERSED, "entry " + id + " was already reversed");
+        }
+        List<PostingRequest> negated = target.postings().stream()
+                .map(posting -> new PostingRequest(posting.accountId(), Math.negateExact(posting.amountMinor()),
+                        posting.currency(), posting.layer()))
+                .toList();
+        EntryRequest request = new EntryRequest(EntryType.REVERSAL, "Reversal of " + id, negated, Optional.of(id),
+                Map.of());
+        // A reversal restores an earlier state and is therefore not subject to the funds guard:
+        // otherwise the only legal correction path could itself be rejected.
+        return store(request, false, reason);
     }
 
     private Account createAccountOnce(NewAccount req) {
@@ -186,6 +258,15 @@ public class JooqLedgerService implements LedgerService {
     }
 
     private PostResult postOnce(EntryRequest req) {
+        return store(req, true, "");
+    }
+
+    /**
+     * The one store path of the engine, shared by {@code post} and {@code reverse}: validate,
+     * compute the effective instant, guard the available balance when {@code checkFunds} is on,
+     * append through the writer, and bump every touched projection under the version check.
+     */
+    private PostResult store(EntryRequest req, boolean checkFunds, String reversalReason) {
         List<AccountId> touched = touchedAccounts(req.postings());
         Map<AccountId, AccountState> states = loadStates(touched);
         Optional<PostResult.Rejected> rejection = EntryValidator.validate(req.postings(),
@@ -203,7 +284,7 @@ public class JooqLedgerService implements LedgerService {
                 touched.stream().map(account -> states.get(account).lastEffectiveAt).toList());
         List<AccountId> overdrawn = overdrawnAccounts(req.postings(), states);
         boolean forced = req.type().forced();
-        if (!forced && !overdrawn.isEmpty()) {
+        if (checkFunds && !forced && !overdrawn.isEmpty()) {
             AccountState account = states.get(overdrawn.getFirst());
             return rejected(RejectionCode.INSUFFICIENT_FUNDS, "posting would take account " + overdrawn.getFirst()
                     + " (" + account.code() + ") below its overdraft limit of " + account.overdraftLimitMinor()
@@ -216,7 +297,7 @@ public class JooqLedgerService implements LedgerService {
                         request.layer(), effectiveAt))
                 .toList();
         JournalEntry entry = new JournalEntry(entryId, req.type(), req.description(), effectiveAt, now,
-                req.reverses(), "", forced, req.metadata(), postings);
+                req.reverses(), reversalReason, forced, req.metadata(), postings);
         if (!writer.append(entry, merchant)) {
             EntryId target = req.reverses().orElseThrow(() -> new IllegalStateException(
                     "the journal insert conflicted without a reversal"));
@@ -252,6 +333,41 @@ public class JooqLedgerService implements LedgerService {
                 .from(ACCOUNTS)
                 .join(ACCOUNT_BALANCES).on(ACCOUNT_BALANCES.ACCOUNT_ID.eq(ACCOUNTS.ID))
                 .where(ACCOUNTS.ID.in(ids));
+        if (merchant != null) {
+            query = query.and(ACCOUNTS.MERCHANT_ID.eq(merchant.value()));
+        }
+        Map<AccountId, AccountState> states = new LinkedHashMap<>();
+        for (Record record : query.fetch()) {
+            states.put(new AccountId(record.get(ACCOUNTS.ID)), new AccountState(
+                    record.get(ACCOUNTS.CODE),
+                    CurrencyCode.valueOf(record.get(ACCOUNTS.CURRENCY)),
+                    AccountType.valueOf(record.get(ACCOUNTS.TYPE)),
+                    record.get(ACCOUNTS.OVERDRAFT_LIMIT_MINOR),
+                    record.get(ACCOUNT_BALANCES.POSTED),
+                    record.get(ACCOUNT_BALANCES.PENDING_DELTA),
+                    record.get(ACCOUNT_BALANCES.ENCUMBERED),
+                    record.get(ACCOUNT_BALANCES.VERSION),
+                    LedgerWriter.instant(record.get(ACCOUNT_BALANCES.LAST_EFFECTIVE_AT)).orElse(Instant.EPOCH)));
+        }
+        return states;
+    }
+
+    /** One account and its projection; an account outside the merchant scope is unknown, not forbidden. */
+    private AccountState requireState(AccountId id) {
+        AccountState state = loadStates(List.of(id)).get(id);
+        if (state == null) {
+            throw new IllegalArgumentException("unknown account: " + id);
+        }
+        return state;
+    }
+
+    /** Every account of the merchant and its projection row, for the integrity recomputation. */
+    private Map<AccountId, AccountState> loadStatesForMerchant() {
+        var query = dsl.select(ACCOUNTS.ID, ACCOUNTS.CODE, ACCOUNTS.CURRENCY, ACCOUNTS.TYPE,
+                        ACCOUNTS.OVERDRAFT_LIMIT_MINOR, ACCOUNT_BALANCES.POSTED, ACCOUNT_BALANCES.PENDING_DELTA,
+                        ACCOUNT_BALANCES.ENCUMBERED, ACCOUNT_BALANCES.VERSION, ACCOUNT_BALANCES.LAST_EFFECTIVE_AT)
+                .from(ACCOUNTS)
+                .join(ACCOUNT_BALANCES).on(ACCOUNT_BALANCES.ACCOUNT_ID.eq(ACCOUNTS.ID));
         if (merchant != null) {
             query = query.and(ACCOUNTS.MERCHANT_ID.eq(merchant.value()));
         }
