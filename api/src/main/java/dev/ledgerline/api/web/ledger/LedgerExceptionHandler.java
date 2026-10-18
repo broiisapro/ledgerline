@@ -1,6 +1,7 @@
 package dev.ledgerline.api.web.ledger;
 
 import dev.ledgerline.api.ledger.ConcurrencyConflictException;
+import dev.ledgerline.api.ledger.HoldException;
 import dev.ledgerline.api.web.ApiProblem;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,6 +30,24 @@ public class LedgerExceptionHandler {
     @ExceptionHandler(LedgerRejectionException.class)
     public ProblemDetail rejected(LedgerRejectionException failure, HttpServletRequest request) {
         return ApiProblem.of(failure.status(), failure.code(), failure.getMessage(), requestId(request));
+    }
+
+    @ExceptionHandler(HoldException.class)
+    public ProblemDetail hold(HoldException failure, HttpServletRequest request) {
+        if (failure.kind() == HoldException.Kind.ENTRY_REJECTED) {
+            LedgerRejectionException rejection = LedgerRejections.rejection(failure.rejectionCode(),
+                    failure.getMessage());
+            return ApiProblem.of(rejection.status(), rejection.code(), rejection.getMessage(), requestId(request));
+        }
+        return switch (failure.kind()) {
+            case NOT_FOUND -> ApiProblem.of(HttpStatus.NOT_FOUND, "not_found", failure.getMessage(),
+                    requestId(request));
+            case NOT_ACTIVE -> ApiProblem.of(HttpStatus.CONFLICT, "invalid_state_transition", failure.getMessage(),
+                    requestId(request));
+            case AMOUNT_EXCEEDS_HELD -> ApiProblem.of(HttpStatus.UNPROCESSABLE_CONTENT, "invalid_request",
+                    failure.getMessage(), requestId(request));
+            case ENTRY_REJECTED -> throw new IllegalStateException("handled above");
+        };
     }
 
     @ExceptionHandler(ConcurrencyConflictException.class)
