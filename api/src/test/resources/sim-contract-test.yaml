@@ -1,0 +1,37 @@
+spring:
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
+server:
+  port: 0
+
+# The simulator app started inside the api's test JVM for the HTTP adapter contract test. The clock
+# is pinned so settlement dates and event times are deterministic; the hold is longer than the
+# client's read timeout so the timeout card really looks like a timeout to the caller.
+processor-sim:
+  seed: 20261017
+  clock-start: 2026-10-17T12:00:00Z
+  injection:
+    latency-p50-ms: 0
+    latency-p99-ms: 0
+    decline-rate: 0.0
+    timeout-rate: 0.0
+    error-rate: 0.0
+    payout-failure-rate: 0.0
+    settlement:
+      drop-rate: 0.0
+      duplicate-rate: 0.0
+      amount-skew-minor: 0
+  fees:
+    charge-minor: 30
+    refund-minor: 0
+    dispute-minor: 1500
+    payout-minor: 0
+  delays:
+    dispute-open-ms: 50
+    dispute-resolve-ms: 50
+    payout-ms: 50
+    timeout-hold-ms: 500
