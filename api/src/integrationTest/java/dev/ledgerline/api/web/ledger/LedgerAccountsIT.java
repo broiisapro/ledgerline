@@ -197,12 +197,15 @@ class LedgerAccountsIT extends PostgresIT {
         String effectiveAt = JsonPath.read(entry.getResponse().getContentAsString(), "$.effective_at");
         Instant at = Instant.parse(effectiveAt);
 
-        mockMvc.perform(get("/v1/ledger/accounts/{id}/balances", source).param("as_of", at.toString())
+        MvcResult asOf = mockMvc.perform(get("/v1/ledger/accounts/{id}/balances", source)
+                        .param("as_of", at.toString())
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.posted_minor").value(1000))
-                .andExpect(jsonPath("$.as_of").value(at.toString()))
-                .andExpect(ContractValidation.valid());
+                .andExpect(ContractValidation.valid())
+                .andReturn();
+        assertEquals(at, Instant.parse(JsonPath.read(asOf.getResponse().getContentAsString(), "$.as_of")),
+                "the report is stamped with the requested instant");
         mockMvc.perform(get("/v1/ledger/accounts/{id}/balances", source)
                         .param("as_of", at.minusNanos(1000).toString())
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))

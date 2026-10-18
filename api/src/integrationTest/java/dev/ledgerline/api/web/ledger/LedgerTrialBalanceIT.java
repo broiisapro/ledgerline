@@ -1,6 +1,7 @@
 package dev.ledgerline.api.web.ledger;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -88,12 +89,14 @@ class LedgerTrialBalanceIT extends PostgresIT {
                 .andExpect(jsonPath("$.rows[0].net_minor").value(0))
                 .andExpect(ContractValidation.valid());
 
-        mockMvc.perform(get("/v1/ledger/trial_balance").param("as_of", effectiveAt.toString())
+        MvcResult asOf = mockMvc.perform(get("/v1/ledger/trial_balance").param("as_of", effectiveAt.toString())
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows.length()").value(1))
-                .andExpect(jsonPath("$.as_of").value(effectiveAt.toString()))
-                .andExpect(ContractValidation.valid());
+                .andExpect(ContractValidation.valid())
+                .andReturn();
+        assertEquals(effectiveAt, Instant.parse(JsonPath.read(asOf.getResponse().getContentAsString(), "$.as_of")),
+                "the report is stamped with the requested instant");
 
         mockMvc.perform(get("/v1/ledger/trial_balance").param("as_of", effectiveAt.minusNanos(1000).toString())
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
