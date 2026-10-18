@@ -299,6 +299,7 @@ class SimHttpAppTest {
         assertThat(get("/sim/v1/charges?idempotency_key=missing").status()).isEqualTo(404);
         assertThat(get("/sim/v1/settlements/not-a-date.csv").status()).isEqualTo(400);
         assertThat(get("/sim/v1/charges").status()).isEqualTo(400);
+        assertThat(post("/sim/v1/charges", key(), "{not json").status()).isEqualTo(400);
     }
 
     private List<JsonNode> allEvents() throws IOException, InterruptedException {
