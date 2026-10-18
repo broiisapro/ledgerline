@@ -18,13 +18,13 @@ describe("simulator console", () => {
   it("hides the console and its navigation entry when the session is not in demo mode", async () => {
     server.use(
       http.get("/auth/me", () =>
-        HttpResponse.json(specExamples.getCurrentSession as Record<string, unknown>),
+        HttpResponse.json({ ...(specExamples.getCurrentSession as Record<string, unknown>), demo_mode: false }),
       ),
     );
 
     renderApp("/simulator");
-    // The overridden /auth/me answers with the contract's session example, which has no demo_mode
-    // field, so the app starts signed in and the demo gate falls back to VITE_DEMO_MODE (unset).
+    // The overridden /auth/me answers with the contract's session example forced out of demo
+    // mode, so the app is signed in but the gate hides the console.
 
     expect(
       await screen.findByText("The simulator console is available in demo mode only.", undefined, FIND_TIMEOUT),
