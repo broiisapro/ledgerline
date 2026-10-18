@@ -1,5 +1,6 @@
 package dev.ledgerline.core.fixtures.gen;
 
+import dev.ledgerline.core.AccountId;
 import dev.ledgerline.core.Balances;
 import dev.ledgerline.core.BalanceMath;
 import dev.ledgerline.core.Cursor;
@@ -54,13 +55,29 @@ final class Invariants {
     static void checkAfterStep(LedgerSession session, StepResult step) {
         assertOutcome(session, step);
         session.updateForcedOverdrawn(step);
-        assertJournalIntegrity(session);
-        assertTrialBalance(session);
-        assertAccountBalances(session);
+        // One observation per step, shared by the checks below: on the Postgres tier each
+        // read is a round trip, and the four checks want the same entries and balances.
+        List<JournalEntry> storedEntries = storedEntries(session.ledger());
+        Map<AccountId, Balances> balances = balancesOf(session);
+        assertJournalIntegrity(session, storedEntries);
+        TrialBalance trialBalance = assertTrialBalance(session);
+        assertAccountBalances(session, balances);
         assertNoOverdraftOutsideForcedEntries(session);
         assertVerifyIntegrity(session);
         assertForcedFlag(session, step);
-        assertDifferential(session);
+        assertDifferential(session, storedEntries, balances, trialBalance);
+    }
+
+    private static List<JournalEntry> storedEntries(LedgerService ledger) {
+        return ledger.entries(EntryQuery.firstPage(EntryQuery.MAX_LIMIT), Cursor.NONE).items();
+    }
+
+    private static Map<AccountId, Balances> balancesOf(LedgerSession session) {
+        Map<AccountId, Balances> balances = new LinkedHashMap<>();
+        for (LedgerSession.ModelAccount account : session.accounts()) {
+            balances.put(account.id(), session.ledger().balances(account.id()));
+        }
+        return balances;
     }
 
     private static void assertOutcome(LedgerSession session, StepResult step) {
@@ -88,10 +105,7 @@ final class Invariants {
         }
     }
 
-    private static void assertJournalIntegrity(LedgerSession session) {
-        List<JournalEntry> entries = session.ledger()
-                .entries(EntryQuery.firstPage(EntryQuery.MAX_LIMIT), Cursor.NONE)
-                .items();
+    private static void assertJournalIntegrity(LedgerSession session, List<JournalEntry> entries) {
         if (entries.size() != session.entryCount()) {
             throw new AssertionError("the ledger stores " + entries.size() + " entries but the model recorded "
                     + session.entryCount());
@@ -114,16 +128,17 @@ final class Invariants {
         }
     }
 
-    private static void assertTrialBalance(LedgerSession session) {
+    private static TrialBalance assertTrialBalance(LedgerSession session) {
         TrialBalance trialBalance = session.ledger().trialBalance(Optional.empty());
         if (!trialBalance.balanced()) {
             throw new AssertionError("the trial balance does not net to zero: " + trialBalance.byCurrency());
         }
+        return trialBalance;
     }
 
-    private static void assertAccountBalances(LedgerSession session) {
+    private static void assertAccountBalances(LedgerSession session, Map<AccountId, Balances> observed) {
         for (LedgerSession.ModelAccount account : session.accounts()) {
-            Balances balances = session.ledger().balances(account.id());
+            Balances balances = observed.get(account.id());
             NormalSide side = account.normalSide();
             long posted = side.present(account.postedMinor());
             long pending = BalanceMath.presentedPending(side, account.postedMinor(), account.pendingDeltaMinor());
@@ -149,11 +164,8 @@ final class Invariants {
 
     private static void assertVerifyIntegrity(LedgerSession session) {
         IntegrityReport report = session.ledger().verifyIntegrity();
-        List<IntegrityReport.ProjectionMismatch> realDrift = report.projectionMismatches().stream()
-                .filter(Invariants::isRealDrift)
-                .toList();
-        if (!realDrift.isEmpty() || !report.unbalancedEntries().isEmpty()) {
-            throw new AssertionError("verifyIntegrity found drift: mismatches=" + realDrift
+        if (!report.projectionMismatches().isEmpty() || !report.unbalancedEntries().isEmpty()) {
+            throw new AssertionError("verifyIntegrity found drift: mismatches=" + report.projectionMismatches()
                     + " unbalanced=" + report.unbalancedEntries());
         }
     }
@@ -183,13 +195,14 @@ final class Invariants {
      * and every entry — mapped through the session's creation-order indexes, because each
      * implementation mints its own ids.
      */
-    private static void assertDifferential(LedgerSession session) {
+    private static void assertDifferential(LedgerSession session, List<JournalEntry> storedEntries,
+            Map<AccountId, Balances> balances, TrialBalance primaryTrial) {
         if (session.reference().isEmpty()) {
             return;
         }
         LedgerService reference = session.reference().get();
         for (LedgerSession.ModelAccount account : session.accounts()) {
-            Balances primary = session.ledger().balances(account.id());
+            Balances primary = balances.get(account.id());
             Balances other = reference.balances(account.referenceId());
             if (primary.posted() != other.posted() || primary.pending() != other.pending()
                     || primary.available() != other.available()) {
@@ -197,14 +210,14 @@ final class Invariants {
                         + primary + " vs " + other);
             }
         }
-        TrialBalance primaryTrial = session.ledger().trialBalance(Optional.empty());
         TrialBalance referenceTrial = reference.trialBalance(Optional.empty());
         if (!primaryTrial.equals(referenceTrial)) {
             throw new AssertionError("the two implementations disagree on the trial balance: "
                     + primaryTrial.byCurrency() + " vs " + referenceTrial.byCurrency());
         }
-        Map<EntryId, JournalEntry> primaryEntries = entriesById(session.ledger());
-        Map<EntryId, JournalEntry> referenceEntries = entriesById(reference);
+        Map<EntryId, JournalEntry> primaryEntries = entriesById(storedEntries);
+        Map<EntryId, JournalEntry> referenceEntries = entriesById(
+                reference.entries(EntryQuery.firstPage(EntryQuery.MAX_LIMIT), Cursor.NONE).items());
         if (primaryEntries.size() != referenceEntries.size() || primaryEntries.size() != session.entryCount()) {
             throw new AssertionError("the two implementations store different numbers of entries: "
                     + primaryEntries.size() + " vs " + referenceEntries.size());
@@ -234,17 +247,14 @@ final class Invariants {
             }
         }
         IntegrityReport referenceReport = reference.verifyIntegrity();
-        List<IntegrityReport.ProjectionMismatch> referenceDrift = referenceReport.projectionMismatches().stream()
-                .filter(Invariants::isRealDrift)
-                .toList();
-        if (!referenceDrift.isEmpty() || !referenceReport.unbalancedEntries().isEmpty()) {
+        if (!referenceReport.projectionMismatches().isEmpty() || !referenceReport.unbalancedEntries().isEmpty()) {
             throw new AssertionError("the reference implementation failed verifyIntegrity: " + referenceReport);
         }
     }
 
-    private static Map<EntryId, JournalEntry> entriesById(LedgerService ledger) {
+    private static Map<EntryId, JournalEntry> entriesById(List<JournalEntry> entries) {
         Map<EntryId, JournalEntry> byId = new LinkedHashMap<>();
-        for (JournalEntry entry : ledger.entries(EntryQuery.firstPage(EntryQuery.MAX_LIMIT), Cursor.NONE).items()) {
+        for (JournalEntry entry : entries) {
             byId.put(entry.id(), entry);
         }
         return byId;
@@ -261,18 +271,4 @@ final class Invariants {
         return keys;
     }
 
-    /**
-     * The in-memory ledger reports a projection mismatch for an account with no postings at all:
-     * its projection and its recomputation are both all-zero, so there is nothing that differs. The
-     * false positive is filtered here; a mismatch with any non-zero side is real drift. Reported to
-     * the ledger engine as a foundation finding.
-     */
-    private static boolean isRealDrift(IntegrityReport.ProjectionMismatch mismatch) {
-        return mismatch.projectedPosted() != 0
-                || mismatch.projectedPending() != 0
-                || mismatch.projectedEncumbered() != 0
-                || mismatch.recomputedPosted() != 0
-                || mismatch.recomputedPending() != 0
-                || mismatch.recomputedEncumbered() != 0;
-    }
 }
