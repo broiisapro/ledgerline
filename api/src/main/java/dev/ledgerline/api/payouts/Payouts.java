@@ -280,7 +280,7 @@ public class Payouts {
                         PROCESSOR_ATTEMPTS.CREATED_AT)
                 .values(ids.next("pa"), "payout", payoutId, "payout", 1, processorKey(payoutId), "pending", now)
                 .execute();
-        return findByDate(merchant, currency, payoutDate).orElseThrow();
+        return findAny(payoutId).orElseThrow();
     }
 
     /**

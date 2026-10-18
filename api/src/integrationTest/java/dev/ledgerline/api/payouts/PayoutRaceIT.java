@@ -1,6 +1,7 @@
 package dev.ledgerline.api.payouts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.ledgerline.api.PostgresIT;
@@ -36,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -50,7 +52,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         // the base class's properties, repeated because this annotation replaces it
         "ledgerline.outbox.relay.enabled=false",
-        "ledgerline.webhooks.dispatcher.enabled=false"
+        "ledgerline.webhooks.dispatcher.enabled=false",
+        // this context is cached for the rest of the JVM (decision K28): keep its pool small
+        "spring.datasource.hikari.maximum-pool-size=4",
+        "spring.datasource.hikari.minimum-idle=1",
 })
 class PayoutRaceIT extends PostgresIT {
 
@@ -68,6 +73,9 @@ class PayoutRaceIT extends PostgresIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private java.time.Clock clock;
 
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -133,6 +141,22 @@ class PayoutRaceIT extends PostgresIT {
             pool.shutdownNow();
             assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS), "the race threads must stop");
         }
+    }
+
+    @Test
+    void theUniqueIndexIsTheDatabaseBackstopForOnePayoutPerDay() {
+        // the advisory lock prevents this race from ever reaching the insert; this asserts the
+        // second layer, the unique (merchant_id, currency, payout_date) index, is really there
+        java.time.LocalDate today = java.time.LocalDate.ofInstant(clock.instant(), java.time.ZoneOffset.UTC);
+        insertPayout("po_exp_one", today);
+        assertThrows(DataIntegrityViolationException.class, () -> insertPayout("po_exp_two", today));
+        assertEquals(1, count("select count(*) from payouts where merchant_id = ?"));
+    }
+
+    private void insertPayout(String id, java.time.LocalDate payoutDate) {
+        jdbc.update("insert into payouts (id, merchant_id, currency, amount_minor, payout_date, status, "
+                        + "created_at, updated_at) values (?, ?, 'CAD', 100, ?, 'pending', now(), now())",
+                id, merchant.merchantId().value(), java.sql.Date.valueOf(payoutDate));
     }
 
     @Test

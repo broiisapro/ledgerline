@@ -28,7 +28,9 @@ import dev.ledgerline.core.Layer;
 import dev.ledgerline.core.NewAccount;
 import dev.ledgerline.core.PostResult;
 import dev.ledgerline.core.PostingRequest;
+import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +71,12 @@ class PayoutFlowIT extends PostgresIT {
 
     @Autowired
     private PayoutEventListener payoutEvents;
+
+    @Autowired
+    private Payouts payouts;
+
+    @Autowired
+    private Clock clock;
 
     @Autowired
     private TransactionHelper transactions;
@@ -181,6 +189,46 @@ class PayoutFlowIT extends PostgresIT {
                 "no second outbox event");
         assertEquals(0L, ledgers.forMerchant(merchant.merchantId())
                 .balances(balanceAccount(CurrencyCode.CAD).id()).available());
+    }
+
+    @Test
+    void aFailedPayoutReleasesTheHoldWithoutPostingAnEntry() throws Exception {
+        fundPosted(CurrencyCode.CAD, 20_000);
+        // the rail's answer, for a payout that was created (hold placed) and handed to it
+        Payout created = payouts.create(merchant.merchantId(), CurrencyCode.CAD, null);
+        ProcessorEvent failedEvent = new ProcessorEvent("evt_synthetic_payout_failed", "payout.failed",
+                clock.instant(), Map.of(
+                        "object_id", created.id(),
+                        "processor_ref", "bank_rejected_ref",
+                        "failure_code", "bank_rejected",
+                        "amount_minor", 20_000L,
+                        "currency", "CAD"));
+
+        transactions.inTransaction(() -> payoutEvents.apply(failedEvent));
+
+        Account balance = balanceAccount(CurrencyCode.CAD);
+        assertEquals("released", jdbc.queryForObject(
+                "select status from holds where merchant_id = ?", String.class, merchant.merchantId().value()));
+        assertEquals(0, count("select count(*) from journal_entries where merchant_id = ? and type = 'PAYOUT'",
+                merchant.merchantId().value()), "a failed payout posts no entry");
+        assertEquals(1, count("select count(*) from journal_entries where merchant_id = ? and type = 'HOLD_RELEASE'",
+                merchant.merchantId().value()), "the hold release is the only entry");
+        assertEquals(20_000L, ledgers.forMerchant(merchant.merchantId()).balances(balance.id()).available(),
+                "the released funds are available again");
+        ProjectionConsistency.assertMatches(jdbc, merchant.merchantId());
+
+        mockMvc.perform(get("/v1/payouts/" + created.id())
+                        .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("failed"))
+                .andExpect(jsonPath("$.failure_code").value("bank_rejected"))
+                .andExpect(jsonPath("$.paid_at").doesNotExist())
+                .andExpect(ContractValidation.valid());
+
+        // replaying the event changes nothing
+        transactions.inTransaction(() -> payoutEvents.apply(failedEvent));
+        assertEquals(1, count("select count(*) from outbox_events where type = 'payout.failed' and aggregate_id = ?",
+                created.id()), "one payout.failed event");
     }
 
     @Test
