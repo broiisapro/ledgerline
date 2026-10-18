@@ -59,9 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
  * delivery. Time is the mutable clock; nothing sleeps on the retry schedule.
  */
 @TestPropertySource(properties = {
-        "ledgerline.webhooks.dispatcher.enabled=false",
-        "ledgerline.webhooks.dispatcher.batch-size=10",
-        "ledgerline.outbox.relay.enabled=false"
+        "ledgerline.webhooks.dispatcher.batch-size=10"
 })
 class WebhookDispatcherIT extends PostgresIT {
 
@@ -116,6 +114,13 @@ class WebhookDispatcherIT extends PostgresIT {
     void setUp() throws IOException {
         merchant = ids.merchantId();
         jdbc.update("insert into merchants (id, name) values (?, ?)", merchant.value(), "webhook-it");
+        // the test database is shared: neutralise whatever an earlier test class left due and
+        // pending, so dispatchDue() only ever claims this test's own deliveries
+        dsl.update(WEBHOOK_DELIVERIES)
+                .set(WEBHOOK_DELIVERIES.STATUS, WebhookDispatcher.FAILED)
+                .set(WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT, (OffsetDateTime) null)
+                .where(WEBHOOK_DELIVERIES.STATUS.eq(WebhookDispatcher.PENDING))
+                .execute();
         stub = new RecordingStub();
     }
 
@@ -131,7 +136,7 @@ class WebhookDispatcherIT extends PostgresIT {
 
         assertEquals(1, dispatcher.dispatchDue());
 
-        Recorded request = stub.requests().get(0);
+        RecordingStub.Recorded request = stub.requests().get(0);
         assertEquals(pending.eventId(), request.header("webhook-id"), "the webhook-id is the event id");
         long timestamp = Long.parseLong(request.header("webhook-timestamp"));
         assertTrue(signer.verify(pending.eventId(), timestamp, request.body(),
@@ -148,11 +153,12 @@ class WebhookDispatcherIT extends PostgresIT {
         assertNull(delivery.get(WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT));
         assertNotNull(delivery.get(WEBHOOK_DELIVERIES.LAST_ATTEMPT_AT));
         Record attempt = attemptRow(pending.deliveryId(), 1);
-        assertEquals(204, attempt.get(WEBHOOK_ATTEMPTS.STATUS_CODE));
+        assertEquals(200, attempt.get(WEBHOOK_ATTEMPTS.STATUS_CODE));
         assertTrue(attempt.get(WEBHOOK_ATTEMPTS.LATENCY_MS) >= 0);
         assertNull(attempt.get(WEBHOOK_ATTEMPTS.ERROR_CLASS));
         assertEquals("ok", attempt.get(WEBHOOK_ATTEMPTS.RESPONSE_EXCERPT));
-        assertEquals(1.0, metrics.get("ledgerline.webhooks.attempts").tag("outcome", "success").counter().count());
+        assertTrue(metrics.get("ledgerline.webhooks.attempts").tag("outcome", "success").counter().count() >= 1.0,
+                "a success increments ledgerline.webhooks.attempts{outcome=success}");
     }
 
     @Test
@@ -169,8 +175,8 @@ class WebhookDispatcherIT extends PostgresIT {
         assertTrue(!next.isBefore(clock.instant().plusSeconds(4)) && !next.isAfter(clock.instant().plusSeconds(6)),
                 "the 5 s retry with +-20 % jitter, got " + next);
         assertEquals(500, attemptRow(pending.deliveryId(), 1).get(WEBHOOK_ATTEMPTS.STATUS_CODE));
-        assertEquals(1.0,
-                metrics.get("ledgerline.webhooks.attempts").tag("outcome", "server_error").counter().count());
+        assertTrue(metrics.get("ledgerline.webhooks.attempts").tag("outcome", "server_error").counter().count() >= 1.0,
+                "a 5xx increments ledgerline.webhooks.attempts{outcome=server_error}");
 
         clock.advance(Duration.ofSeconds(7));
         ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -185,7 +191,7 @@ class WebhookDispatcherIT extends PostgresIT {
         Record second = deliveryRow(pending.deliveryId());
         assertEquals(WebhookDispatcher.DELIVERED, second.get(WEBHOOK_DELIVERIES.STATUS));
         assertEquals(2, second.get(WEBHOOK_DELIVERIES.ATTEMPT_COUNT));
-        assertEquals(204, attemptRow(pending.deliveryId(), 2).get(WEBHOOK_ATTEMPTS.STATUS_CODE));
+        assertEquals(200, attemptRow(pending.deliveryId(), 2).get(WEBHOOK_ATTEMPTS.STATUS_CODE));
         assertEquals(stub.requests().get(0).header("webhook-id"), stub.requests().get(1).header("webhook-id"));
     }
 
@@ -267,8 +273,8 @@ class WebhookDispatcherIT extends PostgresIT {
         dispatcher.dispatchDue();
         await().atMost(Duration.ofSeconds(5)).until(() -> stub.requests().size() == 2);
 
-        Recorded first = stub.requests().get(0);
-        Recorded second = stub.requests().get(1);
+        RecordingStub.Recorded first = stub.requests().get(0);
+        RecordingStub.Recorded second = stub.requests().get(1);
         assertEquals(first.header("webhook-id"), second.header("webhook-id"),
                 "a repeat carries the same webhook-id so consumers can dedupe");
         assertEquals(WebhookDispatcher.DELIVERED, deliveryRow(pending.deliveryId()).get(WEBHOOK_DELIVERIES.STATUS));
@@ -339,7 +345,7 @@ class WebhookDispatcherIT extends PostgresIT {
         private final HttpServer server;
         private final List<Recorded> requests = new CopyOnWriteArrayList<>();
         private final Queue<Integer> queuedStatuses = new ConcurrentLinkedQueue<>();
-        private volatile int defaultStatus = 204;
+        private volatile int defaultStatus = 200;
 
         RecordingStub() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

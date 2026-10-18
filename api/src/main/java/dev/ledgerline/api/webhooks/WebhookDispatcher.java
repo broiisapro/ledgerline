@@ -112,7 +112,7 @@ public class WebhookDispatcher {
             Field<String> deliveryId = WEBHOOK_DELIVERIES.ID.as("delivery_id");
             Field<String> endpointId = WEBHOOK_ENDPOINTS.ID.as("endpoint_id");
             Field<String> eventId = OUTBOX_EVENTS.ID.as("event_id");
-            List<Record> rows = dsl.select(deliveryId, WEBHOOK_DELIVERIES.ATTEMPT_COUNT,
+            var rows = dsl.select(deliveryId, WEBHOOK_DELIVERIES.ATTEMPT_COUNT,
                             endpointId, WEBHOOK_ENDPOINTS.URL, WEBHOOK_ENDPOINTS.SECRET_ENC,
                             WEBHOOK_ENDPOINTS.API_VERSION, WEBHOOK_ENDPOINTS.MERCHANT_ID,
                             eventId, OUTBOX_EVENTS.TYPE, OUTBOX_EVENTS.AGGREGATE_TYPE,
