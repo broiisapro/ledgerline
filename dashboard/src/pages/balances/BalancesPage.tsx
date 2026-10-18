@@ -96,7 +96,7 @@ export function BalancesPage() {
                 ))}
                 {balances.data.data.length === 0 && (
                   <tr>
-                    <td colSpan={4} className={`${CELL} text-center text-slate-500`}>
+                    <td colSpan={4} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                       No balances to show.
                     </td>
                   </tr>

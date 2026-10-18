@@ -243,7 +243,7 @@ export function WebhooksPage() {
               </li>
             ))}
             {endpointRows.length === 0 && (
-              <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700 ">
                 No webhook endpoints yet.
               </li>
             )}
@@ -330,7 +330,7 @@ export function WebhooksPage() {
                   />
                 ))}
                 {(deliveries.data?.data ?? []).length === 0 && (
-                  <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700 ">
                     No deliveries match this filter.
                   </li>
                 )}

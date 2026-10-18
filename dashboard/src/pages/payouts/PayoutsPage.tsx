@@ -258,7 +258,7 @@ export function PayoutsPage() {
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className={`${CELL} text-center text-slate-500`}>
+                <td colSpan={7} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                   {payouts.isPending ? "Loading payouts…" : "No payouts match these filters."}
                 </td>
               </tr>
@@ -328,7 +328,7 @@ export function PayoutsPage() {
             <div>
               <dt className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Processor reference</dt>
               <dd className="mt-0.5 break-all font-mono text-xs">
-                {detail.data.processor_ref ?? <span className="text-slate-400">—</span>}
+                {detail.data.processor_ref ?? <span className="text-slate-500 dark:text-slate-400">—</span>}
               </dd>
             </div>
             <div>
@@ -339,7 +339,7 @@ export function PayoutsPage() {
                     {detail.data.entry_id}
                   </a>
                 ) : (
-                  <span className="text-slate-400">—</span>
+                  <span className="text-slate-500 dark:text-slate-400">—</span>
                 )}
               </dd>
             </div>

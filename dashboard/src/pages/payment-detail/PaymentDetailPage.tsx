@@ -143,18 +143,18 @@ export function PaymentDetailPage() {
                   </span>
                 </>
               ) : (
-                <span className="text-slate-400">—</span>
+                <span className="text-slate-500 dark:text-slate-400">—</span>
               )}
             </dd>
           </div>
           <div>
             <dt className={LABEL}>Description</dt>
-            <dd className="mt-0.5">{payment.description ?? <span className="text-slate-400">—</span>}</dd>
+            <dd className="mt-0.5">{payment.description ?? <span className="text-slate-500 dark:text-slate-400">—</span>}</dd>
           </div>
           <div>
             <dt className={LABEL}>Processor reference</dt>
             <dd className="mt-0.5 break-all font-mono text-xs">
-              {payment.processor_ref ?? <span className="text-slate-400">—</span>}
+              {payment.processor_ref ?? <span className="text-slate-500 dark:text-slate-400">—</span>}
             </dd>
           </div>
           <div>
@@ -193,7 +193,7 @@ export function PaymentDetailPage() {
             {timeline.error instanceof Error ? timeline.error.message : "The timeline could not be loaded."}
           </p>
         ) : items.length === 0 ? (
-          <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700 ">
             No timeline items yet.
           </p>
         ) : (

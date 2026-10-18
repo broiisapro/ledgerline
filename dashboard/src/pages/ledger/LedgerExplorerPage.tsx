@@ -312,7 +312,7 @@ export function LedgerExplorerPage() {
               ))}
               {table.getRowModel().rows.length === 0 && (
                 <tr>
-                  <td colSpan={columns.length} className={`${CELL} text-center text-slate-500`}>
+                  <td colSpan={columns.length} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                     {accounts.isPending ? "Loading accounts…" : "No accounts to show."}
                   </td>
                 </tr>
@@ -431,7 +431,7 @@ export function LedgerExplorerPage() {
               <JournalEntryCard key={entry.id} entry={entry} accounts={accountsById} onReverse={openReverse} />
             ))}
             {(entries.data?.data ?? []).length === 0 && (
-              <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700 ">
                 No journal entries to show.
               </li>
             )}
@@ -542,7 +542,7 @@ export function LedgerExplorerPage() {
                   ))}
                   {trial.data.rows.length === 0 && (
                     <tr>
-                      <td colSpan={5} className={`${CELL} text-center text-slate-500`}>
+                      <td colSpan={5} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                         No trial balance rows to show.
                       </td>
                     </tr>
