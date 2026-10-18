@@ -2,6 +2,9 @@ package dev.ledgerline.sim;
 
 import dev.ledgerline.core.CurrencyCode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -197,6 +200,36 @@ public interface ProcessorEngine {
         }
     }
 
+    /** The event types of the processor feed (FR-1.16). */
+    final class EventTypes {
+
+        public static final String DISPUTE_OPENED = "dispute.opened";
+        public static final String DISPUTE_WON = "dispute.won";
+        public static final String DISPUTE_LOST = "dispute.lost";
+        public static final String PAYOUT_PAID = "payout.paid";
+        public static final String PAYOUT_FAILED = "payout.failed";
+
+        private EventTypes() {
+        }
+    }
+
+    /**
+     * One event of the feed. Events become visible once the injected clock reaches
+     * {@code occurredAt}, and the id is stable for the same seed and inputs, so the cursor
+     * {@code id} survives restarts.
+     *
+     * @param data the event payload; keys are snake_case and the amounts are minor units
+     */
+    record Event(String id, String type, Instant occurredAt, Map<String, Object> data) {
+
+        public Event {
+            requireText(id, "id");
+            requireText(type, "type");
+            Objects.requireNonNull(occurredAt, "occurredAt");
+            Objects.requireNonNull(data, "data");
+        }
+    }
+
     /**
      * Charges the card or token and returns the rail's answer. A {@code pm_test_timeout} charge (or
      * a timeout-injected one) still succeeds on the rail: the first response carries
@@ -234,6 +267,22 @@ public interface ProcessorEngine {
 
     /** Replaces the fault settings; already-processed keys keep their recorded outcomes. */
     void updateFaults(FaultInjection faults);
+
+    /**
+     * The event feed (FR-1.16), ordered by {@code occurredAt} then id, limited to events the clock
+     * has reached. {@code afterCursor} is the id of the last event of the previous page; an unknown
+     * cursor is a caller error and throws.
+     */
+    List<Event> events(String afterCursor, int limit);
+
+    /**
+     * The FR-1.23 settlement file for one UTC business date (00:00–24:00 UTC), as RFC 4180 CSV
+     * with the exact header {@code settlement_date,record_type,...}. Only settled records appear
+     * (approved charges and refunds, opened disputes, won-dispute reversals, paid payouts), the
+     * fault-configured corruption is applied deterministically, and the same seed and inputs
+     * produce byte-identical output.
+     */
+    String settlementCsv(LocalDate businessDateUtc);
 
     private static void requireText(String value, String name) {
         if (value == null || value.isBlank()) {
