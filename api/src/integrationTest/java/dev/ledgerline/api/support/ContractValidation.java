@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.ResultMatcher;
 public final class ContractValidation {
 
     private static final OpenApiInteractionValidator VALIDATOR = OpenApiInteractionValidator
-            .createForSpecificationUrl(specification().toUri().toString())
+            .createForSpecificationUrl(specificationPath().toUri().toString())
             .build();
 
     private ContractValidation() {
@@ -46,7 +46,8 @@ public final class ContractValidation {
         return OpenApiValidationMatchers.openApi().isValid(VALIDATOR);
     }
 
-    private static Path specification() {
+    /** The committed contract file, for tests that need the spec's own examples. */
+    public static Path specificationPath() {
         Path directory = Path.of(System.getProperty("user.dir")).toAbsolutePath();
         for (Path candidate = directory; candidate != null; candidate = candidate.getParent()) {
             Path spec = candidate.resolve("openapi/ledgerline.yaml");
