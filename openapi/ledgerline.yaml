@@ -18,11 +18,14 @@ info:
 
     ## Authentication
 
-    API requests authenticate with `Authorization: Bearer sk_test_<32 random base62 characters>`.
-    Keys are created in the dashboard, shown in full only once, and can be rolled or revoked.
-    Dashboard endpoints (`/v1/api_keys`, `/sim-control/*`) and `/auth/*` use the `ll_session`
-    session cookie instead; the cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when the
-    service is served over HTTPS.
+    Every `/v1` operation accepts either `Authorization: Bearer sk_test_<32 random base62
+    characters>` (merchant API keys, created in the dashboard and shown in full only once) or the
+    `ll_session` session cookie (the dashboard). `/v1/api_keys*`, `/sim-control/*` and `/auth/*`
+    are session-only, and `/sim-control/*` exists in demo mode only (it returns `404` otherwise).
+    Session-authenticated mutating requests must send the `X-CSRF-Token` header returned by
+    `GET /auth/me`; requests authenticated with a bearer key must not. A missing or invalid token
+    on a session-authenticated mutating request fails with `403 csrf_token_invalid`. The session
+    cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when the service is served over HTTPS.
 
     ## Idempotency
 
@@ -37,8 +40,11 @@ info:
 
     ## Versioning
 
-    Behaviour is selected by the optional `Ledgerline-Version` header (date format). Each API key
-    has a default version pinned at creation. Two versions ship in Phase 1:
+    Behaviour is selected by the optional `Ledgerline-Version` header (date format). The effective
+    version is resolved in this order: the `Ledgerline-Version` header if present, else the
+    requesting API key's pinned version, else `2027-02-01`. New API keys pin `2027-02-01`; the
+    schema's column default of `2026-11-01` is never relied on, because code always writes a
+    version explicitly. Two versions ship in Phase 1:
 
     - `2026-11-01`: timestamps are Unix seconds (integers), and payment intents carry
       `amount_refunded_minor` (integer minor units).
@@ -136,9 +142,11 @@ paths:
         credit-normal). Type and currency are immutable after creation.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -181,6 +189,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
     get:
       operationId: listLedgerAccounts
       tags: [Ledger accounts]
@@ -188,6 +198,7 @@ paths:
       description: Lists the merchant's accounts, newest first.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: currency
@@ -242,6 +253,7 @@ paths:
       summary: Get a ledger account
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/AccountIdPath'
@@ -282,6 +294,7 @@ paths:
         `effective_at` is less than or equal to `as_of` are counted (inclusive boundary).
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/AccountIdPath'
@@ -335,9 +348,11 @@ paths:
         trigger at commit time.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -392,6 +407,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '422':
           description: >-
             The entry was rejected by the ledger: `unbalanced_entry` when a currency or layer
@@ -444,6 +461,7 @@ paths:
       description: Lists journal entries newest first, optionally filtered by account, type or time range.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: account_id
@@ -507,6 +525,7 @@ paths:
       summary: Get a journal entry
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/EntryIdPath'
@@ -550,10 +569,12 @@ paths:
         An entry can be reversed at most once; the original is never modified.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/EntryIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -598,6 +619,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -615,9 +638,11 @@ paths:
         `POST /v1/ledger/entries`.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -665,6 +690,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '422':
           description: >-
             The transfer was rejected: `insufficient_funds` when the source account's available
@@ -704,9 +731,11 @@ paths:
         60 seconds of `expires_at`.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -746,6 +775,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '422':
           $ref: '#/components/responses/UnprocessableEntity422'
         '503':
@@ -756,6 +787,7 @@ paths:
       summary: List holds
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: account_id
@@ -799,6 +831,7 @@ paths:
       summary: Get a hold
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/HoldIdPath'
@@ -832,10 +865,12 @@ paths:
       description: Releases the encumbrance by writing a reversing ENCUMBERED-layer entry.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/HoldIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: false
         content:
@@ -873,6 +908,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -887,10 +924,12 @@ paths:
         amount. Capturing less than the held amount releases the remainder.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/HoldIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: false
         content:
@@ -948,6 +987,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -967,6 +1008,7 @@ paths:
         project's central invariant.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: as_of
@@ -1017,6 +1059,7 @@ paths:
         entry balances.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
       responses:
@@ -1046,9 +1089,11 @@ paths:
         computed with HALF_EVEN rounding at exactly this one place, and a 60-second expiry.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1086,12 +1131,15 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
     get:
       operationId: listFxQuotes
       tags: [FX]
       summary: List FX quotes
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/Cursor'
@@ -1129,9 +1177,11 @@ paths:
         The entry balances per currency and records the quote's rate.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1188,6 +1238,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -1202,9 +1254,11 @@ paths:
       description: Creates an intent in `requires_payment_method`.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1249,6 +1303,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
     get:
       operationId: listPaymentIntents
       tags: [Payment intents]
@@ -1256,6 +1312,7 @@ paths:
       description: Lists payment intents newest first, with optional status, currency and date filters.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: status
@@ -1339,6 +1396,7 @@ paths:
       summary: Get a payment intent
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/PaymentIntentIdPath'
@@ -1390,10 +1448,12 @@ paths:
         fee revenue). On a decline it becomes `failed` with a `failure_code`.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/PaymentIntentIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1491,6 +1551,8 @@ paths:
                     request_id: req_8f3c1d2e
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -1503,10 +1565,12 @@ paths:
       description: Moves an intent in `requires_payment_method` to `canceled`. Any other state is rejected.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/PaymentIntentIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: false
         content:
@@ -1545,6 +1609,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -1560,6 +1626,7 @@ paths:
         deliveries.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/PaymentIntentIdPath'
@@ -1627,9 +1694,11 @@ paths:
         `partially_refunded` or `refunded` (platform fees are not returned).
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1667,6 +1736,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -1703,6 +1774,7 @@ paths:
       summary: List refunds
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: payment_intent
@@ -1746,6 +1818,7 @@ paths:
       summary: Get a refund
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/RefundIdPath'
@@ -1782,6 +1855,7 @@ paths:
         only after settlement, so `available` never includes PENDING-layer funds.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: as_of
@@ -1825,9 +1899,11 @@ paths:
         concurrent runs produce exactly one payout.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -1867,6 +1943,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '422':
           $ref: '#/components/responses/UnprocessableEntity422'
         '503':
@@ -1877,6 +1955,7 @@ paths:
       summary: List payouts
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: status
@@ -1922,6 +2001,7 @@ paths:
       summary: Get a payout
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/PayoutIdPath'
@@ -1956,6 +2036,7 @@ paths:
       summary: Get the payout schedule
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
       responses:
@@ -1982,9 +2063,11 @@ paths:
         required on this mutation as well.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2016,6 +2099,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
   /v1/webhook_endpoints:
     post:
       operationId: createWebhookEndpoint
@@ -2026,9 +2111,11 @@ paths:
         returned in this response only; store it and verify deliveries against it.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2071,12 +2158,15 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
     get:
       operationId: listWebhookEndpoints
       tags: [Webhook endpoints]
       summary: List webhook endpoints
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/Cursor'
@@ -2111,6 +2201,7 @@ paths:
       summary: Get a webhook endpoint
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/WebhookEndpointIdPath'
@@ -2146,10 +2237,12 @@ paths:
         re-enabled here. The `Idempotency-Key` header is required on this mutation as well.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/WebhookEndpointIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2186,6 +2279,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
   /v1/webhook_endpoints/{id}/deliveries:
@@ -2196,6 +2291,7 @@ paths:
       description: Lists delivery attempts newest first, including the per-attempt log.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/WebhookEndpointIdPath'
@@ -2264,10 +2360,12 @@ paths:
         `webhook-id`, so receivers can dedupe.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/WebhookDeliveryIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '202':
           description: The delivery was queued for another attempt.
@@ -2302,6 +2400,8 @@ paths:
                         latency_ms: 10000
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -2314,6 +2414,7 @@ paths:
       description: Lists the merchant's event feed newest first.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - name: type
@@ -2366,6 +2467,7 @@ paths:
       summary: Get an event
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/EventIdPath'
@@ -2412,9 +2514,11 @@ paths:
         is idempotent: no duplicate settlement entries and the same report.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2455,6 +2559,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '422':
           description: The settlement date is in the future relative to the simulated clock.
           content:
@@ -2476,6 +2582,7 @@ paths:
       summary: List reconciliation runs
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/Cursor'
@@ -2514,6 +2621,7 @@ paths:
       summary: Get a reconciliation run
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/ReconciliationRunIdPath'
@@ -2551,6 +2659,7 @@ paths:
       summary: List reconciliation breaks
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/ReconciliationRunIdPath'
@@ -2599,6 +2708,7 @@ paths:
         settlement file plus the break classification.
       security:
         - bearerApiKey: []
+        - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/ReconciliationRunIdPath'
@@ -2631,6 +2741,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2665,6 +2776,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
     get:
       operationId: listApiKeys
       tags: [API keys]
@@ -2708,6 +2821,7 @@ paths:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/ApiKeyIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: The key with its new secret (shown once).
@@ -2731,6 +2845,8 @@ paths:
                     created_at: '2026-10-17T14:03:21Z'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -2747,6 +2863,7 @@ paths:
         - $ref: '#/components/parameters/LedgerlineVersion'
         - $ref: '#/components/parameters/ApiKeyIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: The revoked key.
@@ -2769,6 +2886,8 @@ paths:
                     revoked_at: '2026-10-17T14:11:00Z'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
         '409':
@@ -2834,11 +2953,15 @@ paths:
       summary: Sign out of the dashboard
       security:
         - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
           description: The session cookie was cleared.
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
   /auth/me:
     get:
       operationId: getCurrentSession
@@ -2881,6 +3004,8 @@ paths:
         jobs (hold expiry, settlement, reconciliation, payouts) run against the new time.
       security:
         - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2908,6 +3033,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
   /sim-control/settlement/run:
@@ -2920,6 +3047,8 @@ paths:
         settlement CSV for a UTC business date so reconciliation has something to match.
       security:
         - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -2946,6 +3075,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
   /sim-control/faults:
@@ -2988,6 +3119,8 @@ paths:
         so the same fault settings and seed produce the same stream of charges.
       security:
         - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -3029,6 +3162,8 @@ paths:
           $ref: '#/components/responses/BadRequest400'
         '401':
           $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
 components:
@@ -3070,6 +3205,18 @@ components:
         minLength: 1
         maxLength: 255
       example: ik_4d2f8a1c9b7e
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: >-
+        CSRF token returned by `GET /auth/me`. Required when the request authenticates with the
+        `ll_session` cookie; requests authenticated with a bearer API key must not send it. A
+        missing or invalid token on a session-authenticated mutating request fails with
+        `403 csrf_token_invalid`.
+      schema:
+        type: string
+      example: csrf_9y2m4vq7xk1p
     Cursor:
       name: cursor
       in: query
@@ -3240,6 +3387,24 @@ components:
                 code: invalid_credentials
                 detail: Email or password is incorrect.
                 request_id: req_8f3c1d2e
+    Forbidden403:
+      description: >-
+        The request was authenticated with the session cookie but is missing a valid
+        `X-CSRF-Token` header. Requests authenticated with a bearer API key are never subject to
+        CSRF checks.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            csrfTokenInvalid:
+              value:
+                type: https://ledgerline.test/problems/csrf_token_invalid
+                title: CSRF token invalid
+                status: 403
+                code: csrf_token_invalid
+                detail: Session-authenticated mutating requests must send the X-CSRF-Token header from GET /auth/me.
+                request_id: req_8f3c1d2e
     NotFound404:
       description: >-
         No such object for this merchant (cross-merchant access returns `404` rather than `403`),
@@ -3406,6 +3571,24 @@ components:
                 code: concurrency_conflict
                 detail: The balance projection changed under this request and retries were exhausted.
                 request_id: req_8f3c1d2e
+    NotImplemented501:
+      description: >-
+        The path is in the contract but no implementation serves it yet. Stub responses use this
+        shape rather than a Tomcat error page; published for completeness while the surface is
+        being filled in.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notImplemented:
+              value:
+                type: https://ledgerline.test/problems/not_implemented
+                title: Not implemented
+                status: 501
+                code: not_implemented
+                detail: GET /v1/ledger/accounts is not implemented yet.
+                request_id: req_8f3c1d2e
   schemas:
     CurrencyCode:
       type: string
@@ -3455,7 +3638,9 @@ components:
         - test_mode_only
         - unauthenticated
         - invalid_credentials
+        - csrf_token_invalid
         - not_found
+        - not_implemented
         - invalid_state_transition
         - already_reversed
         - quote_used
