@@ -22,8 +22,8 @@ The epic is one workstream (agent-c) plus a second overlapping one (agent-e):
 | #37 | #58 | Standard Webhooks signer, secret handling, cross-verified fixtures |
 | #35 | #73 | Idempotency filter, default and managed modes, retry through the shared policy |
 | #38 | #65 | Webhook dispatcher, retry schedule, attempt log, auto-disable |
+| #22 | #75 | Served docs (`/docs`, `/openapi.yaml`), structured JSON logs, hashed key context, the repo-wide `NoSecretsInLogs` suite |
 | #39 | this PR | Webhook and event HTTP surface, the Epic 03 document |
-| #22 | pending | Served docs (`/docs`, `/openapi.yaml`) and the structured access log |
 
 ## How it works
 
@@ -97,12 +97,16 @@ its `MerchantCreatedListener`s build in one transaction. `CurrentMerchant` is th
 merchant and resolved API version every controller reads. Every error is RFC 9457 problem+json
 with `request_id`, and cross-tenant lookups are `404`.
 
-**Logging.** Every request gets a `req_` id from `RequestIdFilter`, exposed as a response property
-on errors and as the `request_id` MDC key, so one id ties a response to its log lines. Secrets are
-never logged: API keys exist only as HMACs, webhook secrets only as ciphertext, card data only as
-brand and last four, and the idempotency filter logs an eight-character SHA-256 prefix of the key
-rather than the key itself (`NoSecretsInLogsIT`). Same-origin request correlation for the dashboard
-comes from the same filter.
+**Docs and logs (FR-1.30, issue #22).** `OpenApiController` serves the committed
+`openapi/ledgerline.yaml` byte for byte at `/openapi.yaml` and the springdoc UI at `/docs`, so the
+design-first contract is what developers and tests both read. Every request gets a `req_` id from
+`RequestIdFilter`, and `IdempotencyKeyLoggingFilter` adds the key's hashed 16-hex-character prefix
+as `idempotency_key` to the logging context; the console encoder is JSON (ECS), so one line carries
+both and a request can be followed across its retries without any secret. Secrets are never logged:
+API keys exist only as peppered HMACs, webhook secrets only as ciphertext, card data only as brand
+and last four, and neither the raw API key, the raw webhook secret nor the raw idempotency key
+appears in any log line (the repo-wide `NoSecretsInLogsIT` and the idempotency-specific
+`IdempotencyKeyLoggingIT` both prove it).
 
 ## Key decisions and reasoning
 
@@ -194,10 +198,9 @@ comes from the same filter.
 
 ## Known limitations and deferred items
 
-- **Served developer documentation and the structured access log are issue #22** (same workstream,
-  not yet merged at the time of writing): springdoc serves the design-first spec at `/docs` and
-  `/openapi.yaml`, and the access-log shape is documented there. The request-id correlation, the
-  no-secrets rules and problem+json everywhere already hold.
+- **The published docs and JSON logs landed with issue #22 (PR #75)** while this epic was open;
+  the doc reflects the merged behaviour. The access-log schema is the ECS encoding of the
+  `request_id`/`idempotency_key` context plus the SLF4J message.
 - **Managed mode has no production caller yet.** The confirm flow that needs it is Epic 04; the
   integration test drives a test handler through tx1 → external gap → tx2 and asserts the response
   commits with tx2.
