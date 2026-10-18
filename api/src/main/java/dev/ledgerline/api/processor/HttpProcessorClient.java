@@ -66,7 +66,7 @@ public final class HttpProcessorClient implements ProcessorClient {
             return new ChargeOutcome.Unknown(transport.errorClass());
         }
         if (response.status() == 200) {
-            ResultBody result = MAPPER.readValue(response.body(), ResultBody.class);
+            ResultBody result = read(response.body(), ResultBody.class);
             return switch (result.outcome()) {
                 case "approved" -> delivered(result)
                         ? new ChargeOutcome.Approved(result.processorRef(), result.processorFeeMinor())
@@ -93,7 +93,7 @@ public final class HttpProcessorClient implements ProcessorClient {
             return new RefundOutcome.Unknown(transport.errorClass());
         }
         if (response.status() == 200) {
-            ResultBody result = MAPPER.readValue(response.body(), ResultBody.class);
+            ResultBody result = read(response.body(), ResultBody.class);
             return switch (result.outcome()) {
                 case "approved" -> delivered(result)
                         ? new RefundOutcome.Approved(result.processorRef(), result.processorFeeMinor())
@@ -117,7 +117,7 @@ public final class HttpProcessorClient implements ProcessorClient {
             return Optional.empty();
         }
         requireOk(response, "lookup");
-        ChargeLookupBody charge = MAPPER.readValue(response.body(), ChargeLookupBody.class);
+        ChargeLookupBody charge = read(response.body(), ChargeLookupBody.class);
         return Optional.of(new ChargeStatus(
                 charge.processorRef(),
                 "approved".equals(charge.outcome()) ? ProcessorOutcome.APPROVED : ProcessorOutcome.DECLINED,
@@ -136,7 +136,7 @@ public final class HttpProcessorClient implements ProcessorClient {
             return new PayoutOutcome.Unknown(transport.errorClass());
         }
         if (response.status() == 200) {
-            ResultBody result = MAPPER.readValue(response.body(), ResultBody.class);
+            ResultBody result = read(response.body(), ResultBody.class);
             if (!delivered(result)) {
                 return new PayoutOutcome.Unknown(deliveryErrorClass(result));
             }
@@ -158,7 +158,7 @@ public final class HttpProcessorClient implements ProcessorClient {
                 + (afterCursor == null || afterCursor.isBlank() ? "" : "&after=" + encode(afterCursor));
         Response response = call("GET", path, null, null);
         requireOk(response, "event feed");
-        EventPageBody page = MAPPER.readValue(response.body(), EventPageBody.class);
+        EventPageBody page = read(response.body(), EventPageBody.class);
         return new EventPage(
                 page.events().stream()
                         .map(event -> new ProcessorEvent(event.id(), event.type(),
@@ -207,6 +207,15 @@ public final class HttpProcessorClient implements ProcessorClient {
         if (response.status() != 200) {
             throw new ProcessorClientException("http_" + response.status(),
                     "the simulator answered " + response.status() + " for the " + what);
+        }
+    }
+
+    private static <T> T read(byte[] body, Class<T> type) {
+        try {
+            return MAPPER.readValue(body, type);
+        } catch (RuntimeException malformed) {
+            throw new ProcessorClientException("invalid_response",
+                    "the simulator returned a body the adapter cannot parse", malformed);
         }
     }
 
