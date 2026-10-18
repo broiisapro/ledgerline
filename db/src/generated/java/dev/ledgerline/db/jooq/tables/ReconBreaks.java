@@ -8,6 +8,7 @@ import dev.ledgerline.db.jooq.DefaultSchema;
 import dev.ledgerline.db.jooq.Indexes;
 import dev.ledgerline.db.jooq.Keys;
 import dev.ledgerline.db.jooq.tables.ReconRuns.ReconRunsPath;
+import dev.ledgerline.db.jooq.tables.SettlementRecords.SettlementRecordsPath;
 
 import java.util.Arrays;
 import java.util.Collection;
@@ -100,6 +101,11 @@ public class ReconBreaks extends TableImpl<Record> {
      */
     public final TableField<Record, String> DETAIL = createField(DSL.name("detail"), SQLDataType.CLOB.nullable(false).defaultValue(DSL.field(DSL.raw("''::text"), SQLDataType.CLOB)), this, "");
 
+    /**
+     * The column <code>recon_breaks.record_id</code>.
+     */
+    public final TableField<Record, String> RECORD_ID = createField(DSL.name("record_id"), SQLDataType.CLOB, this, "");
+
     private ReconBreaks(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -169,7 +175,7 @@ public class ReconBreaks extends TableImpl<Record> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.RECON_BREAKS_RUN_IDX);
+        return Arrays.asList(Indexes.RECON_BREAKS_RECORD_IDX, Indexes.RECON_BREAKS_RUN_IDX);
     }
 
     @Override
@@ -179,7 +185,19 @@ public class ReconBreaks extends TableImpl<Record> {
 
     @Override
     public List<ForeignKey<Record, ?>> getReferences() {
-        return Arrays.asList(Keys.RECON_BREAKS__RECON_BREAKS_RUN_ID_FKEY);
+        return Arrays.asList(Keys.RECON_BREAKS__RECON_BREAKS_RECORD_ID_FKEY, Keys.RECON_BREAKS__RECON_BREAKS_RUN_ID_FKEY);
+    }
+
+    private transient SettlementRecordsPath _settlementRecords;
+
+    /**
+     * Get the implicit join path to the <code>settlement_records</code> table.
+     */
+    public SettlementRecordsPath settlementRecords() {
+        if (_settlementRecords == null)
+            _settlementRecords = new SettlementRecordsPath(this, Keys.RECON_BREAKS__RECON_BREAKS_RECORD_ID_FKEY, null);
+
+        return _settlementRecords;
     }
 
     private transient ReconRunsPath _reconRuns;
