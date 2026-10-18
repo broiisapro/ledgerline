@@ -1,32 +1,50 @@
 # Simulated processor and bank rail.
 #
 # The engine is a library; this app is the HTTP face of it (FR-1.13), used in compose and by the
-# contract tests. It talks to no database.
+# contract tests. It talks to no database. The JSON is snake_case; POSTs need an Idempotency-Key.
 spring:
   application:
     name: ledgerline-processor-sim
   threads:
     virtual:
       enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
 
 server:
   port: ${PROCESSOR_SIM_PORT:8081}
   shutdown: graceful
 
-# Deterministic fault injection (FR-1.13): latency, declines, timeouts, 5xx and settlement
-# corruption are all derived from this seed, so a failing run can be replayed exactly.
+# Deterministic fault injection (FR-1.13): latency, declines, timeouts, 5xx, payout failure and
+# settlement corruption are all derived from the seed and the caller's idempotency key, so a run can
+# be replayed exactly and outcomes never depend on call order. The GET/PUT /sim/v1/faults endpoint
+# updates the injection settings at runtime.
 processor-sim:
   seed: ${PROCESSOR_SIM_SEED:20261017}
   injection:
-    # latency-p50-ms: 20
-    # latency-p99-ms: 150
-    # decline-rate: 0.05
-    # timeout-rate: 0.01
-    # error-rate: 0.0
-    # settlement:
-    #   drop-rate: 0.0
-    #   duplicate-rate: 0.0
-    #   amount-skew-minor: 0
+    latency-p50-ms: ${PROCESSOR_SIM_LATENCY_P50_MS:0}
+    latency-p99-ms: ${PROCESSOR_SIM_LATENCY_P99_MS:0}
+    decline-rate: ${PROCESSOR_SIM_DECLINE_RATE:0.0}
+    timeout-rate: ${PROCESSOR_SIM_TIMEOUT_RATE:0.0}
+    error-rate: ${PROCESSOR_SIM_ERROR_RATE:0.0}
+    payout-failure-rate: ${PROCESSOR_SIM_PAYOUT_FAILURE_RATE:0.0}
+    settlement:
+      drop-rate: ${PROCESSOR_SIM_SETTLEMENT_DROP_RATE:0.0}
+      duplicate-rate: ${PROCESSOR_SIM_SETTLEMENT_DUPLICATE_RATE:0.0}
+      amount-skew-minor: ${PROCESSOR_SIM_SETTLEMENT_AMOUNT_SKEW_MINOR:0}
+  # Flat per-operation fees in minor units (never percentages).
+  fees:
+    charge-minor: ${PROCESSOR_SIM_CHARGE_FEE_MINOR:30}
+    refund-minor: ${PROCESSOR_SIM_REFUND_FEE_MINOR:0}
+    dispute-minor: ${PROCESSOR_SIM_DISPUTE_FEE_MINOR:1500}
+    payout-minor: ${PROCESSOR_SIM_PAYOUT_FEE_MINOR:0}
+  # Simulated timings on the injected clock. timeout-hold-ms must outlast the caller's read timeout
+  # so a timeout-injected call really looks like a timeout to the caller.
+  delays:
+    dispute-open-ms: ${PROCESSOR_SIM_DISPUTE_OPEN_MS:2000}
+    dispute-resolve-ms: ${PROCESSOR_SIM_DISPUTE_RESOLVE_MS:10000}
+    payout-ms: ${PROCESSOR_SIM_PAYOUT_MS:2000}
+    timeout-hold-ms: ${PROCESSOR_SIM_TIMEOUT_HOLD_MS:30000}
 
 management:
   endpoints:
