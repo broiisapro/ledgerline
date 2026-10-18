@@ -26,6 +26,7 @@ import org.testcontainers.utility.MountableFile;
         // re-enable it with its own property source.
         "ledgerline.outbox.relay.enabled=false",
         "ledgerline.webhooks.dispatcher.enabled=false",
+        "ledgerline.payments.recovery.enabled=false",
 })
 public abstract class PostgresIT {
 
