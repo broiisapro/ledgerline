@@ -44,7 +44,6 @@ import tools.jackson.databind.json.JsonMapper;
  * when a relay crashes mid-batch. The poll worker is off; every batch is a direct call.
  */
 @TestPropertySource(properties = {
-        "ledgerline.outbox.relay.enabled=false",
         "ledgerline.outbox.relay.batch-size=1"
 })
 class OutboxAtomicityIT extends PostgresIT {
