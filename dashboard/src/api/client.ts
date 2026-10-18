@@ -34,6 +34,14 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export const API_VERSION = "2027-02-01";
 
+/**
+ * A fresh idempotency key for a mutating request. The contract types require callers to send one,
+ * and the middleware below still fills in a key for any request that slips through without it.
+ */
+export function newIdempotencyKey(): string {
+  return crypto.randomUUID();
+}
+
 api.use({
   onRequest({ request }) {
     if (!request.headers.has("Ledgerline-Version")) {

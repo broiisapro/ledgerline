@@ -3,15 +3,12 @@ import { useId, useState, type ReactNode } from "react";
 
 import { api } from "../../api/client";
 import { problemDetail } from "../../api/errors";
-import { formatMinorUnits, presentByNormalSide } from "../../api/format";
+import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
+import { PostingsTable, type AccountIndex } from "../../components/PostingsTable";
 import { Timestamp } from "../../components/Timestamp";
 
 type TimelineItem = components["schemas"]["TimelineItem"];
-type Account = components["schemas"]["Account"];
-type Layer = components["schemas"]["Layer"];
-
-export type AccountIndex = ReadonlyMap<string, Account>;
 
 const TYPE_LABELS: Record<TimelineItem["type"], string> = {
   state_transition: "State transition",
@@ -29,12 +26,6 @@ const TYPE_STYLES: Record<TimelineItem["type"], string> = {
   webhook_delivery: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   refund: "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200",
   dispute: "bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200",
-};
-
-const LAYER_STYLES: Record<Layer, string> = {
-  POSTED: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
-  PENDING: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
-  ENCUMBERED: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
 };
 
 const EXPAND_BUTTON =
@@ -235,52 +226,7 @@ function Postings({ entryId, accounts }: { entryId: string; accounts: AccountInd
     );
   }
 
-  return (
-    <table className="min-w-full text-xs">
-      <caption className="sr-only">Postings of entry {entryId}</caption>
-      <thead>
-        <tr className="text-left text-slate-500 dark:text-slate-400">
-          <th scope="col" className="py-1 pr-3 font-medium">
-            Account
-          </th>
-          <th scope="col" className="py-1 pr-3 font-medium">
-            Layer
-          </th>
-          <th scope="col" className="py-1 text-right font-medium">
-            Amount (normal side)
-          </th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-        {entry.data.postings.map((posting, index) => {
-          const account = accounts.get(posting.account_id);
-          const presented = presentByNormalSide(posting.amount_minor, account?.normal_side ?? "debit");
-          return (
-            <tr key={`${posting.account_id}-${index}`}>
-              <td className="py-1 pr-3">
-                {account !== undefined ? (
-                  account.name
-                ) : (
-                  <code className="font-mono">{posting.account_id}</code>
-                )}
-              </td>
-              <td className="py-1 pr-3">
-                <span className={`inline-flex rounded px-1.5 py-0.5 font-medium ${LAYER_STYLES[posting.layer]}`}>
-                  {posting.layer}
-                </span>
-              </td>
-              <td
-                className="py-1 text-right tabular-nums"
-                title={`${posting.amount_minor} minor units, debit positive on the wire`}
-              >
-                {formatMinorUnits(presented, posting.currency)}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
+  return <PostingsTable postings={entry.data.postings} accounts={accounts} />;
 }
 
 const DELIVERY_SEARCH_ENDPOINTS = 20;
