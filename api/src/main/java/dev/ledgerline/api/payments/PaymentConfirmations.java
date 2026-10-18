@@ -143,9 +143,9 @@ public class PaymentConfirmations {
         return switch (call.outcome()) {
             case ProcessorClient.ChargeOutcome.Approved approved ->
                     completeApproved(completion, approved.processorRef(), approved.processorFeeMinor(),
-                            call.latencyMs());
+                            call.latencyMs(), "api");
             case ProcessorClient.ChargeOutcome.Declined declined ->
-                    completeDeclined(completion, declined.declineCode(), call.latencyMs());
+                    completeDeclined(completion, declined.declineCode(), call.latencyMs(), "api");
             case ProcessorClient.ChargeOutcome.Unknown unknown ->
                     finishUnknown(completion, unknown.errorClass(), call.latencyMs());
         };
@@ -159,15 +159,16 @@ public class PaymentConfirmations {
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent resolve(ChargeCompletion completion, ProcessorClient.ChargeStatus status) {
         return switch (status.outcome()) {
-            case APPROVED -> completeApproved(completion, status.processorRef(), status.processorFeeMinor(), null);
-            case DECLINED -> completeDeclined(completion, status.declineCode(), null);
+            case APPROVED -> completeApproved(completion, status.processorRef(), status.processorFeeMinor(), null,
+                    "system");
+            case DECLINED -> completeDeclined(completion, status.declineCode(), null, "system");
             case PENDING, UNKNOWN -> throw new IllegalStateException(
                     "the recovery worker only resolves approved or declined answers, got " + status.outcome());
         };
     }
 
     private PaymentIntent completeApproved(ChargeCompletion completion, String processorRef, long processorFee,
-            Integer latencyMs) {
+            Integer latencyMs, String actor) {
         if (!attempts.claimCompletion(completion.attemptId(), truncatedNow())) {
             return intents.require(completion.merchant(), completion.intentId());
         }
@@ -191,16 +192,17 @@ public class PaymentConfirmations {
 
         intents.recordChargeApproved(completion.intentId(), split.feeMinor(), completion.amountMinor(),
                 entry.id().value());
-        return intents.transition(completion.intentId(), PiAction.SUCCEED, "api", "Charge approved");
+        return intents.transition(completion.intentId(), PiAction.SUCCEED, actor, "Charge approved");
     }
 
-    private PaymentIntent completeDeclined(ChargeCompletion completion, String declineCode, Integer latencyMs) {
+    private PaymentIntent completeDeclined(ChargeCompletion completion, String declineCode, Integer latencyMs,
+            String actor) {
         if (!attempts.claimCompletion(completion.attemptId(), truncatedNow())) {
             return intents.require(completion.merchant(), completion.intentId());
         }
         attempts.recordResolution(completion.attemptId(), "declined", null, null, declineCode, latencyMs);
         intents.recordChargeDeclined(completion.intentId(), declineCode);
-        return intents.transition(completion.intentId(), PiAction.FAIL, "api",
+        return intents.transition(completion.intentId(), PiAction.FAIL, actor,
                 "Charge declined (" + declineCode + ")");
     }
 
