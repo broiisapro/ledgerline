@@ -1,6 +1,8 @@
-# Authentication configuration (workstream C, Epic 03, FR-1.22): API keys and dashboard sessions.
+# Authentication configuration (workstream E, Epic 03, FR-1.22): API keys and dashboard sessions.
 ledgerline:
   auth:
-    # key-prefix: sk_test_
-    # session:
-    #   cookie-name: ledgerline_session
+    # Pepper for the HMAC-SHA256 that stands in for every stored API key. The default is for local
+    # development and tests only; set LEDGERLINE_API_KEY_PEPPER everywhere else. Rotating it
+    # invalidates every existing key, which is the point.
+    api-key-pepper: ${LEDGERLINE_API_KEY_PEPPER:local-development-pepper}
+    # Sessions, CSRF and /v1/api_keys arrive with issue #20.
