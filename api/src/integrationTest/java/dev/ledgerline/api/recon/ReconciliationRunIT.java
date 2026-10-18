@@ -139,6 +139,7 @@ class ReconciliationRunIT extends PostgresIT {
                 "each settlement record is classified exactly once");
 
         ReconBreak missing = breakOfType(breaks, ReconBreakType.MISSING_IN_SETTLEMENT);
+        assertEquals("CHARGE", missing.recordType(), "the ledger side names the contract's record type");
         assertEquals(second.processorRef(), missing.processorRef());
         assertNull(missing.settlementGrossMinor(), "a missing-in-settlement break has no settlement side");
         assertEquals(12000L, missing.ledgerGrossMinor());

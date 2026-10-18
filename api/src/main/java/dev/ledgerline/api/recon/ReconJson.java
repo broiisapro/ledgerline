@@ -41,6 +41,7 @@ final class ReconJson {
     static String ledgerSide(LedgerItem item) {
         Map<String, Object> side = new LinkedHashMap<>();
         side.put("object_type", item.objectType());
+        side.put("record_type", recordTypeOf(item.objectType()));
         side.put("object_id", item.objectId());
         putIfPresent(side, "processor_ref", item.processorRef());
         side.put("currency", item.currency().name());
@@ -77,6 +78,18 @@ final class ReconJson {
         return counts;
     }
 
+    /** The contract's record type for one ledger object type. */
+    static String recordTypeOf(String objectType) {
+        return switch (objectType) {
+            case "payment_intent" -> "CHARGE";
+            case "refund" -> "REFUND";
+            case "payout" -> "PAYOUT";
+            case "dispute" -> "DISPUTE";
+            case "dispute_reversal" -> "DISPUTE_REVERSAL";
+            default -> objectType.toUpperCase(java.util.Locale.ROOT);
+        };
+    }
+
     /** The facts both sides of a stored break carry, flattened for the view and the CSV export. */
     record Sides(String recordType, String idempotencyKey, CurrencyCode currency,
                  Long settlementGrossMinor, Long ledgerGrossMinor, String entryId) {
@@ -84,7 +97,7 @@ final class ReconJson {
         static Sides read(JSONB settlementSide, JSONB ledgerSide) {
             JsonNode settlement = node(settlementSide);
             JsonNode ledger = node(ledgerSide);
-            String recordType = settlement == null ? text(ledger, "object_type") : text(settlement, "record_type");
+            String recordType = settlement == null ? text(ledger, "record_type") : text(settlement, "record_type");
             String idempotencyKey = settlement == null ? null : text(settlement, "idempotency_key");
             String currencyName = settlement == null ? text(ledger, "currency") : text(settlement, "currency");
             return new Sides(recordType, idempotencyKey,
