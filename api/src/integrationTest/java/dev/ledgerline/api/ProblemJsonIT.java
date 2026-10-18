@@ -43,7 +43,7 @@ class ProblemJsonIT extends PostgresIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"/v1/ledger/accounts", "/v1/ledger/entries", "/v1/payment_intents", "/v1/webhook_endpoints",
-            "/v1/reconciliation/runs", "/auth/login", "/v1/api_keys"})
+            "/v1/reconciliation/runs"})
     void unimplementedPathsAnswer501ProblemJson(String path) throws Exception {
         mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isNotImplemented())
@@ -99,8 +99,10 @@ class ProblemJsonIT extends PostgresIT {
 
     @Test
     void publicPathsDoNotRequireAKey() throws Exception {
+        // login is implemented since issue #20; an empty body is a 400, not a 401, which proves
+        // the path is public
         mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isNotImplemented());
+                .andExpect(status().isBadRequest());
 
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk());
