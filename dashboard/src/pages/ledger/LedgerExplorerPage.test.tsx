@@ -208,6 +208,17 @@ describe("ledger explorer", () => {
     expect(screen.getByRole("dialog", { name: "Reverse journal entry" })).toBeInTheDocument();
   });
 
+  it("shows the entry linked through the entry search parameter", async () => {
+    renderApp("/ledger?entry=je_tk70ze99cwj132w1jws193rpye");
+    await signIn();
+
+    const linkedRegion = await screen.findByRole("region", { name: "Linked entry" }, FIND_TIMEOUT);
+    expect(within(linkedRegion).getByText("je_tk70ze99cwj132w1jws193rpye")).toBeInTheDocument();
+    const table = await within(linkedRegion).findByRole("table", undefined, FIND_TIMEOUT);
+    expect(within(table).getByText("merchant_balance")).toBeInTheDocument();
+    expect(within(linkedRegion).getByRole("link", { name: "Clear" })).toHaveAttribute("href", "/ledger");
+  });
+
   it("renders JPY without decimals and keeps negative signs", async () => {
     server.use(
       http.get("/v1/ledger/accounts/:id/balances", ({ params }) => {

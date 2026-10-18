@@ -12,6 +12,10 @@ export type ApiKey = components["schemas"]["ApiKey"];
 export type Balances = components["schemas"]["Balances"];
 export type JournalEntry = components["schemas"]["JournalEntry"];
 export type MerchantBalances = components["schemas"]["MerchantBalances"];
+export type Payout = components["schemas"]["Payout"];
+export type PayoutSchedule = components["schemas"]["PayoutSchedule"];
+export type ReconciliationBreak = components["schemas"]["ReconciliationBreak"];
+export type ReconciliationRun = components["schemas"]["ReconciliationRun"];
 export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
 export type WebhookEndpoint = components["schemas"]["WebhookEndpoint"];
 type PaymentIntentState = components["schemas"]["PaymentIntentState"];
@@ -86,6 +90,7 @@ export function resetMockState(): void {
   webhookEndpoints = seedWebhookEndpoints();
   webhookDeliveries = seedWebhookDeliveries();
   apiKeys = seedApiKeys();
+  payoutSchedule = seedPayoutSchedule();
 }
 
 /** Marks the mock session as signed in without exercising the form. */
@@ -374,6 +379,158 @@ const MERCHANT_BALANCES: MerchantBalances = {
     { currency: "JPY", pending_minor: 88000, posted_minor: 88000, available_minor: 88000 },
   ],
 };
+
+/** Payouts: the contract's example plus synthesized rows so the filters and statuses have range. */
+function seedPayouts(): Payout[] {
+  const example = (specExamples.listPayouts as { data: Payout[] }).data;
+  const extra: Payout[] = [
+    {
+      id: "po_2k5n8q1t4w7z0c3f6j9m2p5s8v",
+      merchant_id: MERCHANT_ID,
+      currency: "CAD",
+      amount_minor: 50000,
+      status: "pending",
+      payout_date: "2026-10-18",
+      hold_id: "hl_mpejjah645t5cddvrtqav51936",
+      created_at: "2026-10-17T15:00:00Z",
+    },
+    {
+      id: "po_7s0v3y6b9e2h5k8n1q4t7w0z3c",
+      merchant_id: MERCHANT_ID,
+      currency: "USD",
+      amount_minor: 7132,
+      status: "in_transit",
+      payout_date: "2026-10-17",
+      processor_ref: "bank_31bd90e4",
+      created_at: "2026-10-16T15:00:00Z",
+    },
+    {
+      id: "po_3w6z9c2f5j8m1p4s7v0y3b6e9h",
+      merchant_id: MERCHANT_ID,
+      currency: "EUR",
+      amount_minor: 3200,
+      status: "failed",
+      payout_date: "2026-10-15",
+      failure_code: "bank_rejected",
+      created_at: "2026-10-14T15:00:00Z",
+    },
+    {
+      id: "po_8e1h4k7n0q3t6w9z2c5f8j1m4p",
+      merchant_id: MERCHANT_ID,
+      currency: "JPY",
+      amount_minor: 88000,
+      status: "paid",
+      payout_date: "2026-10-14",
+      processor_ref: "bank_9c22f7b1",
+      entry_id: "je_qd2t5w8z1c4f7j0m3p6s9v2y5b",
+      created_at: "2026-10-13T15:00:00Z",
+      paid_at: "2026-10-13T15:00:09Z",
+    },
+  ];
+  return [...example, ...extra].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+const payouts = seedPayouts();
+
+function seedPayoutSchedule(): PayoutSchedule {
+  return { mode: "daily", hour_utc: 6, updated_at: "2026-10-16T09:12:00Z" };
+}
+
+let payoutSchedule = seedPayoutSchedule();
+
+/**
+ * Reconciliation runs and their breaks. The first run and its three breaks are the contract's
+ * examples; the extra rows give the type filter and the both-sides rendering something to show.
+ */
+const reconciliationRuns: ReconciliationRun[] = [
+  (specExamples.listReconciliationRuns as { data: ReconciliationRun[] }).data[0] as ReconciliationRun,
+  {
+    id: "rr_4t7w0z3c6f9j2m5p8s1v4y7b0e",
+    settlement_date: "2026-10-15",
+    status: "completed",
+    started_at: "2026-10-16T06:00:00Z",
+    completed_at: "2026-10-16T06:00:01Z",
+    matched_count: 8,
+    breaks_count: 1,
+    breaks_by_type: {
+      missing_in_ledger: 0,
+      missing_in_settlement: 1,
+      duplicate: 0,
+      amount_mismatch: 0,
+      total: 1,
+    },
+  },
+  {
+    id: "rr_6n9q2t5w8z1c4f7j0m3p6s9v2y",
+    settlement_date: "2026-10-14",
+    status: "running",
+    started_at: "2026-10-15T06:00:00Z",
+    matched_count: 0,
+    breaks_count: 0,
+    breaks_by_type: {
+      missing_in_ledger: 0,
+      missing_in_settlement: 0,
+      duplicate: 0,
+      amount_mismatch: 0,
+      total: 0,
+    },
+  },
+];
+
+const reconciliationBreaks: ReconciliationBreak[] = [
+  {
+    id: "brk_4wd8xk2nqv7t1mz6bp3cy5rs9a",
+    run_id: "rr_5rzxkm8x1rs38251nw2eewgsc8",
+    type: "AMOUNT_MISMATCH",
+    record_type: "CHARGE",
+    processor_ref: "ch_9f2b71c4",
+    idempotency_key: "pi_12cn5n7129d5cck25fqxdzjrzw:attempt_1",
+    ledgerline_object_id: "pi_12cn5n7129d5cck25fqxdzjrzw",
+    currency: "CAD",
+    settlement_gross_minor: 9900,
+    ledger_gross_minor: 10000,
+    detail: "Settlement gross is 100 minor units below the ledger amount.",
+    entry_id: "je_tk70ze99cwj132w1jws193rpye",
+  },
+  {
+    id: "brk_7t1mz6bp3cy5rs9a4wd8xk2nqv",
+    run_id: "rr_5rzxkm8x1rs38251nw2eewgsc8",
+    type: "MISSING_IN_LEDGER",
+    record_type: "CHARGE",
+    processor_ref: "ch_6a11b0de",
+    idempotency_key: "ch_6a11b0de",
+    currency: "CAD",
+    settlement_gross_minor: 4500,
+    detail: "The settlement file has a charge the ledger never saw.",
+  },
+  {
+    id: "brk_2nqv7t1mz6bp3cy5rs9a4wd8xk",
+    run_id: "rr_5rzxkm8x1rs38251nw2eewgsc8",
+    type: "DUPLICATE",
+    record_type: "CHARGE",
+    processor_ref: "ch_90bb7d16",
+    idempotency_key: "pi_x5ey3x2r1vxpf1drv6v6aftnx4:attempt_1",
+    ledgerline_object_id: "pi_x5ey3x2r1vxpf1drv6v6aftnx4",
+    currency: "JPY",
+    settlement_gross_minor: 88000,
+    ledger_gross_minor: 88000,
+    detail: "The same processor reference appears twice in the settlement file.",
+    entry_id: "je_nb3w6y9c2f5h8k1m4p7s0v3y6b",
+  },
+  {
+    id: "brk_5rs9a4wd8xk2nqv7t1mz6bp3cy",
+    run_id: "rr_4t7w0z3c6f9j2m5p8s1v4y7b0e",
+    type: "MISSING_IN_SETTLEMENT",
+    record_type: "REFUND",
+    processor_ref: "ch_1f8e0b45",
+    idempotency_key: "re_sv6zxrfv4em7dbpmgvzze8vmh9",
+    ledgerline_object_id: "re_sv6zxrfv4em7dbpmgvzze8vmh9",
+    currency: "CAD",
+    ledger_gross_minor: 2500,
+    detail: "The ledger refunds a charge the settlement file does not contain.",
+    entry_id: "je_qd2t5w8z1c4f7j0m3p6s9v2y5b",
+  },
+];
 
 export const handlers = [
   http.post("/auth/login", async ({ request }) => {
@@ -673,6 +830,88 @@ export const handlers = [
     key.status = "revoked";
     key.revoked_at = "2026-10-17T16:30:00Z";
     return HttpResponse.json(key);
+  }),
+
+  /** Payouts: filters, pagination and detail; the schedule is mutable so edits are visible. */
+  http.get("/v1/payouts", ({ request }) => {
+    const url = new URL(request.url);
+    const status = url.searchParams.get("status");
+    const currency = url.searchParams.get("currency");
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+
+    let matches = payouts;
+    if (status !== null) {
+      matches = matches.filter((payout) => payout.status === status);
+    }
+    if (currency !== null) {
+      matches = matches.filter((payout) => payout.currency === currency);
+    }
+    const page = matches.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page,
+      next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
+    });
+  }),
+
+  http.get("/v1/payouts/:id", ({ params }) => {
+    const payout = payouts.find((candidate) => candidate.id === String(params.id));
+    if (payout === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No payout with that id."), { status: 404 });
+    }
+    return HttpResponse.json(payout);
+  }),
+
+  http.get("/v1/payout_schedule", () => HttpResponse.json(payoutSchedule)),
+
+  http.put("/v1/payout_schedule", async ({ request }) => {
+    const body = (await request.json()) as { mode: PayoutSchedule["mode"]; hour_utc?: number };
+    payoutSchedule = {
+      mode: body.mode,
+      hour_utc: body.mode === "daily" ? (body.hour_utc ?? 6) : undefined,
+      updated_at: "2026-10-17T16:40:00Z",
+    };
+    return HttpResponse.json(payoutSchedule);
+  }),
+
+  /** Reconciliation runs, their detail and their breaks with the type filter. */
+  http.get("/v1/reconciliation/runs", ({ request }) => {
+    const url = new URL(request.url);
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+    const page = reconciliationRuns.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page,
+      next_cursor: nextOffset < reconciliationRuns.length ? String(nextOffset) : null,
+    });
+  }),
+
+  http.get("/v1/reconciliation/runs/:id", ({ params }) => {
+    const run = reconciliationRuns.find((candidate) => candidate.id === String(params.id));
+    if (run === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No reconciliation run with that id."), { status: 404 });
+    }
+    return HttpResponse.json(run);
+  }),
+
+  http.get("/v1/reconciliation/runs/:id/breaks", ({ params, request }) => {
+    const url = new URL(request.url);
+    const type = url.searchParams.get("type");
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+
+    let matches = reconciliationBreaks.filter((entry) => entry.run_id === String(params.id));
+    if (type !== null) {
+      matches = matches.filter((entry) => entry.type === type);
+    }
+    const page = matches.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page,
+      next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
+    });
   }),
 
   // Everything else answers with the contract's own examples.
