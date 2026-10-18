@@ -31,6 +31,9 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Workstreams own disjoint version ranges (decision A8) and their migrations may merge in any
+    # order, so a later range is allowed to arrive before an earlier one (decision K13).
+    out-of-order: true
     url: jdbc:postgresql://${LEDGERLINE_DB_HOST:localhost}:${LEDGERLINE_DB_PORT:5432}/${LEDGERLINE_DB_NAME:ledgerline}
     user: ${LEDGERLINE_DB_OWNER_USER:ledgerline_owner}
     password: ${LEDGERLINE_DB_OWNER_PASSWORD:ledgerline_owner}
