@@ -60,6 +60,8 @@ class SimControlIT extends PostgresIT {
     @DynamicPropertySource
     static void demoMode(DynamicPropertyRegistry registry) {
         registry.add("ledgerline.sim.enabled", () -> true);
+        // keep this extra application context cheap on the shared Testcontainers database
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 2);
     }
 
     private static final String CLEAN_FAULTS = """

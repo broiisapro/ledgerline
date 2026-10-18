@@ -54,6 +54,8 @@ class SimControlHttpModeIT extends PostgresIT {
         registry.add("ledgerline.sim.enabled", () -> true);
         registry.add("ledgerline.processor.mode", () -> "http");
         registry.add("ledgerline.processor.base-url", () -> "http://127.0.0.1:" + SIM.port());
+        // keep this extra application context cheap on the shared Testcontainers database
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 2);
     }
 
     @Autowired
