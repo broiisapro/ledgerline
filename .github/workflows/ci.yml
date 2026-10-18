@@ -90,7 +90,9 @@ jobs:
     # count as success for the required check).
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 45
+    # One single-core runner shared with five agents can stretch a full check far beyond its quiet
+    # wall time; the timeout only stops a hang.
+    timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -186,7 +188,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.openapi == 'true') }}
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 15
+    # pnpm plus (when db/ or build-logic/ changed) the jOOQ codegen, which starts a container;
+    # the quiet-machine time is minutes, this only stops a hang.
+    timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -218,7 +222,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dashboard == 'true') }}
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
