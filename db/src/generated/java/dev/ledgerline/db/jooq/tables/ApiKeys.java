@@ -104,6 +104,16 @@ public class ApiKeys extends TableImpl<Record> {
      */
     public final TableField<Record, String> ROLLED_FROM_ID = createField(DSL.name("rolled_from_id"), SQLDataType.CLOB, this, "");
 
+    /**
+     * The column <code>api_keys.name</code>.
+     */
+    public final TableField<Record, String> NAME = createField(DSL.name("name"), SQLDataType.CLOB.nullable(false).defaultValue(DSL.field(DSL.raw("'API key'::text"), SQLDataType.CLOB)), this, "");
+
+    /**
+     * The column <code>api_keys.rolled_at</code>.
+     */
+    public final TableField<Record, OffsetDateTime> ROLLED_AT = createField(DSL.name("rolled_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
     private ApiKeys(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
