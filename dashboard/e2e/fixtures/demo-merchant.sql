@@ -10,18 +10,18 @@
 -- credential used anywhere real. `globalSetup` pipes this file into the compose Postgres.
 
 INSERT INTO merchants (id, name, default_api_version)
-VALUES ('mch_01jz0e2edemo00000000000000', 'Ledgerline Demo', '2027-02-01')
+VALUES ('mch_01jz0e2edem000000000000000', 'Ledgerline Demo', '2027-02-01')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO users (id, merchant_id, email, name, role, password_hash)
-VALUES ('usr_01jz0e2edemo00000000000000', 'mch_01jz0e2edemo00000000000000', 'demo@ledgerline.test',
+VALUES ('usr_01jz0e2edem000000000000000', 'mch_01jz0e2edem000000000000000', 'demo@ledgerline.test',
         'Ledgerline Demo', 'owner',
         '$argon2id$v=19$m=16384,t=2,p=1$APkpdxmFHJbda/RnRO+WeQ$JfaKwIWQkblladFx+2BCBfOXgU8NPBc7hCdn3e/0GMU')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO accounts (id, merchant_id, code, type, currency, name)
 SELECT 'acct_' || substr(md5(c.code || cur.currency), 1, 26),
-       'mch_01jz0e2edemo00000000000000', c.code, c.type, cur.currency, c.code
+       'mch_01jz0e2edem000000000000000', c.code, c.type, cur.currency, c.code
 FROM (VALUES
         ('merchant_balance', 'LIABILITY'),
         ('processor_receivable', 'ASSET'),
