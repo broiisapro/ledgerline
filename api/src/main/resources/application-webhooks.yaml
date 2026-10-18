@@ -1,5 +1,6 @@
 # Webhook dispatcher configuration (workstream C, Epic 03, FR-1.20).
 ledgerline:
   webhooks:
-    # tolerance: 5m
+    # Clock skew accepted on webhook-timestamp before a delivery is rejected as a replay.
+    tolerance: 5m
     # schedule-compression-factor: 1

@@ -1,0 +1,8 @@
+{
+  "gitleaks:allow": "synthetic test fixture for the Java signer, not a credential", "secret": "whsec_evqxI/V3PZabm3SN3jqM1BB9KQeJnawIIiD1RakutIU=",
+  "id": "evt_4wx8983kvvv31p3bjxq7zg9bgm",
+  "timestamp": "1792400000",
+  "body": "{\"id\":\"evt_4wx8983kvvv31p3bjxq7zg9bgm\",\"type\":\"payment_intent.succeeded\",\"api_version\":\"2027-02-01\",\"created\":\"2026-10-17T14:03:25Z\",\"data\":{\"object\":{\"id\":\"pi_12cn5n7129d5cck25fqxdzjrzw\",\"merchant_id\":\"mch_v6ptrh4c51w9y14ybax0hxdgzg\",\"amount_minor\":10000,\"currency\":\"CAD\",\"state\":\"succeeded\",\"refunds\":{\"total_minor\":0,\"count\":0},\"metadata\":{},\"created_at\":\"2026-10-17T14:03:21Z\",\"updated_at\":\"2026-10-17T14:03:24Z\"}}}",
+  "signature": "v1,xRn2TlmiwG/QiJO9QWxk92o62i4f/G5FOzxmTpWrUkI=",
+  "expectValid": true
+}
