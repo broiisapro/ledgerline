@@ -38,6 +38,12 @@ final class ProblemResponses {
                 "The bearer key is missing, revoked or unknown.", requestId));
     }
 
+    void csrfTokenInvalid(HttpServletResponse response, String requestId) throws IOException {
+        write(response, ApiProblem.of(HttpStatus.FORBIDDEN, "csrf_token_invalid",
+                "Session-authenticated mutating requests must send the X-CSRF-Token header from GET /auth/me.",
+                requestId));
+    }
+
     void unknownApiVersion(HttpServletResponse response, String requested, String requestId) throws IOException {
         String supported = ApiVersion.published().map(ApiVersion::value).collect(Collectors.joining(" and "));
         write(response, ApiProblem.of(HttpStatus.BAD_REQUEST, "unknown_api_version",

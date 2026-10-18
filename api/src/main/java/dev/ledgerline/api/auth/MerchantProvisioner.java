@@ -72,8 +72,10 @@ public class MerchantProvisioner {
                     .execute();
 
             dsl.insertInto(USERS)
-                    .columns(USERS.ID, USERS.MERCHANT_ID, USERS.EMAIL, USERS.PASSWORD_HASH, USERS.CREATED_AT)
-                    .values(ids.next("usr"), merchantId.value(), email, passwords.encode(password), now)
+                    .columns(USERS.ID, USERS.MERCHANT_ID, USERS.EMAIL, USERS.NAME, USERS.ROLE,
+                            USERS.PASSWORD_HASH, USERS.CREATED_AT)
+                    .values(ids.next("usr"), merchantId.value(), email, name, "owner",
+                            passwords.encode(password), now)
                     .execute();
 
             MerchantCreated event = new MerchantCreated(merchantId, name, enabled);

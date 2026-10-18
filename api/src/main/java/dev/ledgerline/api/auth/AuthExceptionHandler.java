@@ -28,6 +28,16 @@ public class AuthExceptionHandler {
         return ApiProblem.of(HttpStatus.NOT_FOUND, "not_found", failure.getMessage(), requestId(request));
     }
 
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ProblemDetail invalidCredentials(InvalidCredentialsException failure, HttpServletRequest request) {
+        return ApiProblem.of(HttpStatus.UNAUTHORIZED, "invalid_credentials", failure.getMessage(), requestId(request));
+    }
+
+    @ExceptionHandler(InvalidStateTransitionException.class)
+    public ProblemDetail invalidStateTransition(InvalidStateTransitionException failure, HttpServletRequest request) {
+        return ApiProblem.of(HttpStatus.CONFLICT, "invalid_state_transition", failure.getMessage(), requestId(request));
+    }
+
     @ExceptionHandler(AuthenticationCredentialsNotFoundException.class)
     public ProblemDetail unauthenticated(AuthenticationCredentialsNotFoundException failure,
             HttpServletRequest request) {

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -71,7 +72,8 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                new MerchantPrincipal(authenticated.get().merchantId(), version), null, List.of()));
+                new MerchantPrincipal(authenticated.get().merchantId(), version), null,
+                List.of(new SimpleGrantedAuthority(Authorities.API_KEY))));
         SecurityContextHolder.setContext(context);
         try {
             chain.doFilter(request, response);
