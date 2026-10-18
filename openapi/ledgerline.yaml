@@ -409,6 +409,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '404':
+          $ref: '#/components/responses/NotFound404'
         '422':
           description: >-
             The entry was rejected by the ledger: `unbalanced_entry` when a currency or layer
@@ -692,6 +694,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '404':
+          $ref: '#/components/responses/NotFound404'
         '422':
           description: >-
             The transfer was rejected: `insufficient_funds` when the source account's available
@@ -3758,6 +3762,12 @@ components:
           type: string
           description: Correlation id for logs and support.
           example: req_8f3c1d2e
+        instance:
+          type: string
+          description: >-
+            The path of the request that produced the problem (RFC 9457 `instance`). Spring MVC
+            fills this in for every problem+json response.
+          example: /v1/ledger/accounts/acct_h1wb7znbys5bbagmw80mb05qmr
         current_state:
           type: string
           description: Present on `invalid_state_transition`; the object's current state.

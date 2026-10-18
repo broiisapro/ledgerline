@@ -231,34 +231,36 @@ public class JooqLedgerService implements LedgerService {
     private Account createAccountOnce(NewAccount req) {
         Account account = new Account(ids.accountId(), req.code(), req.type(), req.currency(), req.name(),
                 req.overdraftLimitMinor(), req.metadata(), truncatedNow());
-        try {
-            dsl.insertInto(ACCOUNTS)
-                    .set(ACCOUNTS.ID, account.id().value())
-                    .set(ACCOUNTS.MERCHANT_ID, merchant == null ? null : merchant.value())
-                    .set(ACCOUNTS.CODE, account.code())
-                    .set(ACCOUNTS.TYPE, account.type().name())
-                    .set(ACCOUNTS.CURRENCY, account.currency().name())
-                    .set(ACCOUNTS.NAME, account.name())
-                    .set(ACCOUNTS.OVERDRAFT_LIMIT_MINOR, account.overdraftLimitMinor())
-                    .set(ACCOUNTS.METADATA, LedgerJson.toJsonb(account.metadata()))
-                    .set(ACCOUNTS.CREATED_AT, LedgerWriter.offsetDateTime(account.createdAt()))
-                    .execute();
-            dsl.insertInto(ACCOUNT_BALANCES)
-                    .set(ACCOUNT_BALANCES.ACCOUNT_ID, account.id().value())
-                    .set(ACCOUNT_BALANCES.CURRENCY, account.currency().name())
-                    .set(ACCOUNT_BALANCES.POSTED, 0L)
-                    .set(ACCOUNT_BALANCES.PENDING_DELTA, 0L)
-                    .set(ACCOUNT_BALANCES.ENCUMBERED, 0L)
-                    .set(ACCOUNT_BALANCES.VERSION, 0L)
-                    .set(ACCOUNT_BALANCES.LAST_EFFECTIVE_AT, LedgerWriter.offsetDateTime(Instant.EPOCH))
-                    .execute();
-        } catch (RuntimeException failure) {
-            if (SqlStates.isUniqueViolation(failure)) {
-                throw new IllegalArgumentException(
-                        "account " + req.code() + " in " + req.currency() + " already exists", failure);
-            }
-            throw failure;
+        // The duplicate is detected by the unique (merchant_id, code, currency) index through
+        // ON CONFLICT DO NOTHING rather than by letting the insert fail: a failed statement aborts
+        // the surrounding transaction, and this method may run inside the idempotency filter's
+        // transaction, where a 400 answer still has to commit.
+        int inserted = dsl.insertInto(ACCOUNTS)
+                .set(ACCOUNTS.ID, account.id().value())
+                .set(ACCOUNTS.MERCHANT_ID, merchant == null ? null : merchant.value())
+                .set(ACCOUNTS.CODE, account.code())
+                .set(ACCOUNTS.TYPE, account.type().name())
+                .set(ACCOUNTS.CURRENCY, account.currency().name())
+                .set(ACCOUNTS.NAME, account.name())
+                .set(ACCOUNTS.OVERDRAFT_LIMIT_MINOR, account.overdraftLimitMinor())
+                .set(ACCOUNTS.METADATA, LedgerJson.toJsonb(account.metadata()))
+                .set(ACCOUNTS.CREATED_AT, LedgerWriter.offsetDateTime(account.createdAt()))
+                .onConflict(ACCOUNTS.MERCHANT_ID, ACCOUNTS.CODE, ACCOUNTS.CURRENCY)
+                .doNothing()
+                .execute();
+        if (inserted == 0) {
+            throw new IllegalArgumentException(
+                    "account " + req.code() + " in " + req.currency() + " already exists");
         }
+        dsl.insertInto(ACCOUNT_BALANCES)
+                .set(ACCOUNT_BALANCES.ACCOUNT_ID, account.id().value())
+                .set(ACCOUNT_BALANCES.CURRENCY, account.currency().name())
+                .set(ACCOUNT_BALANCES.POSTED, 0L)
+                .set(ACCOUNT_BALANCES.PENDING_DELTA, 0L)
+                .set(ACCOUNT_BALANCES.ENCUMBERED, 0L)
+                .set(ACCOUNT_BALANCES.VERSION, 0L)
+                .set(ACCOUNT_BALANCES.LAST_EFFECTIVE_AT, LedgerWriter.offsetDateTime(Instant.EPOCH))
+                .execute();
         return account;
     }
 
