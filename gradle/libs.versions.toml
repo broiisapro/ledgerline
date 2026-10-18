@@ -81,3 +81,5 @@ ll-java = { id = "ll.java" }
 ll-spring-app = { id = "ll.spring-app" }
 ll-integration-test = { id = "ll.integration-test" }
 ll-property-test = { id = "ll.property-test" }
+# Applied by the loadtest module in Epic 06 (decision K7).
+gatling = { id = "io.gatling.gradle", version.ref = "gatling" }
