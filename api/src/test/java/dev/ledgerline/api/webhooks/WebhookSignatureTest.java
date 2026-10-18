@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
  * {@code base64(HMAC-SHA256(base64decode(secret), "{id}.{timestamp}.{body}"))}. The same value
  * appears in {@code openapi/ledgerline.yaml} and in the webhook-sink fixtures.
  */
-class StandardWebhooksSignerTest {
+class WebhookSignatureTest {
 
     // public reference test vector, not a credential
     private static final String REFERENCE_SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"; // gitleaks:allow
