@@ -935,7 +935,7 @@ export interface components {
          * @example unbalanced_entry
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "not_found" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict";
+        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict";
         /**
          * @description Prefixed, time-ordered account id.
          * @example acct_h1wb7znbys5bbagmw80mb05qmr
@@ -2320,6 +2320,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description The request was authenticated with the session cookie but is missing a valid `X-CSRF-Token` header. Requests authenticated with a bearer API key are never subject to CSRF checks. */
+        Forbidden403: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description No such object for this merchant (cross-merchant access returns `404` rather than `403`), or the requested demo-mode-only endpoint is unavailable. */
         NotFound404: {
             headers: {
@@ -2357,6 +2366,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description The path is in the contract but no implementation serves it yet. Stub responses use this shape rather than a Tomcat error page; published for completeness while the surface is being filled in. */
+        NotImplemented501: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /**
@@ -2369,6 +2387,11 @@ export interface components {
          * @example ik_4d2f8a1c9b7e
          */
         IdempotencyKey: string;
+        /**
+         * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+         * @example csrf_9y2m4vq7xk1p
+         */
+        CsrfToken: string;
         /**
          * @description Opaque cursor from the previous page's `next_cursor`. Omit for the first page.
          * @example cur_vav8qg9xm8hqznbhb4xmm1k47f
@@ -2475,6 +2498,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -2497,6 +2525,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     getLedgerAccount: {
@@ -2627,6 +2656,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -2649,6 +2683,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             /** @description The entry was rejected by the ledger: `unbalanced_entry` when a currency or layer group does not sum to zero, `currency_mismatch` when a posting's currency differs from its account's, `zero_amount` when a posting amount is zero, or `insufficient_funds` when a posting would take an account below its overdraft limit. */
             422: {
                 headers: {
@@ -2706,6 +2741,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The journal entry id. */
@@ -2731,6 +2771,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             503: components["responses"]["ServiceUnavailable503"];
@@ -2750,6 +2791,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -2772,6 +2818,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             /** @description The transfer was rejected: `insufficient_funds` when the source account's available balance would fall below its overdraft limit, or `currency_mismatch` when the transfer currency differs from an account's currency. */
             422: {
                 headers: {
@@ -2840,6 +2887,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -2862,6 +2914,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             422: components["responses"]["UnprocessableEntity422"];
             503: components["responses"]["ServiceUnavailable503"];
         };
@@ -2911,6 +2964,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The hold id. */
@@ -2936,6 +2994,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
         };
@@ -2954,6 +3013,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The hold id. */
@@ -2979,6 +3043,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
@@ -3097,6 +3162,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3119,6 +3189,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     createFxConversion: {
@@ -3135,6 +3206,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3157,6 +3233,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
@@ -3227,6 +3304,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3249,6 +3331,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     getPaymentIntent: {
@@ -3296,6 +3379,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The payment intent id. */
@@ -3329,6 +3417,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
         };
@@ -3347,6 +3436,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The payment intent id. */
@@ -3372,6 +3466,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
         };
@@ -3474,6 +3569,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3496,6 +3596,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             /** @description `refund_exceeds_captured` when the cumulative refunded amount would exceed the captured amount, or `insufficient_funds` when the merchant's available balance does not cover the refund. */
@@ -3629,6 +3730,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3651,6 +3757,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             422: components["responses"]["UnprocessableEntity422"];
             503: components["responses"]["ServiceUnavailable503"];
         };
@@ -3727,6 +3834,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3749,6 +3861,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     listWebhookEndpoints: {
@@ -3803,6 +3916,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -3825,6 +3943,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     getWebhookEndpoint: {
@@ -3872,6 +3991,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The webhook endpoint id. */
@@ -3897,6 +4021,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
         };
     };
@@ -3958,6 +4083,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The webhook delivery id. */
@@ -3978,6 +4108,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
         };
@@ -4107,6 +4238,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -4129,6 +4265,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             /** @description The settlement date is in the future relative to the simulated clock. */
             422: {
                 headers: {
@@ -4298,6 +4435,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path?: never;
             cookie?: never;
@@ -4320,6 +4462,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     rollApiKey: {
@@ -4336,6 +4479,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The API key id. */
@@ -4356,6 +4504,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
         };
@@ -4374,6 +4523,11 @@ export interface operations {
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
             };
             path: {
                 /** @description The API key id. */
@@ -4394,6 +4548,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
         };
@@ -4432,7 +4587,13 @@ export interface operations {
     logout: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4446,6 +4607,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
         };
     };
     getCurrentSession: {
@@ -4472,7 +4634,13 @@ export interface operations {
     advanceSimClock: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4493,13 +4661,20 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
         };
     };
     runSimSettlement: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4520,6 +4695,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
         };
     };
@@ -4548,7 +4724,13 @@ export interface operations {
     updateSimFaults: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -4569,6 +4751,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
         };
     };
