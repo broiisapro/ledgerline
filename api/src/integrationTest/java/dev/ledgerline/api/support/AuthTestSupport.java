@@ -82,9 +82,9 @@ public final class AuthTestSupport {
     public NewMerchant newMerchant(CurrencyCode... currencies) {
         int number = sequence.incrementAndGet();
         String name = "Test Merchant " + number;
-        // the Atlassian validator applies Apache Commons' email check, which rejects the reserved
-        // .test TLD the spec examples use; .dev keeps the synthetic address valid for contract tests
-        String email = "merchant-" + UUID.randomUUID() + "@ledgerline.dev";
+        // the spec's email fields carry a plain pattern, not `format: email`, so the reserved .test
+        // TLD the demo account uses is contract-valid (decision K26)
+        String email = "merchant-" + UUID.randomUUID() + "@ledgerline.test";
 
         MerchantId merchantId = provisioner.create(name, email, PASSWORD, Arrays.asList(currencies));
         IssuedApiKey key = apiKeys.issue(merchantId, "test key");

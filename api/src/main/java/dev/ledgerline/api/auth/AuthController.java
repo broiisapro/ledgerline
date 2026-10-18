@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -45,21 +46,23 @@ public class AuthController {
     private final PasswordEncoder passwords;
     private final SecurityContextRepository sessions;
     private final CurrentMerchant currentMerchant;
+    private final boolean demoMode;
     private final String dummyHash;
 
     public AuthController(AccountDirectory directory, PasswordEncoder passwords, SecurityContextRepository sessions,
-            CurrentMerchant currentMerchant) {
+            CurrentMerchant currentMerchant, @Value("${ledgerline.sim.enabled:false}") boolean demoMode) {
         this.directory = directory;
         this.passwords = passwords;
         this.sessions = sessions;
         this.currentMerchant = currentMerchant;
+        this.demoMode = demoMode;
         this.dummyHash = passwords.encode("dummy-password-never-matches");
     }
 
     /** {@code POST /auth/login}; 200 with the session, or 401 {@code invalid_credentials}. */
     @PostMapping("/auth/login")
-    public SessionResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http,
-            HttpServletResponse response) {
+    public SessionResponse login(@Valid @RequestBody LoginRequest request, CsrfToken csrfToken,
+            HttpServletRequest http, HttpServletResponse response) {
         UserAccount user = directory.findByEmail(request.email()).orElse(null);
         String hash = user == null ? dummyHash : user.passwordHash();
         boolean matches = passwords.matches(request.password(), hash);
@@ -77,7 +80,9 @@ public class AuthController {
         http.changeSessionId();
         sessions.saveContext(context, http, response);
 
-        return session(user);
+        // reading the token materializes the deferred one, which writes the ll_csrf cookie (K26)
+        response.setHeader("X-CSRF-Token", csrfToken.getToken());
+        return session(user, csrfToken.getToken());
     }
 
     /** {@code POST /auth/logout}; 204 and the session is gone. */
@@ -101,18 +106,20 @@ public class AuthController {
      */
     @GetMapping("/auth/me")
     public SessionResponse me(CsrfToken csrfToken, HttpServletResponse response) {
-        response.setHeader("X-CSRF-Token", csrfToken.getToken());
+        String token = csrfToken.getToken();
+        response.setHeader("X-CSRF-Token", token);
         String userId = currentMerchant.userId()
                 .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("this request has no dashboard user"));
-        return session(directory.requireUser(userId));
+        return session(directory.requireUser(userId), token);
     }
 
-    private SessionResponse session(UserAccount user) {
+    private SessionResponse session(UserAccount user, String csrfToken) {
         MerchantAccount merchant = directory.merchant(user.merchantId());
         return new SessionResponse(
                 new SessionResponse.UserView(user.id(), user.email(), user.name(), user.role(), user.createdAt()),
                 new SessionResponse.MerchantView(merchant.id().value(), merchant.name(), merchant.feeBps(),
-                        merchant.fixedFeeMinor(), merchant.defaultApiVersion().value(), merchant.createdAt()));
+                        merchant.fixedFeeMinor(), merchant.defaultApiVersion().value(), merchant.createdAt()),
+                csrfToken, demoMode);
     }
 
     /** The contract's {@code LoginRequest}. */
