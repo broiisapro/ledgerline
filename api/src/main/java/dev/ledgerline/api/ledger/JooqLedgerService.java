@@ -145,7 +145,12 @@ public class JooqLedgerService implements LedgerService {
 
     @Override
     public Balances balancesAsOf(AccountId id, Instant asOf) {
-        throw new UnsupportedOperationException("balancesAsOf lands with issue #27");
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(asOf, "asOf");
+        AccountState state = requireState(id);
+        long[] sums = writer.sumsAsOf(id, asOf);
+        return BalanceMath.present(state.type.normalSide(), sums[Layer.POSTED.ordinal()],
+                sums[Layer.PENDING.ordinal()], sums[Layer.ENCUMBERED.ordinal()], state.version, asOf);
     }
 
     @Override

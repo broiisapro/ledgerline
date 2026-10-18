@@ -215,19 +215,18 @@ public class LedgerWriter {
 
     /**
      * Signed sums of one account's postings with {@code effective_at <= asOf}, per layer:
-     * {@code [posted, pending, encumbered]} (FR-1.7's inclusive boundary).
+     * {@code [posted, pending, encumbered]} (FR-1.7's inclusive boundary). The query is served by
+     * the {@code postings (account_id, effective_at)} index; the caller has already checked that the
+     * account belongs to the merchant, so no join back to the entries is needed.
      */
-    public long[] sumsAsOf(AccountId account, Instant asOf, MerchantId merchant) {
+    public long[] sumsAsOf(AccountId account, Instant asOf) {
         var query = dsl.select(POSTINGS.LAYER, DSL.sum(POSTINGS.AMOUNT_MINOR))
                 .from(POSTINGS)
-                .join(JOURNAL_ENTRIES).on(JOURNAL_ENTRIES.ID.eq(POSTINGS.ENTRY_ID))
                 .where(POSTINGS.ACCOUNT_ID.eq(account.value()))
-                .and(POSTINGS.EFFECTIVE_AT.le(offsetDateTime(asOf)));
-        if (merchant != null) {
-            query = query.and(JOURNAL_ENTRIES.MERCHANT_ID.eq(merchant.value()));
-        }
+                .and(POSTINGS.EFFECTIVE_AT.le(offsetDateTime(asOf)))
+                .groupBy(POSTINGS.LAYER);
         long[] sums = new long[Layer.values().length];
-        for (Record row : query.groupBy(POSTINGS.LAYER).fetch()) {
+        for (Record row : query.fetch()) {
             sums[Layer.valueOf(row.get(0, String.class)).ordinal()] = row.get(1, BigDecimal.class).longValueExact();
         }
         return sums;
