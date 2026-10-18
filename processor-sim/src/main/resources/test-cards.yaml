@@ -15,6 +15,8 @@
 #     decline_code  the code returned when behaviour is a decline, otherwise null
 #   tokens[]       the shorthand a client may send instead of a PAN
 #     token         `pm_test_...`
+#     brand         the brand a token presents as (visa)
+#     last4         the last four digits a token presents as (the equivalent PAN's last four)
 #     behaviour     as above
 #     decline_code  as above
 #
@@ -47,17 +49,27 @@ cards:
 
 tokens:
   - token: pm_test_visa
+    brand: visa
+    last4: '4242'
     behaviour: success
     decline_code: null
   - token: pm_test_decline_generic
+    brand: visa
+    last4: '0002'
     behaviour: decline_generic
     decline_code: card_declined
   - token: pm_test_decline_insufficient_funds
+    brand: visa
+    last4: '9995'
     behaviour: decline_insufficient_funds
     decline_code: insufficient_funds
   - token: pm_test_timeout
+    brand: visa
+    last4: '0119'
     behaviour: timeout
     decline_code: null
   - token: pm_test_dispute
+    brand: visa
+    last4: '0259'
     behaviour: dispute_after_success
     decline_code: null
