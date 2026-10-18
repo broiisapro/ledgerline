@@ -170,7 +170,7 @@ export function ApiKeysPage() {
                 </td>
                 <td className={CELL}>{key.default_api_version}</td>
                 <td className={CELL}>
-                  {key.last_used_at !== undefined ? <Timestamp value={key.last_used_at} /> : <span className="text-slate-400">—</span>}
+                  {key.last_used_at !== undefined ? <Timestamp value={key.last_used_at} /> : <span className="text-slate-500 dark:text-slate-400">—</span>}
                 </td>
                 <td className={CELL}>
                   <Timestamp value={key.created_at} />
@@ -195,7 +195,7 @@ export function ApiKeysPage() {
             ))}
             {(keys.data?.data ?? []).length === 0 && (
               <tr>
-                <td colSpan={7} className={`${CELL} text-center text-slate-500`}>
+                <td colSpan={7} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                   {keys.isPending ? "Loading API keys…" : "No API keys yet."}
                 </td>
               </tr>

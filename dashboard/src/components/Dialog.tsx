@@ -98,7 +98,7 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-md px-2 py-0.5 text-lg leading-none text-slate-500 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="rounded-md px-2 py-0.5 text-lg leading-none text-slate-500 dark:text-slate-400 outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-sky-500  dark:hover:bg-slate-800"
           >
             ×
           </button>

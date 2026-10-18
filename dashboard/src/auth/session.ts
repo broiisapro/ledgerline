@@ -21,6 +21,20 @@ function csrfTokenOf(session: Session): string | null {
 }
 
 /**
+ * Whether the dashboard is in demo mode, which gates the simulator console and its navigation
+ * entry. The contract has no flag on the `Session` schema yet, so a boolean `demo_mode` on the
+ * session response wins when present, and the build-time `VITE_DEMO_MODE` (set for the compose and
+ * hosted demo environments) is the interim gate.
+ */
+export function isDemoMode(session: Session | null | undefined): boolean {
+  const flag = session === null || session === undefined ? undefined : (session as { demo_mode?: unknown }).demo_mode;
+  if (typeof flag === "boolean") {
+    return flag;
+  }
+  return import.meta.env.VITE_DEMO_MODE === "true";
+}
+
+/**
  * Reads the dashboard session from `GET /auth/me`. A 401 is the signed-out state, not an error:
  * the login screen renders instead of the shell, and the browser sends (or omits) the
  * `ll_session` cookie because the client sets `credentials: "include"`.

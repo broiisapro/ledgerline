@@ -8,6 +8,7 @@ import { CurrencyCodeValues, PaymentIntentStateValues } from "../../api/enums.ge
 import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { IntentStateBadge } from "../../components/IntentStateBadge";
+import { Timestamp } from "../../components/Timestamp";
 
 type PaymentIntent = components["schemas"]["PaymentIntent"];
 type PaymentIntentState = components["schemas"]["PaymentIntentState"];
@@ -82,14 +83,14 @@ export function PaymentsPage() {
         id: "refunds",
         cell: ({ row }) =>
           row.original.refunds.total_minor === 0 ? (
-            <span className="text-slate-400">—</span>
+            <span className="text-slate-500 dark:text-slate-400">—</span>
           ) : (
             <span className="tabular-nums">
               {formatMinorUnits(row.original.refunds.total_minor, row.original.currency)}
             </span>
           ),
       },
-      { header: "Created (UTC)", accessorKey: "created_at" },
+      { header: "Created", accessorKey: "created_at", cell: ({ row }) => <Timestamp value={row.original.created_at} /> },
     ],
     [],
   );
@@ -201,7 +202,7 @@ export function PaymentsPage() {
             ))}
             {table.getRowModel().rows.length === 0 && (
               <tr>
-                <td colSpan={columns.length} className={`${CELL} text-center text-slate-500`}>
+                <td colSpan={columns.length} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                   {intents.isPending ? "Loading payment intents…" : "No payment intents match these filters."}
                 </td>
               </tr>

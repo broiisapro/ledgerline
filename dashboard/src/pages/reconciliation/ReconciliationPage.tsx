@@ -136,7 +136,7 @@ export function ReconciliationPage() {
               />
             ))}
             {runRows.length === 0 && (
-              <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              <li className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700 ">
                 No reconciliation runs yet.
               </li>
             )}
@@ -265,14 +265,14 @@ export function ReconciliationPage() {
                             {entry.entry_id}
                           </a>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-500 dark:text-slate-400">—</span>
                         )}
                       </td>
                     </tr>
                   ))}
                   {breakRows.length === 0 && (
                     <tr>
-                      <td colSpan={7} className={`${CELL} text-center text-slate-500`}>
+                      <td colSpan={7} className={`${CELL} text-center text-slate-500 dark:text-slate-400`}>
                         No breaks match this filter. The books and the settlement file agree.
                       </td>
                     </tr>
@@ -348,7 +348,7 @@ function RunCard({
               className={`rounded-full px-2 py-0.5 text-xs ${
                 count > 0
                   ? "bg-rose-100 font-medium text-rose-900 dark:bg-rose-950 dark:text-rose-200"
-                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                  : "bg-slate-100 text-slate-500 dark:text-slate-400 dark:bg-slate-800 "
               }`}
             >
               {label}: {count}
