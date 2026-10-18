@@ -3,4 +3,12 @@ ledgerline:
   webhooks:
     # Clock skew accepted on webhook-timestamp before a delivery is rejected as a replay.
     tolerance: 5m
-    # schedule-compression-factor: 1
+    # AES-256 key (base64, 32 bytes) that encrypts endpoint signing secrets at rest.
+    # The default is for local development only; hosted runs set LEDGERLINE_SECRETS_KEY.
+    secrets-key: ${LEDGERLINE_SECRETS_KEY:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+    # Demo/test knob: every retry delay is divided by this factor (1 keeps the real schedule).
+    schedule-compression-factor: 1
+    dispatcher:
+      enabled: true
+      batch-size: 20
+      poll-interval-ms: 1000
