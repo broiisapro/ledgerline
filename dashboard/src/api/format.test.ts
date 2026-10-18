@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CURRENCY_EXPONENTS } from "./currency-exponents.generated";
-import { currencyExponent, DEFAULT_CURRENCY_EXPONENT, formatMinorUnits } from "./format";
+import { currencyExponent, DEFAULT_CURRENCY_EXPONENT, formatMinorUnits, presentByNormalSide } from "./format";
 
 describe("currencyExponent", () => {
   it("reads the exponent table produced from the contract", () => {
@@ -35,5 +35,17 @@ describe("formatMinorUnits", () => {
 
   it("keeps the sign of a credit posting", () => {
     expect(formatMinorUnits(-1000, "USD")).toContain("10.00");
+  });
+});
+
+describe("presentByNormalSide", () => {
+  it("leaves debit-normal postings as stored", () => {
+    expect(presentByNormalSide(1000, "debit")).toBe(1000);
+    expect(presentByNormalSide(-1000, "debit")).toBe(-1000);
+  });
+
+  it("flips credit-normal postings so a credit reads positive", () => {
+    expect(presentByNormalSide(-1000, "credit")).toBe(1000);
+    expect(presentByNormalSide(1000, "credit")).toBe(-1000);
   });
 });

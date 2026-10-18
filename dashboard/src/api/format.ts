@@ -24,3 +24,12 @@ export function formatMinorUnits(amountMinor: number, currency: string, locale =
     maximumFractionDigits: exponent,
   }).format(amountMinor / 10 ** exponent);
 }
+
+/**
+ * Applies the account's normal-side presentation to a posting's storage-signed amount (debit
+ * positive, credit negative), mirroring the single `NormalSide.present` call the API makes at its
+ * boundary: a credit-normal account shows the same economic movement as a positive number.
+ */
+export function presentByNormalSide(amountMinor: number, normalSide: "debit" | "credit"): number {
+  return normalSide === "debit" ? amountMinor : -amountMinor;
+}
