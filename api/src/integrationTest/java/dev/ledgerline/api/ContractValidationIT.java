@@ -35,7 +35,7 @@ class ContractValidationIT extends PostgresIT {
     void theValidatorFailsAnExchangeThatViolatesTheContract() throws Exception {
         AuthTestSupport.NewMerchant merchant = AuthTestSupport.from(context).newMerchant();
 
-        MvcResult result = mockMvc.perform(get("/v1/ledger/accounts")
+        MvcResult result = mockMvc.perform(get("/v1/reconciliation/runs")
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
                 .andExpect(status().isNotImplemented())
                 .andReturn();

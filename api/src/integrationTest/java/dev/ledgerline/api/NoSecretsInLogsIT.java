@@ -62,7 +62,7 @@ class NoSecretsInLogsIT extends PostgresIT {
                         .content("{\"email\":\"" + merchant.email() + "\",\"password\":\"wrong-password\"}"))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/v1/ledger/accounts").header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
+        mockMvc.perform(get("/v1/reconciliation/runs").header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
                 .andExpect(status().isNotImplemented());
 
         mockMvc.perform(post("/v1/payment_intents/pi_12cn5n7129d5cck25fqxdzjrzw/confirm")
@@ -87,7 +87,7 @@ class NoSecretsInLogsIT extends PostgresIT {
     void theIdempotencyKeyIsCorrelatedAsAHashPrefixOnly() throws Exception {
         AuthTestSupport.NewMerchant merchant = AuthTestSupport.from(context).newMerchant();
 
-        mockMvc.perform(post("/v1/ledger/transfers")
+        mockMvc.perform(post("/v1/reconciliation/runs")
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization())
                         .header("Idempotency-Key", "ik_logs_visible")
                         .contentType(MediaType.APPLICATION_JSON)
