@@ -43,6 +43,14 @@ fun Test.configurePropertyTier(ops: String, description: String) {
     systemProperty("ledgerline.prop.seed", defaultSeed)
     shouldRunAfter(tasks.named("test"))
     maxHeapSize = "1024m"
+    // The suite's definition of done quotes the `PROPERTY RUN: …` lines, so the property tiers
+    // always print their standard output (this overrides ll.java's showStandardStreams = false)
+    // and always execute: an up-to-date or cache-restored task would be silent.
+    testLogging {
+        showStandardStreams = true
+    }
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
 }
 
 val propertyTest = tasks.register<Test>("propertyTest") {
