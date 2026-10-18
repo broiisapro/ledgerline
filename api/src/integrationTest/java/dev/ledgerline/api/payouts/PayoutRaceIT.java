@@ -1,0 +1,163 @@
+package dev.ledgerline.api.payouts;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.ledgerline.api.PostgresIT;
+import dev.ledgerline.api.ledger.LedgerAccounts;
+import dev.ledgerline.api.ledger.MerchantLedgers;
+import dev.ledgerline.api.ledger.ProjectionConsistency;
+import dev.ledgerline.api.support.AuthTestSupport;
+import dev.ledgerline.core.Account;
+import dev.ledgerline.core.AccountType;
+import dev.ledgerline.core.CurrencyCode;
+import dev.ledgerline.core.EntryRequest;
+import dev.ledgerline.core.EntryType;
+import dev.ledgerline.core.Layer;
+import dev.ledgerline.core.NewAccount;
+import dev.ledgerline.core.PostingRequest;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * FR-1.16's classic race (issue #92): two concurrent payout runs for the same merchant and currency
+ * must produce exactly one payout and exactly one hold. The Postgres advisory lock per (merchant,
+ * currency) serializes the check-compute-hold-insert sequence, and the unique
+ * {@code (merchant_id, currency, payout_date)} index is the database-level backstop.
+ *
+ * <p>Real HTTP on a random port (decision G8), so the two requests overlap in the servlet container
+ * the way two callers would.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        // the base class's properties, repeated because this annotation replaces it
+        "ledgerline.outbox.relay.enabled=false",
+        "ledgerline.webhooks.dispatcher.enabled=false"
+})
+class PayoutRaceIT extends PostgresIT {
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private ApplicationContext context;
+
+    @Autowired
+    private MerchantLedgers ledgers;
+
+    @Autowired
+    private LedgerAccounts accounts;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+
+    private AuthTestSupport.NewMerchant merchant;
+
+    @BeforeEach
+    void provisionMerchant() {
+        merchant = AuthTestSupport.from(context).newMerchant();
+        Account source = accounts.findByCode(merchant.merchantId(), "reserve", CurrencyCode.CAD)
+                .orElseGet(() -> ledgers.forMerchant(merchant.merchantId()).createAccount(new NewAccount(
+                        "reserve", AccountType.ASSET, CurrencyCode.CAD, "reserve")));
+        Account balance = accounts.findByCode(merchant.merchantId(), Payouts.MERCHANT_BALANCE_CODE, CurrencyCode.CAD)
+                .orElseThrow();
+        assertTrue(ledgers.forMerchant(merchant.merchantId()).post(new EntryRequest(EntryType.OPENING, "fund",
+                        List.of(new PostingRequest(source.id(), 125_000, CurrencyCode.CAD, Layer.POSTED),
+                                new PostingRequest(balance.id(), -125_000, CurrencyCode.CAD, Layer.POSTED))))
+                        instanceof dev.ledgerline.core.PostResult.Posted,
+                "test funding must post");
+    }
+
+    @Test
+    void twoConcurrentRunsProduceExactlyOnePayoutAndOneHold() throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<HttpResponse<String>>> futures = new ArrayList<>();
+            futures.add(pool.submit(() -> {
+                start.await();
+                return post("{\"currency\":\"CAD\",\"amount_minor\":1000}");
+            }));
+            futures.add(pool.submit(() -> {
+                start.await();
+                return post("{\"currency\":\"CAD\",\"amount_minor\":2000}");
+            }));
+            start.countDown();
+            List<HttpResponse<String>> responses = new ArrayList<>();
+            for (Future<HttpResponse<String>> future : futures) {
+                responses.add(future.get(60, TimeUnit.SECONDS));
+            }
+
+            List<Integer> statuses = responses.stream().map(HttpResponse::statusCode).toList();
+            long created = statuses.stream().filter(status -> status == 201).count();
+            long rejected = statuses.stream().filter(status -> status == 422).count();
+            assertEquals(2, created + rejected, "every run is a clean 201 or 422, never a 500: " + statuses
+                    + " " + responses.stream().map(HttpResponse::body).toList());
+            assertEquals(1, created, "exactly one run created the payout: " + statuses);
+
+            assertEquals(1, count("select count(*) from payouts where merchant_id = ?"),
+                    "exactly one payout for the merchant, currency and day");
+            assertEquals(1, count("select count(*) from holds where merchant_id = ?"),
+                    "exactly one hold: the loser never leaves a phantom encumbrance");
+            assertEquals(1, count("select count(*) from journal_entries where merchant_id = ? and type = 'HOLD'"),
+                    "exactly one HOLD entry in the journal");
+
+            Account balance = accounts.findByCode(merchant.merchantId(), Payouts.MERCHANT_BALANCE_CODE,
+                    CurrencyCode.CAD).orElseThrow();
+            assertTrue(ledgers.forMerchant(merchant.merchantId()).balances(balance.id()).available() >= 123_000,
+                    "one hold of at most 2000 is encumbered, not two");
+            ProjectionConsistency.assertMatches(jdbc, merchant.merchantId());
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS), "the race threads must stop");
+        }
+    }
+
+    @Test
+    void aSecondRunAfterTheFirstIsAClean422() throws Exception {
+        assertEquals(201, post("{\"currency\":\"CAD\",\"amount_minor\":1000}").statusCode());
+        HttpResponse<String> second = post("{\"currency\":\"CAD\",\"amount_minor\":1000}");
+        assertEquals(422, second.statusCode());
+        assertTrue(second.body().contains("invalid_request"), second.body());
+        assertEquals(1, count("select count(*) from payouts where merchant_id = ?"));
+        assertEquals(1, count("select count(*) from holds where merchant_id = ?"));
+    }
+
+    private HttpResponse<String> post(String body) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/payouts"))
+                .header("Authorization", merchant.authorization())
+                .header("Content-Type", "application/json")
+                .header("Idempotency-Key", "ik-" + UUID.randomUUID())
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private int count(String sql) {
+        Integer value = jdbc.queryForObject(sql, Integer.class, merchant.merchantId().value());
+        return value == null ? 0 : value;
+    }
+}
