@@ -41,6 +41,7 @@ final class PostgresSupport {
                 .withEnv("LEDGERLINE_DB_APP_PASSWORD", APP_PASSWORD)
                 .withCopyFileToContainer(MountableFile.forHostPath(Path.of(rolesScript)),
                         "/docker-entrypoint-initdb.d/01-roles.sql");
+        applyCiLimits(POSTGRES);
         POSTGRES.start();
         Runtime.getRuntime().addShutdownHook(new Thread(POSTGRES::stop));
         var result = Flyway.configure()
@@ -54,6 +55,24 @@ final class PostgresSupport {
     }
 
     private PostgresSupport() {
+    }
+
+    /**
+     * CI resource policy (decision K27): when {@code LEDGERLINE_CI_CPUS} is set the container is
+     * capped to that many CPUs, and when {@code GITHUB_RUN_ID} is set it carries the
+     * {@code ledgerline.ci.run} label so the workflow's cleanup step removes only the containers a
+     * single CI run started (this Docker daemon is shared by every agent and job on the machine).
+     */
+    private static void applyCiLimits(PostgreSQLContainer container) {
+        String cpus = System.getenv("LEDGERLINE_CI_CPUS");
+        String runId = System.getenv("GITHUB_RUN_ID");
+        if (cpus != null) {
+            long nanoCpus = Long.parseLong(cpus) * 1_000_000_000L;
+            container.withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withNanoCPUs(nanoCpus));
+        }
+        if (runId != null) {
+            container.withLabel("ledgerline.ci.run", runId);
+        }
     }
 
     /** A connection as {@code ledgerline_owner}: owns the schema, runs migrations, can mutate anything. */
