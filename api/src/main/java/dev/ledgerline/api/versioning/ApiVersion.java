@@ -16,11 +16,16 @@ public record ApiVersion(String value) implements Comparable<ApiVersion> {
     public static final ApiVersion V_2026_11_01 = new ApiVersion("2026-11-01");
     public static final ApiVersion V_2027_02_01 = new ApiVersion("2027-02-01");
 
-    /** The version a request gets when neither the key nor the request names one. */
-    public static final ApiVersion DEFAULT = V_2026_11_01;
-
     /** The newest published version; every canonical representation is rendered from this one. */
     public static final ApiVersion LATEST = V_2027_02_01;
+
+    /**
+     * The version a request gets when neither the {@code Ledgerline-Version} header nor the API
+     * key names one (decision K9): resolution order is header, then key pin, then this value.
+     * It is {@link #LATEST}, and new API keys pin {@link #LATEST} explicitly, so a request that
+     * names nothing gets the current representation rather than the oldest one.
+     */
+    public static final ApiVersion DEFAULT = LATEST;
 
     public ApiVersion {
         Objects.requireNonNull(value, "value");
