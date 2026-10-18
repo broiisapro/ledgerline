@@ -82,6 +82,7 @@ Ledgerline is a double-entry ledger and payments API with a merchant dashboard, 
 ## 7. Deployment
 
 - **Local / CI:** `docker compose up -d --build --wait` runs Postgres 17, the API (dashboard bundled), `processor-sim`, `webhook-sink`, and a one-shot `seed`. Memory limits: API 768 MB, Postgres 512 MB.
+- **CI:** pull requests run on one single-core self-hosted runner, one job at a time; a `changes` job diffs the PR and skips any job whose area did not change (a skipped job satisfies a required check), so a documentation-only PR costs one small job.
 - **Hosted demo (ship):** Render free web service (API + dashboard + embedded simulator and sink, `LEDGERLINE_DEMO_MODE=true`) and Neon Free Postgres 17. $0. Demo resets create a new merchant epoch instead of deleting journal rows.
 
 ## 8. Design notes
