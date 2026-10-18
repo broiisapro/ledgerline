@@ -1,6 +1,8 @@
 # Transactional outbox configuration (workstream C, Epic 03, decision K4).
 ledgerline:
   outbox:
-    # relay:
-    #   batch-size: 100
-    #   poll-interval-ms: 500
+    relay:
+      # The relay is the only writer of webhook_deliveries; integration tests call it directly.
+      enabled: true
+      batch-size: 100
+      poll-interval-ms: 500
