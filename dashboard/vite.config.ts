@@ -21,5 +21,7 @@ export default defineConfig({
     // the same suite takes 4.7 s idle and 97.5 s under load. Tests still fail on real hangs.
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    // CI is one single-core runner (decision K27): one Vitest worker there, the default locally.
+    maxWorkers: process.env.CI ? 1 : undefined,
   },
 });
