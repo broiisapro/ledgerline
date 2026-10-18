@@ -11,14 +11,17 @@ import org.springframework.context.annotation.Configuration;
  * {@code Clock.systemUTC()} outside a class named {@code TimeConfig} exempts it by name, and every
  * other class in {@code dev.ledgerline} takes the {@link Clock} it needs as a dependency.
  *
- * <p>The bean is a {@link SimClock} over the system clock, so {@code POST /sim/v1/clock/advance} can
- * move the simulator forward without restarting it.
+ * <p>The bean is a {@link SimClock}, so {@code POST /sim/v1/clock/advance} can move the simulator
+ * forward without restarting it. {@code processor-sim.clock-start} pins the starting instant for
+ * tests and deterministic demos; otherwise it starts at the system time.
  */
 @Configuration(proxyBeanMethods = false)
 public class TimeConfig {
 
     @Bean
-    public SimClock simClock() {
-        return new SimClock(Clock.systemUTC());
+    public SimClock simClock(SimProperties properties) {
+        return properties.clockStart() == null
+                ? new SimClock(Clock.systemUTC())
+                : SimClock.at(properties.clockStart());
     }
 }

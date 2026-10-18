@@ -3,19 +3,23 @@ package dev.ledgerline.sim.http;
 import dev.ledgerline.sim.FaultInjection;
 import dev.ledgerline.sim.SimulationConfig;
 import java.time.Duration;
+import java.time.Instant;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Name;
 
 /**
  * The simulator app's configuration under {@code processor-sim.*} (application.yaml): the seed, the
- * starting fault settings, the flat fees and the simulated delays.
+ * starting fault settings, the flat fees, the simulated delays and an optional pinned clock start.
  *
  * <p>The probability components are named {@code *Probability} because the ArchUnit money rule in
  * the api module bans any {@code double} field whose name contains {@code rate}; the property keys
  * and the JSON wire names keep the {@code *-rate} / {@code *_rate} spelling via {@link Name}.
+ *
+ * @param clockStart when set, the simulator's clock starts here instead of at the system time
+ *     (tests and deterministic demos pin it); it still advances normally from that instant
  */
 @ConfigurationProperties("processor-sim")
-public record SimProperties(long seed, Injection injection, Fees fees, Delays delays) {
+public record SimProperties(long seed, Injection injection, Fees fees, Delays delays, Instant clockStart) {
 
     public SimulationConfig toSimulationConfig() {
         return new SimulationConfig(
