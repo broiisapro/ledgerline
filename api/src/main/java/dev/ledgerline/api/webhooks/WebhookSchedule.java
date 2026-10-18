@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.random.RandomGenerator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,6 +33,7 @@ public class WebhookSchedule {
     private final double compressionFactor;
     private final RandomGenerator random;
 
+    @Autowired
     public WebhookSchedule(WebhookProperties properties) {
         this(properties.scheduleCompressionFactor(), RandomGenerator.getDefault());
     }
@@ -54,8 +56,9 @@ public class WebhookSchedule {
         if (attemptNumber < 0 || attemptNumber >= DELAYS.size()) {
             return Optional.empty();
         }
-        Duration compressed = DELAYS.get(attemptNumber)
-                .dividedBy(compressionFactor);
+        Duration base = DELAYS.get(attemptNumber);
+        long compressedNanos = (long) (base.toNanos() / compressionFactor);
+        Duration compressed = Duration.ofNanos(compressedNanos);
         long jittered = (long) (compressed.toNanos() * (1 - JITTER + random.nextDouble() * 2 * JITTER));
         return Optional.of(Duration.ofNanos(Math.max(0, jittered)));
     }
