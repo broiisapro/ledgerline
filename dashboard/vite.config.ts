@@ -17,5 +17,9 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     restoreMocks: true,
     css: false,
+    // Vitest's 5 s default is not enough when several agents and CI runners share this machine:
+    // the same suite takes 4.7 s idle and 97.5 s under load. Tests still fail on real hangs.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });
