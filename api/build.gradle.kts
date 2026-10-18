@@ -37,3 +37,13 @@ dependencies {
     integrationTestImplementation(libs.awaitility)
     integrationTestImplementation(libs.openapi.request.validator.mockmvc)
 }
+
+// The design-first contract is packaged from the repository's single copy at build time: no copy
+// lives under api/. /openapi.yaml serves exactly these bytes and the dashboard's types come from
+// the same file (FR-1.30).
+tasks.named<ProcessResources>("processResources") {
+    from(rootProject.layout.projectDirectory.dir("openapi")) {
+        include("ledgerline.yaml")
+        into("openapi")
+    }
+}

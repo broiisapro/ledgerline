@@ -1,6 +1,8 @@
 package dev.ledgerline.api.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -20,9 +22,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class NotImplementedController {
 
+    private static final Logger LOG = LoggerFactory.getLogger(NotImplementedController.class);
+
     @RequestMapping(value = {"/v1/**", "/auth/**"}, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ProblemDetail> notImplemented(HttpServletRequest request) {
         String requestId = String.valueOf(request.getAttribute(ApiProblem.REQUEST_ID_ATTRIBUTE));
+        LOG.info("not implemented: {} {}", request.getMethod(), request.getRequestURI());
         ProblemDetail problem = ApiProblem.of(HttpStatus.NOT_IMPLEMENTED, "not_implemented",
                 request.getMethod() + " " + request.getRequestURI() + " is not implemented yet.",
                 requestId);

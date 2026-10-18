@@ -61,6 +61,21 @@ management:
       show-details: when-authorized
 
 logging:
-  pattern:
-    # request_id comes from the request-id filter; every log line of a request carries it
-    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{request_id:-}] %logger{36} - %msg%n"
+  structured:
+    format:
+      # JSON logs on the console (FR-1.30): one object per line, with request_id and the hashed
+      # idempotency_key from the logging context (see RequestIdFilter and IdempotencyKeyLoggingFilter).
+      console: ecs
+    json:
+      context:
+        # MDC entries (request_id, idempotency_key) are members of every JSON line
+        include: true
+
+# Published docs (FR-1.30): the committed contract is served at /openapi.yaml by OpenApiController
+# and Swagger UI at /docs reads that URL. springdoc's own api-docs endpoint stays enabled because
+# the UI auto-configuration is conditional on it, but it is not the published contract — nothing
+# under /v1 is generated from annotations.
+springdoc:
+  swagger-ui:
+    path: /docs
+    url: /openapi.yaml
