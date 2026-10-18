@@ -145,7 +145,7 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - name: Lint, typecheck, test and build the dashboard
+      - name: Lint, typecheck, test and build the workspace
         shell: bash
         run: |
           set -euo pipefail
@@ -153,7 +153,7 @@ jobs:
           fnm use
           corepack enable
           pnpm install --frozen-lockfile
-          pnpm -C dashboard lint
-          pnpm -C dashboard typecheck
-          pnpm -C dashboard test
-          pnpm -C dashboard build
+          pnpm -r lint
+          pnpm -r typecheck
+          pnpm -r test
+          pnpm -r build

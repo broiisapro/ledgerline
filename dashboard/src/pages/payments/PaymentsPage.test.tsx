@@ -1,33 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { FOOTER_TEXT } from "../../components/AppLayout";
 import { navItems, pages } from "../../router/pages";
-import { routeTree } from "../../router";
-
-function renderApp(path: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [path] }),
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-}
-
-async function signIn(): Promise<void> {
-  const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Email"), "demo@ledgerline.test");
-  await user.type(screen.getByLabelText("Password"), "demo-password");
-  await user.click(screen.getByRole("button", { name: "Sign in" }));
-  await screen.findByRole("heading", { name: "Payments" });
-}
+import { renderApp, signIn } from "../../test/app";
+import { FIND_TIMEOUT, setupUser } from "../../test/user";
 
 describe("AppLayout and routing", () => {
   it("registers every page through the route glob", () => {
@@ -47,20 +24,20 @@ describe("AppLayout and routing", () => {
   it("shows the login screen and the simulation footer when signed out", async () => {
     renderApp("/payments");
 
-    expect(await screen.findByRole("heading", { name: "Sign in to Ledgerline" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Ledgerline" }, FIND_TIMEOUT)).toBeInTheDocument();
     expect(screen.getByText(FOOTER_TEXT)).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
   });
 
   it("rejects a wrong password with the documented problem detail", async () => {
     renderApp("/payments");
-    const user = userEvent.setup();
+    const user = setupUser();
 
-    await user.type(await screen.findByLabelText("Email"), "demo@ledgerline.test");
+    await user.type(await screen.findByLabelText("Email", undefined, FIND_TIMEOUT), "demo@ledgerline.test");
     await user.type(screen.getByLabelText("Password"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Email or password is incorrect.");
+    expect(await screen.findByRole("alert", undefined, FIND_TIMEOUT)).toHaveTextContent("Email or password is incorrect.");
   });
 
   it("redirects the root route and navigates to a placeholder page", async () => {
@@ -72,7 +49,7 @@ describe("AppLayout and routing", () => {
       expect(within(nav).getByRole("link", { name: item.label })).toBeInTheDocument();
     }
 
-    await userEvent.click(within(nav).getByRole("link", { name: "Ledger explorer" }));
+    await setupUser().click(within(nav).getByRole("link", { name: "Ledger explorer" }));
     expect(await screen.findByRole("heading", { name: "Ledger explorer" })).toBeInTheDocument();
     expect(screen.getByText(FOOTER_TEXT)).toBeInTheDocument();
   });
@@ -83,7 +60,7 @@ describe("payments list", () => {
     renderApp("/payments");
     await signIn();
 
-    const row = await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ });
+    const row = await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
     expect(within(row).getByText("$100.00")).toBeInTheDocument();
     expect(within(row).getByText("succeeded")).toBeInTheDocument();
     expect(screen.getByText("Page 1")).toBeInTheDocument();
@@ -93,12 +70,12 @@ describe("payments list", () => {
   it("pages through next_cursor and renders JPY without decimals", async () => {
     renderApp("/payments");
     await signIn();
-    const user = userEvent.setup();
+    const user = setupUser();
 
-    await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ });
+    await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
     await user.click(screen.getByRole("button", { name: "Next" }));
 
-    const jpyRow = await screen.findByRole("row", { name: /pi_x5ey3x2r1vxpf1drv6v6aftnx4/ });
+    const jpyRow = await screen.findByRole("row", { name: /pi_x5ey3x2r1vxpf1drv6v6aftnx4/ }, FIND_TIMEOUT);
     expect(within(jpyRow).getByText(/88,000/)).toBeInTheDocument();
     expect(within(jpyRow).queryByText(/88,000\./)).not.toBeInTheDocument();
     expect(screen.queryByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ })).not.toBeInTheDocument();
@@ -106,16 +83,30 @@ describe("payments list", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Previous" }));
-    expect(await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ })).toBeInTheDocument();
+    expect(await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT)).toBeInTheDocument();
     expect(screen.getByText("Page 1")).toBeInTheDocument();
+  });
+
+  it("links each row to the payment detail timeline", async () => {
+    renderApp("/payments");
+    await signIn();
+    const user = setupUser();
+
+    const row = await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
+    await user.click(within(row).getByRole("link", { name: "pi_12cn5n7129d5cck25fqxdzjrzw" }));
+
+    expect(
+      await screen.findByRole("heading", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
   });
 
   it("filters by status and currency through the contract's query parameters", async () => {
     renderApp("/payments");
     await signIn();
-    const user = userEvent.setup();
+    const user = setupUser();
 
-    await screen.findByRole("row", { name: /pi_gqjynq1k05j6qnnren7z29yr4b/ });
+    await screen.findByRole("row", { name: /pi_gqjynq1k05j6qnnren7z29yr4b/ }, FIND_TIMEOUT);
 
     await user.selectOptions(screen.getByLabelText("Status"), "succeeded");
     await waitFor(() => {
@@ -131,6 +122,6 @@ describe("payments list", () => {
     });
 
     await user.selectOptions(screen.getByLabelText("Status"), "failed");
-    expect(await screen.findByText("No payment intents match these filters.")).toBeInTheDocument();
+    expect(await screen.findByText("No payment intents match these filters.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
   });
 });

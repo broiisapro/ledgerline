@@ -4,7 +4,9 @@ import type { components } from "../api/schema";
 import { specExamples, specHandlers } from "./handlers.generated";
 
 export type PaymentIntent = components["schemas"]["PaymentIntent"];
+export type PaymentIntentTimeline = components["schemas"]["PaymentIntentTimeline"];
 export type Problem = components["schemas"]["Problem"];
+export type TimelineItem = components["schemas"]["TimelineItem"];
 type PaymentIntentState = components["schemas"]["PaymentIntentState"];
 
 /** Credentials the login screen hints at and the compose seed uses. */
@@ -169,6 +171,49 @@ function seedPaymentIntents(): PaymentIntent[] {
 
 const paymentIntents = seedPaymentIntents();
 
+const EXAMPLE_REFUND_ID = "re_sv6zxrfv4em7dbpmgvzze8vmh9";
+
+/**
+ * The timeline served by the mock: the contract's own example items plus a refund and a dispute,
+ * so every `TimelineItem` type the page renders is exercisable. The refund's id and the ledger
+ * entry's id are the ones the contract's `getRefund` and `getJournalEntry` examples use, so the
+ * follow-up fetches the page makes resolve against the generated handlers.
+ */
+function seedTimeline(intentId: string): PaymentIntentTimeline {
+  const example = specExamples.getPaymentIntentTimeline as PaymentIntentTimeline;
+  const extra: TimelineItem[] = [
+    {
+      type: "state_transition",
+      occurred_at: "2026-10-17T14:06:00Z",
+      summary: "succeeded -> partially_refunded",
+      state_transition: {
+        from: "succeeded",
+        to: "partially_refunded",
+        actor: "dashboard",
+        reason: "Refund accepted",
+      },
+    },
+    {
+      type: "refund",
+      occurred_at: "2026-10-17T14:06:00Z",
+      summary: "Refund of $25.00 requested by the customer",
+      refund_id: EXAMPLE_REFUND_ID,
+    },
+    {
+      type: "dispute",
+      occurred_at: "2026-10-17T14:10:00Z",
+      summary: "Dispute opened by the cardholder",
+    },
+  ];
+  return {
+    payment_intent_id: intentId,
+    data: [...example.data, ...extra].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)),
+    next_cursor: null,
+  };
+}
+
+const exampleIntent = specExamples.getPaymentIntent as PaymentIntent;
+
 export const handlers = [
   http.post("/auth/login", async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string };
@@ -218,6 +263,20 @@ export const handlers = [
       data: page,
       next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
     });
+  }),
+
+  /**
+   * The intent detail: the seeded row when the id is known (the list links to those ids), and the
+   * contract's example as a fallback so a hand-typed id still renders something.
+   */
+  http.get("/v1/payment_intents/:id", ({ params }) => {
+    const id = String(params.id);
+    const found = paymentIntents.find((intent) => intent.id === id);
+    return HttpResponse.json(found ?? exampleIntent);
+  }),
+
+  http.get("/v1/payment_intents/:id/timeline", ({ params }) => {
+    return HttpResponse.json(seedTimeline(String(params.id)));
   }),
 
   // Everything else answers with the contract's own examples.
