@@ -7,8 +7,9 @@ import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { IntentStateBadge } from "../../components/IntentStateBadge";
+import { type AccountIndex } from "../../components/PostingsTable";
 import { Timestamp } from "../../components/Timestamp";
-import { Timeline, type AccountIndex } from "./Timeline";
+import { Timeline } from "./Timeline";
 
 type Account = components["schemas"]["Account"];
 

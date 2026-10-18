@@ -7,6 +7,10 @@ export type PaymentIntent = components["schemas"]["PaymentIntent"];
 export type PaymentIntentTimeline = components["schemas"]["PaymentIntentTimeline"];
 export type Problem = components["schemas"]["Problem"];
 export type TimelineItem = components["schemas"]["TimelineItem"];
+export type Account = components["schemas"]["Account"];
+export type Balances = components["schemas"]["Balances"];
+export type JournalEntry = components["schemas"]["JournalEntry"];
+export type MerchantBalances = components["schemas"]["MerchantBalances"];
 type PaymentIntentState = components["schemas"]["PaymentIntentState"];
 
 /** Credentials the login screen hints at and the compose seed uses. */
@@ -214,6 +218,115 @@ function seedTimeline(intentId: string): PaymentIntentTimeline {
 
 const exampleIntent = specExamples.getPaymentIntent as PaymentIntent;
 
+const MERCHANT_ID = "mch_v6ptrh4c51w9y14ybax0hxdgzg";
+const ACCOUNT_CREATED_AT = "2026-10-01T09:00:00Z";
+
+function ledgerAccount(
+  id: string,
+  currency: "CAD" | "USD" | "EUR" | "JPY",
+  type: Account["type"],
+  normal_side: Account["normal_side"],
+  name: string,
+): Account {
+  return {
+    id,
+    merchant_id: MERCHANT_ID,
+    type,
+    normal_side,
+    currency,
+    name,
+    overdraft_limit_minor: 0,
+    metadata: {},
+    created_at: ACCOUNT_CREATED_AT,
+  };
+}
+
+/**
+ * The mock chart of accounts: the contract's two CAD examples first (the timeline and postings
+ * mocks reference them), then enough rows to exercise the accounts table's cursor pagination.
+ */
+const ledgerAccounts: Account[] = [
+  ledgerAccount("acct_h1wb7znbys5bbagmw80mb05qmr", "CAD", "LIABILITY", "credit", "merchant_balance"),
+  ledgerAccount("acct_nzrafkmpsmvkq48bptr2jjkakv", "CAD", "ASSET", "debit", "processor_receivable"),
+  ledgerAccount("acct_9t3k7w2p5v8z1m4q6n0r3b7d2s", "CAD", "REVENUE", "credit", "fee_revenue"),
+  ledgerAccount("acct_4d8g2j6m9q3t7w1z5c0f8h2k6r", "CAD", "EXPENSE", "debit", "processor_cost"),
+  ledgerAccount("acct_7x1v4b8n2m6q0w3e9r5t1y7c4s", "CAD", "ASSET", "debit", "payout_clearing"),
+  ledgerAccount("acct_2s6d9g3j7m1p5t8w2z6c0f4h8k", "CAD", "ASSET", "debit", "fx_position"),
+  ledgerAccount("acct_5f9h3k7n1q5t9w3z7c1f5j9m3p", "CAD", "EQUITY", "credit", "platform_equity"),
+  ledgerAccount("acct_8k2n6q0t4w8z2c6f0j4m8p2s6v", "USD", "LIABILITY", "credit", "merchant_balance"),
+  ledgerAccount("acct_3m7p1s5v9y3b7e1h5k9n3q7t1w", "USD", "ASSET", "debit", "processor_receivable"),
+  ledgerAccount("acct_6q0t4w8z2c6f0j4m8p2s6v0y4b", "USD", "REVENUE", "credit", "fee_revenue"),
+  ledgerAccount("acct_1w5z9c3f7j1m5p9s3v7y1b5e9h", "JPY", "LIABILITY", "credit", "merchant_balance"),
+  ledgerAccount("acct_9c3f7j1m5p9s3v7y1b5e9h3k7n", "JPY", "ASSET", "debit", "processor_receivable"),
+];
+
+const ACCOUNT_BALANCES: Record<string, { posted: number; pending: number; available: number }> = {
+  acct_h1wb7znbys5bbagmw80mb05qmr: { posted: 125000, pending: 142500, available: 125000 },
+  acct_nzrafkmpsmvkq48bptr2jjkakv: { posted: 143500, pending: 143500, available: 143500 },
+  acct_9t3k7w2p5v8z1m4q6n0r3b7d2s: { posted: 3500, pending: 3500, available: 3500 },
+  acct_4d8g2j6m9q3t7w1z5c0f8h2k6r: { posted: 1200, pending: 1200, available: 1200 },
+  acct_7x1v4b8n2m6q0w3e9r5t1y7c4s: { posted: 0, pending: 0, available: 0 },
+  acct_2s6d9g3j7m1p5t8w2z6c0f4h8k: { posted: 0, pending: 0, available: 0 },
+  acct_5f9h3k7n1q5t9w3z7c1f5j9m3p: { posted: -126000, pending: -126000, available: -126000 },
+  acct_8k2n6q0t4w8z2c6f0j4m8p2s6v: { posted: 7132, pending: 7132, available: 7132 },
+  acct_3m7p1s5v9y3b7e1h5k9n3q7t1w: { posted: 7132, pending: 7132, available: 7132 },
+  acct_6q0t4w8z2c6f0j4m8p2s6v0y4b: { posted: 352, pending: 352, available: 352 },
+  acct_1w5z9c3f7j1m5p9s3v7y1b5e9h: { posted: 88000, pending: 88000, available: 88000 },
+  acct_9c3f7j1m5p9s3v7y1b5e9h3k7n: { posted: 88000, pending: 88000, available: 88000 },
+};
+
+/** Current mock ledger entries, newest first; the transfer is the contract's referenced example. */
+const ledgerEntries: JournalEntry[] = [
+  {
+    id: "je_nb3w6y9c2f5h8k1m4p7s0v3y6b",
+    merchant_id: MERCHANT_ID,
+    type: "PAYMENT_CAPTURE",
+    description: "PENDING capture for payment intent",
+    effective_at: "2026-10-17T15:00:00Z",
+    created_at: "2026-10-17T15:00:00Z",
+    postings: [
+      { account_id: "acct_nzrafkmpsmvkq48bptr2jjkakv", currency: "CAD", layer: "PENDING", amount_minor: 17500 },
+      { account_id: "acct_h1wb7znbys5bbagmw80mb05qmr", currency: "CAD", layer: "PENDING", amount_minor: -17500 },
+    ],
+    metadata: {},
+  },
+  {
+    id: "je_tk70ze99cwj132w1jws193rpye",
+    merchant_id: MERCHANT_ID,
+    type: "TRANSFER",
+    description: "Move 10.00 CAD from receivable to merchant balance",
+    effective_at: "2026-10-17T14:03:21Z",
+    created_at: "2026-10-17T14:03:21Z",
+    postings: [
+      { account_id: "acct_nzrafkmpsmvkq48bptr2jjkakv", currency: "CAD", layer: "POSTED", amount_minor: 1000 },
+      { account_id: "acct_h1wb7znbys5bbagmw80mb05qmr", currency: "CAD", layer: "POSTED", amount_minor: -1000 },
+    ],
+    metadata: {},
+  },
+  {
+    id: "je_qd2t5w8z1c4f7j0m3p6s9v2y5b",
+    merchant_id: MERCHANT_ID,
+    type: "REFUND",
+    description: "Refund of 25.00 CAD",
+    effective_at: "2026-10-16T09:30:00Z",
+    created_at: "2026-10-16T09:30:00Z",
+    postings: [
+      { account_id: "acct_h1wb7znbys5bbagmw80mb05qmr", currency: "CAD", layer: "POSTED", amount_minor: 2500 },
+      { account_id: "acct_nzrafkmpsmvkq48bptr2jjkakv", currency: "CAD", layer: "POSTED", amount_minor: -2500 },
+    ],
+    metadata: {},
+  },
+];
+
+const MERCHANT_BALANCES: MerchantBalances = {
+  as_of: "2026-10-17T14:03:21Z",
+  data: [
+    { currency: "CAD", pending_minor: 142500, posted_minor: 125000, available_minor: 125000 },
+    { currency: "USD", pending_minor: 7132, posted_minor: 7132, available_minor: 7132 },
+    { currency: "JPY", pending_minor: 88000, posted_minor: 88000, available_minor: 88000 },
+  ],
+};
+
 export const handlers = [
   http.post("/auth/login", async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string };
@@ -277,6 +390,99 @@ export const handlers = [
 
   http.get("/v1/payment_intents/:id/timeline", ({ params }) => {
     return HttpResponse.json(seedTimeline(String(params.id)));
+  }),
+
+  /**
+   * The chart of accounts, cursor-paginated and filterable like the contract allows. The
+   * synthesized rows give the explorers table enough data to page through.
+   */
+  http.get("/v1/ledger/accounts", ({ request }) => {
+    const url = new URL(request.url);
+    const currency = url.searchParams.get("currency");
+    const type = url.searchParams.get("type");
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+
+    let matches = ledgerAccounts;
+    if (currency !== null) {
+      matches = matches.filter((account) => account.currency === currency);
+    }
+    if (type !== null) {
+      matches = matches.filter((account) => account.type === type);
+    }
+    const page = matches.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page,
+      next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
+    });
+  }),
+
+  /** Per-account balances; with `as_of` the mock answers the half of the current figures. */
+  http.get("/v1/ledger/accounts/:id/balances", ({ params, request }) => {
+    const account = ledgerAccounts.find((candidate) => candidate.id === String(params.id));
+    if (account === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No account with that id."), { status: 404 });
+    }
+    const asOf = new URL(request.url).searchParams.get("as_of");
+    const seed = ACCOUNT_BALANCES[account.id] ?? { posted: 0, pending: 0, available: 0 };
+    const balances: Balances =
+      asOf === null
+        ? {
+            account_id: account.id,
+            currency: account.currency,
+            posted_minor: seed.posted,
+            pending_minor: seed.pending,
+            available_minor: seed.available,
+            version: 7,
+            as_of: "2026-10-17T14:03:21Z",
+          }
+        : {
+            account_id: account.id,
+            currency: account.currency,
+            posted_minor: Math.trunc(seed.posted / 2),
+            pending_minor: Math.trunc(seed.posted / 2),
+            available_minor: Math.trunc(seed.posted / 2),
+            version: 3,
+            as_of: asOf,
+          };
+    return HttpResponse.json(balances);
+  }),
+
+  /** Merchant balances per currency; an `as_of` request answers half of the current figures. */
+  http.get("/v1/balances", ({ request }) => {
+    const asOf = new URL(request.url).searchParams.get("as_of");
+    if (asOf === null) {
+      return HttpResponse.json(MERCHANT_BALANCES);
+    }
+    return HttpResponse.json({
+      as_of: asOf,
+      data: MERCHANT_BALANCES.data.map((entry) => ({
+        ...entry,
+        pending_minor: Math.trunc(entry.posted_minor / 2),
+        posted_minor: Math.trunc(entry.posted_minor / 2),
+        available_minor: Math.trunc(entry.posted_minor / 2),
+      })),
+    });
+  }),
+
+  /** Journal entries, cursor-paginated and filterable by account. */
+  http.get("/v1/ledger/entries", ({ request }) => {
+    const url = new URL(request.url);
+    const accountId = url.searchParams.get("account_id");
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+
+    let matches = ledgerEntries;
+    if (accountId !== null) {
+      matches = matches.filter((entry) => entry.postings.some((posting) => posting.account_id === accountId));
+    }
+    const page = matches.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page,
+      next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
+    });
   }),
 
   // Everything else answers with the contract's own examples.
