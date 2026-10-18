@@ -145,6 +145,28 @@ public class LedgerWriter {
     }
 
     /**
+     * For each given entry, the id of the reversal entry that reverses it, when there is one. The
+     * API presents it as {@code reversed_by_entry_id} on a journal entry.
+     */
+    public Map<EntryId, EntryId> reversedBy(List<EntryId> entryIds, MerchantId merchant) {
+        if (entryIds.isEmpty()) {
+            return Map.of();
+        }
+        var query = dsl.select(JOURNAL_ENTRIES.REVERSES_ENTRY_ID, JOURNAL_ENTRIES.ID)
+                .from(JOURNAL_ENTRIES)
+                .where(JOURNAL_ENTRIES.REVERSES_ENTRY_ID.in(entryIds.stream().map(EntryId::value).toList()));
+        if (merchant != null) {
+            query = query.and(JOURNAL_ENTRIES.MERCHANT_ID.eq(merchant.value()));
+        }
+        Map<EntryId, EntryId> reversedBy = new LinkedHashMap<>();
+        for (Record row : query.fetch()) {
+            reversedBy.put(new EntryId(row.get(JOURNAL_ENTRIES.REVERSES_ENTRY_ID)),
+                    new EntryId(row.get(JOURNAL_ENTRIES.ID)));
+        }
+        return reversedBy;
+    }
+
+    /**
      * One page of entries, newest first, with at most {@code query.limit() + 1} rows so the caller
      * can tell whether a next page exists. The ordering key is {@code (effective_at, id)}, and the
      * cursor is the id of the last entry of the previous page: pagination stays stable even when
