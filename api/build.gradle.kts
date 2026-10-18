@@ -36,6 +36,40 @@ dependencies {
     integrationTestImplementation(libs.spring.boot.starter.flyway.test)
     integrationTestImplementation(libs.awaitility)
     integrationTestImplementation(libs.openapi.request.validator.mockmvc)
+    // The Postgres tier of the FR-1.25 property suite runs from the integrationTest source set and
+    // reuses ledger-core's generators, commands and harness; the fixtures export jetCheck (#84).
+    integrationTestImplementation(testFixtures(project(":ledger-core")))
+}
+
+// The Postgres tier of the property suite needs Testcontainers, so its tests live in the
+// integrationTest source set (tagged `property`). The two property tasks therefore run that source
+// set's classes as well, with the same database environment the integrationTest task gets from
+// ll.integration-test, and the integrationTest task skips the tag to avoid running them twice.
+val integrationTestSourceSet = sourceSets.named("integrationTest")
+
+tasks.named<Test>("integrationTest") {
+    useJUnitPlatform {
+        excludeTags("property")
+    }
+}
+
+tasks.withType<Test>().matching { it.name == "propertyTest" || it.name == "propertyTestNightly" }
+    .configureEach {
+    testClassesDirs = testClassesDirs + integrationTestSourceSet.get().output.classesDirs
+    classpath = classpath + integrationTestSourceSet.get().runtimeClasspath
+    // the same pinned image and roles script ll.integration-test sets, because PostgresIT starts
+    // the container from these system properties
+    systemProperty("ledgerline.postgres.image",
+        "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24")
+    systemProperty("ledgerline.roles.script",
+        rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql").asFile.absolutePath)
+}
+
+// The nightly command is `./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000`: it
+// runs the Postgres tier here and delegates to ledger-core for the in-memory tier, so one command
+// covers both (FR-1.25).
+tasks.named<Test>("propertyTestNightly") {
+    dependsOn(":ledger-core:propertyTestNightly")
 }
 
 // The design-first contract is packaged from the repository's single copy at build time: no copy
