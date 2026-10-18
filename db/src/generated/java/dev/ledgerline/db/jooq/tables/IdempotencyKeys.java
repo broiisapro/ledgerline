@@ -84,12 +84,12 @@ public class IdempotencyKeys extends TableImpl<Record> {
     /**
      * The column <code>idempotency_keys.request_method</code>.
      */
-    public final TableField<Record, String> REQUEST_METHOD = createField(DSL.name("request_method"), SQLDataType.CLOB.nullable(false), this, "");
+    public final TableField<Record, String> REQUEST_METHOD = createField(DSL.name("request_method"), SQLDataType.CLOB, this, "");
 
     /**
      * The column <code>idempotency_keys.request_path</code>.
      */
-    public final TableField<Record, String> REQUEST_PATH = createField(DSL.name("request_path"), SQLDataType.CLOB.nullable(false), this, "");
+    public final TableField<Record, String> REQUEST_PATH = createField(DSL.name("request_path"), SQLDataType.CLOB, this, "");
 
     /**
      * The column <code>idempotency_keys.response_status</code>.
