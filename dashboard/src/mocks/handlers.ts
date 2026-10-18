@@ -8,9 +8,12 @@ export type PaymentIntentTimeline = components["schemas"]["PaymentIntentTimeline
 export type Problem = components["schemas"]["Problem"];
 export type TimelineItem = components["schemas"]["TimelineItem"];
 export type Account = components["schemas"]["Account"];
+export type ApiKey = components["schemas"]["ApiKey"];
 export type Balances = components["schemas"]["Balances"];
 export type JournalEntry = components["schemas"]["JournalEntry"];
 export type MerchantBalances = components["schemas"]["MerchantBalances"];
+export type WebhookDelivery = components["schemas"]["WebhookDelivery"];
+export type WebhookEndpoint = components["schemas"]["WebhookEndpoint"];
 type PaymentIntentState = components["schemas"]["PaymentIntentState"];
 
 /** Credentials the login screen hints at and the compose seed uses. */
@@ -31,13 +34,58 @@ export function problem(status: number, code: Problem["code"], detail: string): 
   };
 }
 
-const demoSession = specExamples.getCurrentSession as components["schemas"]["Session"];
+/**
+ * The contract's session example plus the `csrf_token` its information block promises from
+ * `GET /auth/me` (decision K14). The `Session` schema does not declare the field yet, so the mock
+ * carries it ahead of the schema; the dashboard reads it guardedly.
+ */
+const demoSession: components["schemas"]["Session"] & { csrf_token: string } = {
+  ...(specExamples.getCurrentSession as components["schemas"]["Session"]),
+  csrf_token: "csrf_mock_9y2m4vq7xk1p",
+};
 
 let session: components["schemas"]["Session"] | null = null;
 
-/** Signed-out state; tests call this in `afterEach`. */
+const MOCK_ENDPOINT_ID = "whe_01jq8m5a7r2e4w6y8s0g3f5c9z";
+export const MOCK_ENDPOINT_SECRET = "whsec_mock_endpoint_0000000000000000";
+export const MOCK_API_KEY_ID = "key_01jq8m5a7r2e4w6y8s0g3f5c9z";
+export const MOCK_API_KEY_SECRET = "sk_test_mock_0000000000000000000";
+
+function seedWebhookEndpoints(): WebhookEndpoint[] {
+  return (specExamples.listWebhookEndpoints as { data: WebhookEndpoint[] }).data.map((endpoint) => ({
+    ...endpoint,
+  }));
+}
+
+function seedWebhookDeliveries(): WebhookDelivery[] {
+  return (specExamples.listWebhookEndpointDeliveries as { data: WebhookDelivery[] }).data.map((delivery) => ({
+    ...delivery,
+  }));
+}
+
+function seedApiKeys(): ApiKey[] {
+  const listed = (specExamples.listApiKeys as { data: ApiKey[] }).data.map((key) => ({ ...key }));
+  const revoked = specExamples.revokeApiKey as ApiKey;
+  return [...listed, { ...revoked }];
+}
+
+let webhookEndpoints = seedWebhookEndpoints();
+let webhookDeliveries = seedWebhookDeliveries();
+let apiKeys = seedApiKeys();
+
+/** Responses never carry a secret unless the operation is create or roll. */
+function withoutSecret<T extends { secret?: string }>(value: T): Omit<T, "secret"> {
+  const copy: T = { ...value };
+  delete copy.secret;
+  return copy;
+}
+
+/** Signed-out state and fresh mutable collections; tests call this in `afterEach`. */
 export function resetMockState(): void {
   session = null;
+  webhookEndpoints = seedWebhookEndpoints();
+  webhookDeliveries = seedWebhookDeliveries();
+  apiKeys = seedApiKeys();
 }
 
 /** Marks the mock session as signed in without exercising the form. */
@@ -483,6 +531,148 @@ export const handlers = [
       data: page,
       next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
     });
+  }),
+
+  /**
+   * Webhook endpoints are mutable in the mock so create and edit are visible after the page
+   * refetches. The delivery log and its attempts come from the contract's own example.
+   */
+  http.get("/v1/webhook_endpoints", ({ request }) => {
+    const url = new URL(request.url);
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+    const page = webhookEndpoints.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page.map((endpoint) => withoutSecret(endpoint)),
+      next_cursor: nextOffset < webhookEndpoints.length ? String(nextOffset) : null,
+    });
+  }),
+
+  http.post("/v1/webhook_endpoints", async ({ request }) => {
+    const body = (await request.json()) as {
+      url: string;
+      enabled_events: WebhookEndpoint["enabled_events"];
+      api_version?: string;
+    };
+    const endpoint: WebhookEndpoint = {
+      id: MOCK_ENDPOINT_ID,
+      url: body.url,
+      enabled_events: body.enabled_events,
+      api_version: body.api_version ?? "2027-02-01",
+      status: "enabled",
+      secret: MOCK_ENDPOINT_SECRET,
+      created_at: "2026-10-17T16:00:00Z",
+    };
+    webhookEndpoints = [endpoint, ...webhookEndpoints.filter((candidate) => candidate.id !== endpoint.id)];
+    return HttpResponse.json(endpoint, { status: 201 });
+  }),
+
+  http.get("/v1/webhook_endpoints/:id", ({ params }) => {
+    const endpoint = webhookEndpoints.find((candidate) => candidate.id === String(params.id));
+    if (endpoint === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No webhook endpoint with that id."), { status: 404 });
+    }
+    return HttpResponse.json(withoutSecret(endpoint));
+  }),
+
+  http.patch("/v1/webhook_endpoints/:id", async ({ params, request }) => {
+    const endpoint = webhookEndpoints.find((candidate) => candidate.id === String(params.id));
+    if (endpoint === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No webhook endpoint with that id."), { status: 404 });
+    }
+    const body = (await request.json()) as {
+      url?: string;
+      enabled_events?: WebhookEndpoint["enabled_events"];
+      enabled?: boolean;
+    };
+    if (body.url !== undefined) {
+      endpoint.url = body.url;
+    }
+    if (body.enabled_events !== undefined) {
+      endpoint.enabled_events = body.enabled_events;
+    }
+    if (body.enabled !== undefined) {
+      endpoint.status = body.enabled ? "enabled" : "disabled";
+    }
+    return HttpResponse.json(withoutSecret(endpoint));
+  }),
+
+  http.get("/v1/webhook_endpoints/:id/deliveries", ({ params, request }) => {
+    const url = new URL(request.url);
+    const status = url.searchParams.get("status");
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+
+    let matches = webhookDeliveries.filter((delivery) => delivery.endpoint_id === String(params.id));
+    if (status !== null) {
+      matches = matches.filter((delivery) => delivery.status === status);
+    }
+    const page = matches.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page,
+      next_cursor: nextOffset < matches.length ? String(nextOffset) : null,
+    });
+  }),
+
+  http.post("/v1/webhook_deliveries/:id/retry", ({ params }) => {
+    const delivery = webhookDeliveries.find((candidate) => candidate.id === String(params.id));
+    if (delivery === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No webhook delivery with that id."), { status: 404 });
+    }
+    delivery.status = "pending";
+    delivery.next_attempt_at = "2026-10-17T14:04:25Z";
+    return HttpResponse.json(delivery, { status: 202 });
+  }),
+
+  /** API keys: mutable in the mock so roll and revoke are visible after the page refetches. */
+  http.get("/v1/api_keys", ({ request }) => {
+    const url = new URL(request.url);
+    const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
+    const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
+    const page = apiKeys.slice(offset, offset + limit);
+    const nextOffset = offset + limit;
+    return HttpResponse.json({
+      data: page.map((key) => withoutSecret(key)),
+      next_cursor: nextOffset < apiKeys.length ? String(nextOffset) : null,
+    });
+  }),
+
+  http.post("/v1/api_keys", async ({ request }) => {
+    const body = (await request.json()) as { name: string };
+    const key: ApiKey = {
+      id: MOCK_API_KEY_ID,
+      name: body.name,
+      display_prefix: "sk_test_mock",
+      status: "active",
+      default_api_version: "2027-02-01",
+      secret: MOCK_API_KEY_SECRET,
+      created_at: "2026-10-17T16:10:00Z",
+    };
+    apiKeys = [key, ...apiKeys.filter((candidate) => candidate.id !== key.id)];
+    return HttpResponse.json(key, { status: 201 });
+  }),
+
+  http.post("/v1/api_keys/:id/roll", ({ params }) => {
+    const key = apiKeys.find((candidate) => candidate.id === String(params.id));
+    if (key === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No API key with that id."), { status: 404 });
+    }
+    key.display_prefix = "sk_test_roll";
+    key.rolled_at = "2026-10-17T16:20:00Z";
+    key.secret = `${MOCK_API_KEY_SECRET}_rolled`;
+    return HttpResponse.json(key);
+  }),
+
+  http.post("/v1/api_keys/:id/revoke", ({ params }) => {
+    const key = apiKeys.find((candidate) => candidate.id === String(params.id));
+    if (key === undefined) {
+      return HttpResponse.json(problem(404, "not_found", "No API key with that id."), { status: 404 });
+    }
+    key.status = "revoked";
+    key.revoked_at = "2026-10-17T16:30:00Z";
+    return HttpResponse.json(key);
   }),
 
   // Everything else answers with the contract's own examples.
