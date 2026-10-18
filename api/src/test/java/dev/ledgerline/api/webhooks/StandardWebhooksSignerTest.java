@@ -165,6 +165,6 @@ class StandardWebhooksSignerTest {
     private static StandardWebhooksSigner signerAt(long epochSecond) {
         return new StandardWebhooksSigner(
                 Clock.fixed(Instant.ofEpochSecond(epochSecond), ZoneOffset.UTC),
-                new WebhookProperties(TOLERANCE, null, null, null));
+                new WebhookProperties(TOLERANCE, null, null, null, null));
     }
 }
