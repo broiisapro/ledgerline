@@ -1041,6 +1041,11 @@ export interface components {
              */
             request_id: string;
             /**
+             * @description The path of the request that produced the problem (RFC 9457 `instance`). Spring MVC fills this in for every problem+json response.
+             * @example /v1/ledger/accounts/acct_h1wb7znbys5bbagmw80mb05qmr
+             */
+            instance?: string;
+            /**
              * @description Present on `invalid_state_transition`; the object's current state.
              * @example succeeded
              */
@@ -2684,6 +2689,7 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
             /** @description The entry was rejected by the ledger: `unbalanced_entry` when a currency or layer group does not sum to zero, `currency_mismatch` when a posting's currency differs from its account's, `zero_amount` when a posting amount is zero, or `insufficient_funds` when a posting would take an account below its overdraft limit. */
             422: {
                 headers: {
@@ -2819,6 +2825,7 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
             /** @description The transfer was rejected: `insufficient_funds` when the source account's available balance would fall below its overdraft limit, or `currency_mismatch` when the transfer currency differs from an account's currency. */
             422: {
                 headers: {
