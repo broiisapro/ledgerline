@@ -1,10 +1,11 @@
-# Ledgerline local stack.
-#
-# Wave 0 ships Postgres only; the api, processor-sim, webhook-sink and seed services are added by
-# later epics and are shown as commented placeholders at the bottom so their shape is agreed.
+# Ledgerline local stack (FR-1.31): Postgres 17, the API with the built dashboard bundled, the
+# simulated processor and the reference webhook sink. `docker compose up -d --build --wait` brings
+# the whole demo up healthy; the one-shot seed service lands with the Wave 3 seed.
 #
 # Passwords and ports come from .env (see .env.example). Every image is pinned by tag *and* index
-# digest, and every image is linux/arm64 (decision S10).
+# digest, and every image is linux/arm64-capable (decision S10). Host ports are overridable
+# through LEDGERLINE_*_PORT so several stacks (agents, CI runs) coexist on one machine, and CI
+# always picks its own compose project name (`docker compose -p ll-${GITHUB_RUN_ID}-${GITHUB_JOB}`).
 name: ledgerline
 
 services:
@@ -28,21 +29,95 @@ services:
       timeout: 3s
       retries: 30
       start_period: 5s
-    # Several agents, four CI runners and Docker share this machine (PRD section 8).
+    # Several agents, the CI runner and Docker share this machine (PRD section 8).
     mem_limit: 512m
+    cpus: 1
+    restart: unless-stopped
+
+  processor-sim:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.sim
+    image: ledgerline-processor-sim:local
+    environment:
+      PROCESSOR_SIM_PORT: "8081"
+      PROCESSOR_SIM_SEED: ${PROCESSOR_SIM_SEED:-20261017}
+    ports:
+      - "${LEDGERLINE_SIM_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "8081"]
+      interval: 3s
+      timeout: 6s
+      retries: 30
+      start_period: 20s
+    mem_limit: 384m
+    cpus: 1
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    image: ledgerline-api:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      processor-sim:
+        condition: service_healthy
+    environment:
+      # Datasource: the application role; Flyway migrates as the owner role.
+      LEDGERLINE_DB_HOST: postgres
+      LEDGERLINE_DB_PORT: "5432"
+      LEDGERLINE_DB_NAME: ${LEDGERLINE_DB_NAME:-ledgerline}
+      LEDGERLINE_DB_APP_USER: ledgerline_app
+      LEDGERLINE_DB_APP_PASSWORD: ${LEDGERLINE_DB_APP_PASSWORD:-ledgerline_app}
+      LEDGERLINE_DB_OWNER_USER: ledgerline_owner
+      LEDGERLINE_DB_OWNER_PASSWORD: ${LEDGERLINE_DB_OWNER_PASSWORD:-ledgerline_owner}
+      # HTTP mode against the simulator service (decision K17); the events feed and the demo
+      # clock controls are what make the two clocks move together (FR-1.29).
+      LEDGERLINE_PROCESSOR_MODE: http
+      PROCESSOR_SIM_BASE_URL: http://processor-sim:8081
+      # The simulator console and /sim-control/* exist in demo mode only (FR-1.29).
+      LEDGERLINE_DEMO_MODE: ${LEDGERLINE_DEMO_MODE:-true}
+      # Local development fallbacks; non-local runs set real values (see .env.example).
+      LEDGERLINE_SECRETS_KEY: ${LEDGERLINE_SECRETS_KEY:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+      LEDGERLINE_API_KEY_PEPPER: ${LEDGERLINE_API_KEY_PEPPER:-local-development-pepper}
+      LEDGERLINE_SECURE_COOKIES: ${LEDGERLINE_SECURE_COOKIES:-false}
+      # The compose webhook-sink is plain HTTP on the compose network (decision K23).
+      LEDGERLINE_WEBHOOKS_ALLOW_INSECURE_URLS: "true"
+    ports:
+      - "${LEDGERLINE_API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "8080"]
+      interval: 3s
+      timeout: 6s
+      retries: 60
+      start_period: 30s
+    mem_limit: 768m
+    cpus: 1
+    restart: unless-stopped
+
+  webhook-sink:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.webhook-sink
+    image: ledgerline-webhook-sink:local
+    environment:
+      WEBHOOK_SINK_PORT: "8090"
+      # Must match the registered endpoint's whsec_ value to verify deliveries. The default is the
+      # public Standard Webhooks reference test vector, never a real credential.
+      WEBHOOK_SINK_SECRET: ${WEBHOOK_SINK_SECRET:-whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw}
+    ports:
+      - "${LEDGERLINE_WEBHOOK_SINK_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/health | grep -q ok"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    mem_limit: 128m
+    cpus: "0.5"
     restart: unless-stopped
 
 volumes:
   postgres-data:
-
-# Added later, in the epic that owns them:
-#
-#   processor-sim:   image built from docker/Dockerfile.sim  (Epic 02)
-#                    environment: PROCESSOR_SIM_SEED, PROCESSOR_SIM_* injection rates
-#                    healthcheck: GET /actuator/health
-#   api:             image built from docker/Dockerfile.api  (Epic 08), depends_on postgres healthy
-#                    environment: SPRING_DATASOURCE_* (ledgerline_app), LEDGERLINE_PROCESSOR_MODE,
-#                                 LEDGERLINE_DEMO_MODE, LEDGERLINE_DB_OWNER_PASSWORD (Flyway)
-#                    mem_limit: 768m, port ${LEDGERLINE_API_PORT:-8080}:8080
-#   webhook-sink:    built from tools/webhook-sink      (Epic 03), port ${WEBHOOK_SINK_PORT:-8090}:8090
-#   seed:            one-shot seeding of the demo merchant (Epic 08), depends_on api healthy
