@@ -123,7 +123,7 @@ public class PaymentIntents {
             return Optional.empty();
         }
         return Optional.of(toIntent(row, refundSummary(merchant, List.of(id)).getOrDefault(id, Summary.EMPTY),
-                processorRef(id)));
+                processorRefOrNull(id)));
     }
 
     /** One intent or a {@code 404 not_found}. */
@@ -445,7 +445,8 @@ public class PaymentIntents {
     public PaymentIntent requireForRecovery(String id) {
         Record row = requireRow(id);
         MerchantId merchant = new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID));
-        return toIntent(row, refundSummary(merchant, List.of(id)).getOrDefault(id, Summary.EMPTY), processorRef(id));
+        return toIntent(row, refundSummary(merchant, List.of(id)).getOrDefault(id, Summary.EMPTY),
+                processorRefOrNull(id));
     }
 
     private Record requireRow(String id) {
@@ -456,8 +457,13 @@ public class PaymentIntents {
         return row;
     }
 
+    /** The approved charge attempt's processor reference; the refund flow needs it as the charge ref. */
+    public Optional<String> processorRef(String id) {
+        return Optional.ofNullable(processorRefOrNull(id));
+    }
+
     /** The approved charge attempt's processor reference, or null before a charge is approved. */
-    private String processorRef(String id) {
+    private String processorRefOrNull(String id) {
         return dsl.select(PROCESSOR_ATTEMPTS.PROCESSOR_REF)
                 .from(PROCESSOR_ATTEMPTS)
                 .where(PROCESSOR_ATTEMPTS.OBJECT_TYPE.eq("payment_intent")
