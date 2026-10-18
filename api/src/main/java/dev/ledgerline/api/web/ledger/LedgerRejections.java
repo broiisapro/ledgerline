@@ -2,6 +2,7 @@ package dev.ledgerline.api.web.ledger;
 
 import dev.ledgerline.api.auth.NotFoundException;
 import dev.ledgerline.core.PostResult;
+import dev.ledgerline.core.RejectionCode;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -16,21 +17,30 @@ final class LedgerRejections {
 
     /** Throws the mapped problem for a rejected result; a posted result returns untouched. */
     static void raiseIfRejected(PostResult result) {
-        if (!(result instanceof PostResult.Rejected rejected)) {
-            return;
+        if (result instanceof PostResult.Rejected rejected) {
+            throw rejection(rejected.code(), rejected.detail());
         }
-        throw switch (rejected.code()) {
+    }
+
+    /**
+     * The HTTP meaning of one rejection code. {@code UNKNOWN_ACCOUNT} throws the auth module's
+     * {@link NotFoundException} so every 404 in the application has one mapping.
+     */
+    static LedgerRejectionException rejection(RejectionCode code, String detail) {
+        if (code == RejectionCode.UNKNOWN_ACCOUNT) {
+            throw new NotFoundException(detail);
+        }
+        return switch (code) {
             case UNBALANCED -> new LedgerRejectionException(HttpStatus.UNPROCESSABLE_CONTENT, "unbalanced_entry",
-                    rejected.detail());
+                    detail);
             case CURRENCY_MISMATCH -> new LedgerRejectionException(HttpStatus.UNPROCESSABLE_CONTENT,
-                    "currency_mismatch", rejected.detail());
+                    "currency_mismatch", detail);
             case ZERO_AMOUNT -> new LedgerRejectionException(HttpStatus.UNPROCESSABLE_CONTENT, "zero_amount",
-                    rejected.detail());
+                    detail);
             case INSUFFICIENT_FUNDS -> new LedgerRejectionException(HttpStatus.UNPROCESSABLE_CONTENT,
-                    "insufficient_funds", rejected.detail());
-            case ALREADY_REVERSED -> new LedgerRejectionException(HttpStatus.CONFLICT, "already_reversed",
-                    rejected.detail());
-            case UNKNOWN_ACCOUNT -> new NotFoundException(rejected.detail());
+                    "insufficient_funds", detail);
+            case ALREADY_REVERSED -> new LedgerRejectionException(HttpStatus.CONFLICT, "already_reversed", detail);
+            case UNKNOWN_ACCOUNT -> throw new IllegalStateException("handled above");
         };
     }
 }

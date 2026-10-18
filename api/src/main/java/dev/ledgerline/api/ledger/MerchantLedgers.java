@@ -39,6 +39,14 @@ public class MerchantLedgers {
     }
 
     /**
+     * The scoped engine itself, for the ledger operations the frozen port does not carry (holds,
+     * issue #26). Same merchant scoping as {@link #forMerchant(MerchantId)}.
+     */
+    public JooqLedgerService engineForMerchant(MerchantId merchant) {
+        return engine.forMerchant(Objects.requireNonNull(merchant, "merchant"));
+    }
+
+    /**
      * Runs {@code work} in one transaction, retrying the whole transaction on a concurrency
      * conflict. The caller must not already be inside a transaction: this method owns the boundary
      * (FR-1.17, decision K12).
