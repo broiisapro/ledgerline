@@ -10,6 +10,7 @@ import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
+import dev.ledgerline.api.versioning.ApiVersion;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.URI;
@@ -149,7 +150,7 @@ public class WebhookDispatcher {
     /** Sends one delivery: render, sign, POST with a 10 s timeout. Never runs in a transaction. */
     public AttemptResult attempt(ClaimedDelivery delivery) {
         byte[] body = renderer.render(delivery.eventId(), delivery.eventType(), delivery.canonicalObject(),
-                delivery.occurredAt());
+                delivery.occurredAt(), endpointVersion(delivery));
         long timestamp = clock.instant().getEpochSecond();
         String signature = signer.sign(delivery.eventId(), timestamp, body, List.of(delivery.secret()));
         long startedAt = System.nanoTime();
@@ -174,6 +175,11 @@ public class WebhookDispatcher {
         } catch (IllegalArgumentException malformedUrl) {
             return AttemptResult.transportFailure("connection_error", elapsedMillis(startedAt));
         }
+    }
+
+    /** The endpoint's pinned version, or LATEST if a stored value is somehow not published. */
+    private static ApiVersion endpointVersion(ClaimedDelivery delivery) {
+        return ApiVersion.parse(delivery.apiVersion()).orElse(ApiVersion.LATEST);
     }
 
     /** Records the attempt and its consequences in one transaction. */

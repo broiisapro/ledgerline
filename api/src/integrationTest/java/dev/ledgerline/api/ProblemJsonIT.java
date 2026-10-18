@@ -42,7 +42,7 @@ class ProblemJsonIT extends PostgresIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/v1/ledger/accounts", "/v1/ledger/entries", "/v1/payment_intents", "/v1/webhook_endpoints",
+    @ValueSource(strings = {"/v1/ledger/accounts", "/v1/ledger/entries", "/v1/payment_intents",
             "/v1/reconciliation/runs"})
     void unimplementedPathsAnswer501ProblemJson(String path) throws Exception {
         mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, authorization))
