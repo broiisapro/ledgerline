@@ -19,7 +19,14 @@ import org.testcontainers.utility.MountableFile;
  * Wiring both through {@link DynamicPropertySource} is the only way to express that, and it also
  * means {@code spring.datasource.*} in the tests is exactly what the roles require.
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        // Background workers poll a database shared by every integration test class in the JVM, so
+        // they are off by default: tests that exercise them drive the worker beans directly
+        // (OutboxRelay.relayBatch, WebhookDispatcher.dispatchDue). A test that needs a worker on can
+        // re-enable it with its own property source.
+        "ledgerline.outbox.relay.enabled=false",
+        "ledgerline.webhooks.dispatcher.enabled=false",
+})
 public abstract class PostgresIT {
 
     static final String OWNER_USER = "ledgerline_owner";
