@@ -117,4 +117,31 @@ describe("simulator console", () => {
     expect(await screen.findByText(/Fault settings saved/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(putBody).toMatchObject({ decline_rate: 0.2, seed: 20261017 });
   });
+
+  it("can disable the failure injection in one click", async () => {
+    let putBody: unknown = null;
+    server.use(
+      http.put("/sim-control/faults", async ({ request }) => {
+        putBody = await request.json();
+        return HttpResponse.json(putBody as Record<string, unknown>);
+      }),
+    );
+
+    await renderSimulator();
+    const user = setupUser();
+
+    await screen.findByLabelText("Decline rate (0-1)", undefined, FIND_TIMEOUT);
+    await user.click(screen.getByRole("button", { name: "Disable injection" }));
+    await user.click(screen.getByRole("button", { name: "Save fault settings" }));
+
+    expect(await screen.findByText(/Fault settings saved/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
+    expect(putBody).toMatchObject({
+      decline_rate: 0,
+      timeout_rate: 0,
+      error_rate: 0,
+      settlement_drop_rate: 0,
+      settlement_duplicate_rate: 0,
+      settlement_amount_skew_minor: 0,
+    });
+  });
 });

@@ -439,6 +439,23 @@ function DemoConsole() {
               <button type="submit" className={PRIMARY_BUTTON} disabled={saveFaults.isPending}>
                 {saveFaults.isPending ? "Saving…" : "Save fault settings"}
               </button>
+              <button
+                type="button"
+                className={`${BUTTON} ml-2`}
+                onClick={() =>
+                  setFaultEdits((edits) => ({
+                    ...edits,
+                    decline_rate: 0,
+                    timeout_rate: 0,
+                    error_rate: 0,
+                    settlement_drop_rate: 0,
+                    settlement_duplicate_rate: 0,
+                    settlement_amount_skew_minor: 0,
+                  }))
+                }
+              >
+                Disable injection
+              </button>
             </div>
           </form>
         )}
