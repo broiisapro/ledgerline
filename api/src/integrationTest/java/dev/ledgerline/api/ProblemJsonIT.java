@@ -58,8 +58,11 @@ class ProblemJsonIT extends PostgresIT {
 
     @Test
     void mutatingPathsAnswer501TooAndEveryRequestGetsItsOwnId() throws Exception {
+        // since the idempotency filter (FR-1.18) a mutating POST carries its Idempotency-Key; these
+        // two requests keep distinct keys so both reach the stub instead of replaying each other
         String first = mockMvc.perform(post("/v1/ledger/transfers")
                         .header(HttpHeaders.AUTHORIZATION, authorization)
+                        .header("Idempotency-Key", "problem-json-first")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isNotImplemented())
@@ -68,6 +71,7 @@ class ProblemJsonIT extends PostgresIT {
 
         String second = mockMvc.perform(post("/v1/ledger/transfers")
                         .header(HttpHeaders.AUTHORIZATION, authorization)
+                        .header("Idempotency-Key", "problem-json-second")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isNotImplemented())
