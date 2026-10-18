@@ -21,6 +21,7 @@ import dev.ledgerline.core.PostingRequest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -102,7 +103,7 @@ class MerchantBalancesIT extends PostgresIT {
     void encumberedFundsLowerAvailabilityButNotPosted() throws Exception {
         fund(10_000, CurrencyCode.CAD);
         Account balance = requireAccount(MerchantBalances.MERCHANT_BALANCE_CODE, CurrencyCode.CAD);
-        holds.place(merchant.merchantId(), balance.id(), 2_000, CurrencyCode.CAD, java.util.Optional.empty(),
+        holds.place(merchant.merchantId(), balance.id(), 2_000, CurrencyCode.CAD, Optional.empty(),
                 "payout hold");
 
         mockMvc.perform(get("/v1/balances")
