@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.function.LongConsumer;
 
 /**
@@ -31,6 +32,12 @@ import java.util.function.LongConsumer;
  * {@link LedgerOp}s, keeps the model the predictions and invariants are checked against (per
  * account: the POSTED, PENDING and ENCUMBERED sums recomputed from the postings the ledger
  * accepted), and counts the operations a run has performed.
+ *
+ * <p>When the {@link LedgerUnderTest} exposes a reference implementation, every operation is run
+ * against both sides: the outcomes must be identical, and the invariant checker compares the two
+ * implementations' balances, trial balances and entries after every step (the FR-1.25 differential
+ * check the Postgres tier uses). Accounts and entries are referenced by their index in creation
+ * order, because each implementation mints its own ids.
  *
  * <p>The model is deliberately independent of the ledger's own projections: the invariant checker
  * compares the ledger's balances with these recomputed sums after every step, so a bug in the
@@ -48,22 +55,33 @@ public final class LedgerSession {
     static final String UNKNOWN_ACCOUNT_ID = "acct_zzzzzzzzzzzzzzzzzzzzzzzzzz";
 
     private final LedgerService ledger;
+    private final LedgerService reference;
     private final LongConsumer operations;
     private final List<ModelAccount> accounts = new ArrayList<>();
     private final Map<AccountId, ModelAccount> accountsById = new LinkedHashMap<>();
+    private final Map<AccountId, Integer> referenceAccountIndexes = new LinkedHashMap<>();
     private final List<ModelEntry> entries = new ArrayList<>();
     private final Map<EntryId, Integer> entryIndexes = new LinkedHashMap<>();
+    private final List<EntryId> referenceEntryIds = new ArrayList<>();
+    private final Map<EntryId, Integer> referenceEntryIndexes = new LinkedHashMap<>();
     private final Set<Integer> reversedEntryIndexes = new LinkedHashSet<>();
     private final Set<AccountId> forcedOverdrawn = new LinkedHashSet<>();
     private int accountCodes;
 
-    public LedgerSession(LedgerService ledger, LongConsumer operations) {
-        this.ledger = Objects.requireNonNull(ledger, "ledger");
+    public LedgerSession(LedgerUnderTest underTest, LongConsumer operations) {
+        Objects.requireNonNull(underTest, "underTest");
+        this.ledger = underTest.ledger();
+        this.reference = underTest.reference().orElse(null);
         this.operations = Objects.requireNonNull(operations, "operations");
     }
 
     public LedgerService ledger() {
         return ledger;
+    }
+
+    /** The differential reference, when the under-test exposes one. */
+    public Optional<LedgerService> reference() {
+        return Optional.ofNullable(reference);
     }
 
     /** Executes one operation and checks every invariant that must hold after the step. */
@@ -82,13 +100,18 @@ public final class LedgerSession {
     }
 
     private StepResult createAccount(LedgerOp.CreateAccount op) {
-        String code = "coa_" + (++accountCodes);
-        Account account = ledger.createAccount(new NewAccount(code, op.type(), op.currency(), "property " + code,
-                op.overdraftLimitMinor(), Map.of()));
+        NewAccount request = new NewAccount("coa_" + (++accountCodes), op.type(), op.currency(),
+                "property coa_" + accountCodes, op.overdraftLimitMinor(), Map.of());
+        Account account = ledger.createAccount(request);
         operations.accept(1);
-        ModelAccount model = new ModelAccount(accounts.size(), account);
+        Account referenceAccount = reference == null ? null : reference.createAccount(request);
+        ModelAccount model = new ModelAccount(accounts.size(), account,
+                referenceAccount == null ? null : referenceAccount.id());
         accounts.add(model);
         accountsById.put(account.id(), model);
+        if (referenceAccount != null) {
+            referenceAccountIndexes.put(referenceAccount.id(), model.index());
+        }
         return new StepResult(op, null, null, null);
     }
 
@@ -96,9 +119,10 @@ public final class LedgerSession {
         RejectionCode expected = expectedRejection(op);
         StepResult.PreState before = expected == null ? null : StepResult.PreState.capture(this);
         operations.accept(1);
-        PostResult result = ledger.post(request(op));
+        PostResult result = ledger.post(request(op, false));
+        JournalEntry referenceEntry = runOnReference(() -> reference.post(request(op, true)), result, op);
         if (result instanceof PostResult.Posted posted) {
-            record(posted.entry());
+            record(posted.entry(), referenceEntry);
         }
         return new StepResult(op, result, expected, before);
     }
@@ -111,28 +135,97 @@ public final class LedgerSession {
         StepResult.PreState before = expected == null ? null : StepResult.PreState.capture(this);
         operations.accept(1);
         PostResult result = ledger.reverse(target.id(), op.reason());
+        JournalEntry referenceEntry = runOnReference(
+                () -> reference.reverse(referenceEntryIds.get(op.entryIndex()), op.reason()), result, op);
         if (result instanceof PostResult.Posted posted) {
-            record(posted.entry());
+            record(posted.entry(), referenceEntry);
         }
         return new StepResult(op, result, expected, before);
     }
 
-    private EntryRequest request(LedgerOp.Post op) {
+    /**
+     * Runs the same operation against the reference, when there is one, asserting both sides
+     * observed the same outcome. Returns the reference's stored entry for a posted op.
+     */
+    private JournalEntry runOnReference(Callable<PostResult> referenceCall,
+                                        PostResult primaryResult, LedgerOp op) {
+        if (reference == null) {
+            return null;
+        }
+        PostResult referenceResult;
+        try {
+            referenceResult = referenceCall.call();
+        } catch (Exception failure) {
+            throw new AssertionError("the reference rejected " + op + " with an exception: " + failure, failure);
+        }
+        assertSameOutcome(primaryResult, referenceResult, op);
+        return referenceResult instanceof PostResult.Posted posted ? posted.entry() : null;
+    }
+
+    private static void assertSameOutcome(PostResult primary, PostResult reference, LedgerOp op) {
+        if (primary instanceof PostResult.Posted primaryPosted
+                && reference instanceof PostResult.Posted referencePosted) {
+            if (primaryPosted.overdrawnByForcedEntry() != referencePosted.overdrawnByForcedEntry()) {
+                throw new AssertionError("the two implementations disagree on overdrawnByForcedEntry for " + op);
+            }
+            return;
+        }
+        if (primary instanceof PostResult.Rejected primaryRejected
+                && reference instanceof PostResult.Rejected referenceRejected) {
+            if (primaryRejected.code() != referenceRejected.code()) {
+                throw new AssertionError("the two implementations rejected " + op + " differently: "
+                        + primaryRejected.code() + " vs " + referenceRejected.code());
+            }
+            return;
+        }
+        throw new AssertionError("the two implementations disagree on the outcome of " + op + ": "
+                + primary + " vs " + reference);
+    }
+
+    private EntryRequest request(LedgerOp.Post op, boolean referenceSide) {
         List<PostingRequest> postings = op.postings().stream()
-                .map(posting -> new PostingRequest(accountId(posting.accountIndex()), posting.amountMinor(),
-                        posting.currency(), posting.layer()))
+                .map(posting -> new PostingRequest(accountId(posting.accountIndex(), referenceSide),
+                        posting.amountMinor(), posting.currency(), posting.layer()))
                 .toList();
         Optional<EntryId> reverses = op.reversesEntryIndex() == LedgerOp.NO_REVERSAL
                 ? Optional.empty()
-                : Optional.of(entries.get(op.reversesEntryIndex()).id());
+                : Optional.of(entryId(op.reversesEntryIndex(), referenceSide));
         return new EntryRequest(op.type(), op.description(), postings, reverses, Map.of());
     }
 
-    private AccountId accountId(int accountIndex) {
+    private AccountId accountId(int accountIndex, boolean referenceSide) {
         if (accountIndex == LedgerOp.UNKNOWN_ACCOUNT) {
             return AccountId.of(UNKNOWN_ACCOUNT_ID);
         }
-        return accounts.get(accountIndex).id();
+        return referenceSide ? accounts.get(accountIndex).referenceId() : accounts.get(accountIndex).id();
+    }
+
+    private EntryId entryId(int entryIndex, boolean referenceSide) {
+        return referenceSide ? referenceEntryIds.get(entryIndex) : entries.get(entryIndex).id();
+    }
+
+    /** The model index of a stored account; used to normalise entries for the differential check. */
+    int accountIndex(AccountId id, boolean referenceSide) {
+        Integer index = referenceSide ? referenceAccountIndexes.get(id) : primaryAccountIndex(id);
+        if (index == null) {
+            throw new AssertionError("unknown account " + id + " on the "
+                    + (referenceSide ? "reference" : "primary") + " side");
+        }
+        return index;
+    }
+
+    /** The model index of a stored entry; used to compare reversal links for the differential check. */
+    Integer entryIndex(EntryId id, boolean referenceSide) {
+        return referenceSide ? referenceEntryIndexes.get(id) : entryIndexes.get(id);
+    }
+
+    EntryId referenceEntryId(int entryIndex) {
+        return referenceEntryIds.get(entryIndex);
+    }
+
+    private Integer primaryAccountIndex(AccountId id) {
+        ModelAccount account = accountsById.get(id);
+        return account == null ? null : account.index();
     }
 
     /** The outcome the model predicts for a post whose command did not declare one. */
@@ -178,10 +271,14 @@ public final class LedgerSession {
     }
 
     /** Records a posted entry in the model: projections, entry list and the reversal link. */
-    private void record(JournalEntry entry) {
+    private void record(JournalEntry entry, JournalEntry referenceEntry) {
         ModelEntry model = new ModelEntry(entries.size(), entry.id(), entry.type(), entry.forced(), entry.postings());
         entries.add(model);
         entryIndexes.put(entry.id(), model.index());
+        if (referenceEntry != null) {
+            referenceEntryIds.add(referenceEntry.id());
+            referenceEntryIndexes.put(referenceEntry.id(), model.index());
+        }
         for (Posting posting : entry.postings()) {
             accountsById.get(posting.accountId()).apply(posting.layer(), posting.amountMinor());
         }
@@ -286,13 +383,15 @@ public final class LedgerSession {
 
         private final int index;
         private final Account account;
+        private final AccountId referenceId;
         private long postedMinor;
         private long pendingDeltaMinor;
         private long encumberedMinor;
 
-        private ModelAccount(int index, Account account) {
+        private ModelAccount(int index, Account account, AccountId referenceId) {
             this.index = index;
             this.account = account;
+            this.referenceId = referenceId;
         }
 
         void apply(Layer layer, long amount) {
@@ -309,6 +408,11 @@ public final class LedgerSession {
 
         public AccountId id() {
             return account.id();
+        }
+
+        /** The id the reference implementation minted for this account; null without a reference. */
+        public AccountId referenceId() {
+            return referenceId;
         }
 
         public Account account() {
