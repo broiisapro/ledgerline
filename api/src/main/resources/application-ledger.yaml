@@ -2,7 +2,9 @@
 # edit the same YAML (decision A10); imported by application.yaml.
 ledgerline:
   ledger:
-    # retry:
-    #   base-delay-ms: 5
-    #   max-delay-ms: 200
-    #   max-attempts: 8
+    # Optimistic-concurrency retry (FR-1.17): full-jitter exponential backoff, base 5 ms, cap 200 ms,
+    # at most 8 attempts in total. Defaults live in ConcurrencyRetryPolicy; keys here override them.
+    retry:
+      base-delay-ms: 5
+      max-delay-ms: 200
+      max-attempts: 8
