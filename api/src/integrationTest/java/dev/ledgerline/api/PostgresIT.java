@@ -27,6 +27,9 @@ import org.testcontainers.utility.MountableFile;
         "ledgerline.outbox.relay.enabled=false",
         "ledgerline.webhooks.dispatcher.enabled=false",
         "ledgerline.payments.recovery.enabled=false",
+        // Decision K28: every cached test context holds its own pool and the one container's
+        // connection budget is finite, so integration pools are capped instead of defaulting to 10.
+        "spring.datasource.hikari.maximum-pool-size=4",
 })
 public abstract class PostgresIT {
 
