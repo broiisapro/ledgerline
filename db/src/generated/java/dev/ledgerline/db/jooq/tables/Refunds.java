@@ -117,6 +117,11 @@ public class Refunds extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> CREATED_AT = createField(DSL.name("created_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("now()"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
 
+    /**
+     * The column <code>refunds.failure_code</code>.
+     */
+    public final TableField<Record, String> FAILURE_CODE = createField(DSL.name("failure_code"), SQLDataType.CLOB, this, "");
+
     private Refunds(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
