@@ -50,6 +50,26 @@ final class ReconJson {
         return JSON.writeValueAsString(side);
     }
 
+    /** The run report as the canonical object of the {@code reconciliation.completed} event. */
+    static Map<String, Object> runObject(ReconRun run) {
+        Map<String, Object> object = new LinkedHashMap<>();
+        object.put("id", run.id());
+        object.put("settlement_date", run.settlementDate().toString());
+        object.put("status", run.status());
+        object.put("started_at", run.startedAt().toString());
+        if (run.completedAt() != null) {
+            object.put("completed_at", run.completedAt().toString());
+        }
+        object.put("matched_count", run.matchedCount());
+        object.put("breaks_count", run.breaksCount());
+        Map<String, Object> byType = new LinkedHashMap<>();
+        for (ReconBreakType type : ReconBreakType.values()) {
+            byType.put(type.jsonName(), run.breaksByType().getOrDefault(type, 0));
+        }
+        object.put("breaks_by_type", byType);
+        return object;
+    }
+
     /** The {@code breaks_by_type} summary of a completed run. */
     static String summary(Map<ReconBreakType, Integer> breaksByType) {
         Map<String, Object> summary = new LinkedHashMap<>();
@@ -91,19 +111,26 @@ final class ReconJson {
     }
 
     /** The facts both sides of a stored break carry, flattened for the view and the CSV export. */
-    record Sides(String recordType, String idempotencyKey, CurrencyCode currency,
-                 Long settlementGrossMinor, Long ledgerGrossMinor, String entryId) {
+    record Sides(String recordType, String idempotencyKey, String ledgerlineObjectId, CurrencyCode currency,
+                 Long settlementGrossMinor, Long ledgerGrossMinor, Long processorFeeMinor, Long netMinor,
+                 String occurredAt, String entryId) {
 
         static Sides read(JSONB settlementSide, JSONB ledgerSide) {
             JsonNode settlement = node(settlementSide);
             JsonNode ledger = node(ledgerSide);
             String recordType = settlement == null ? text(ledger, "record_type") : text(settlement, "record_type");
             String idempotencyKey = settlement == null ? null : text(settlement, "idempotency_key");
+            String ledgerlineObjectId = settlement == null ? text(ledger, "object_id")
+                    : text(settlement, "ledgerline_object_id");
+            if (ledgerlineObjectId == null && ledger != null) {
+                ledgerlineObjectId = text(ledger, "object_id");
+            }
             String currencyName = settlement == null ? text(ledger, "currency") : text(settlement, "currency");
-            return new Sides(recordType, idempotencyKey,
+            return new Sides(recordType, idempotencyKey, ledgerlineObjectId,
                     currencyName == null ? null : CurrencyCode.valueOf(currencyName),
                     longValue(settlement, "gross_minor"), longValue(ledger, "gross_minor"),
-                    ledger == null ? null : text(ledger, "entry_id"));
+                    longValue(settlement, "processor_fee_minor"), longValue(settlement, "net_minor"),
+                    text(settlement, "occurred_at"), ledger == null ? null : text(ledger, "entry_id"));
         }
     }
 
