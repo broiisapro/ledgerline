@@ -2,7 +2,12 @@ package dev.ledgerline.api.sim;
 
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.api.processor.ProcessorProperties;
+import dev.ledgerline.api.recon.FutureSettlementDateException;
+import dev.ledgerline.api.recon.ReconBreakType;
+import dev.ledgerline.api.recon.ReconRun;
+import dev.ledgerline.api.recon.ReconciliationService;
 import java.time.Clock;
+import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,18 +18,40 @@ import org.springframework.context.annotation.Configuration;
  * deployment has no demo surface at all and the paths answer {@code 404}.
  *
  * <p>The console follows the processor mode: embedded mode controls the in-process engine's
- * faults directly, HTTP mode forwards to the simulator service. {@code SettlementRun} is the
- * reconciliation seam: {@code 501} until Epic 05's service lands, then the adapter bean.
+ * faults directly, HTTP mode forwards to the simulator service. {@code SettlementRun} adapts
+ * Epic 05's {@code ReconciliationService}, so the console's settlement button runs the real
+ * reconciliation and reports how many settlement records the file held.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "ledgerline.sim", name = "enabled", havingValue = "true")
 public class SimControlConfiguration {
 
     @Bean
-    public SettlementRun settlementRun() {
+    public SettlementRun settlementRun(ReconciliationService reconciliation) {
         return date -> {
-            throw new UnsupportedOperationException("reconciliation is not implemented yet");
+            ReconRun run;
+            try {
+                run = reconciliation.run(date);
+            } catch (FutureSettlementDateException future) {
+                // the console's contract documents 400 for a bad request
+                throw new IllegalArgumentException(future.getMessage());
+            }
+            return new SettlementRun.Result(run.settlementDate(), recordsWritten(run));
         };
+    }
+
+    /**
+     * The settlement records the run imported: every file record is classified exactly once as a
+     * match or as {@code MISSING_IN_LEDGER}, {@code DUPLICATE} or {@code AMOUNT_MISMATCH}. A
+     * {@code MISSING_IN_SETTLEMENT} break is a ledger item with no file record, so it does not
+     * count here.
+     */
+    private static int recordsWritten(ReconRun run) {
+        int breakRecords = run.breaksByType().entrySet().stream()
+                .filter(entry -> entry.getKey() != ReconBreakType.MISSING_IN_SETTLEMENT)
+                .mapToInt(Map.Entry::getValue)
+                .sum();
+        return run.matchedCount() + breakRecords;
     }
 
     @Bean

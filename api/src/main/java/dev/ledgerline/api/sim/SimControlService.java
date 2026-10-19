@@ -16,7 +16,7 @@ import java.time.LocalDate;
  * mode, forwards the same advance to the simulator service first so the processor's clock moves
  * with it. In embedded mode the processor engine was built with the api's clock bean, so one move
  * covers both. {@code /sim-control/settlement/run} delegates to {@link SettlementRun}, which
- * answers {@code 501 not_implemented} until reconciliation (Epic 05) lands.
+ * adapts Epic 05's reconciliation.
  */
 public final class SimControlService {
 

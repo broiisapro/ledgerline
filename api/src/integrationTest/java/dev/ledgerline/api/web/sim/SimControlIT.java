@@ -32,6 +32,8 @@ import dev.ledgerline.sim.SimClock;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -208,12 +210,28 @@ class SimControlIT extends PostgresIT {
     }
 
     @Test
-    void settlementRunAnswers501UntilReconciliationLands() throws Exception {
+    void settlementRunRunsReconciliationAndReportsTheRecordsTheFileHeld() throws Exception {
+        LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+
         mockMvc.perform(withSession(post("/sim-control/settlement/run"), session)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"settlement_date\":\"2026-10-17\"}"))
-                .andExpect(status().isNotImplemented())
-                .andExpect(jsonPath("$.code").value("not_implemented"));
+                        .content("{\"settlement_date\":\"" + today + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settlement_date").value(today.toString()))
+                // no charges happened on this date, so the settlement file is the header alone
+                .andExpect(jsonPath("$.records_written").value(0))
+                .andExpect(ContractValidation.valid());
+    }
+
+    @Test
+    void aFutureSettlementDateIsABadRequest() throws Exception {
+        LocalDate tomorrow = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).plusDays(1);
+
+        mockMvc.perform(withSession(post("/sim-control/settlement/run"), session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"settlement_date\":\"" + tomorrow + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_request"));
     }
 
     @Test
