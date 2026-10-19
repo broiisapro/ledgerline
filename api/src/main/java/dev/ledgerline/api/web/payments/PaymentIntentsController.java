@@ -2,6 +2,10 @@ package dev.ledgerline.api.web.payments;
 
 import dev.ledgerline.api.auth.CurrentMerchant;
 import dev.ledgerline.api.common.MerchantId;
+import dev.ledgerline.api.idempotency.IdempotencyContext;
+import dev.ledgerline.api.idempotency.IdempotencyManaged;
+import dev.ledgerline.api.ledger.MerchantLedgers;
+import dev.ledgerline.api.payments.PaymentConfirmations;
 import dev.ledgerline.api.payments.PaymentIntent;
 import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.core.Cursor;
@@ -9,8 +13,11 @@ import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.Page;
 import dev.ledgerline.core.PiState;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -18,6 +25,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,20 +37,33 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Payment intents (FR-1.10, FR-1.11): create, read, list and cancel. Every response is the canonical
- * (LATEST) object; the versioning advice renders it down to the request's version. Mutating requests
- * are wrapped by the idempotency filter in its default mode (there is no external call here), so
- * effect and stored response commit together.
+ * Payment intents (FR-1.10, FR-1.11): create, read, list, cancel and confirm.
+ *
+ * <p>The first four responses are canonical (LATEST) objects the versioning advice renders down to
+ * the request's version. Confirm is {@link IdempotencyManaged}: the handler owns tx1, the processor
+ * call and tx2 (decision K12), renders the response itself at the request's version and completes
+ * the idempotency record inside tx2, so the effect, the event and the stored response commit
+ * together (FR-1.18, FR-1.19).
  */
 @RestController
 @RequestMapping("/v1/payment_intents")
 public class PaymentIntentsController {
 
     private final PaymentIntents intents;
+    private final PaymentConfirmations confirmations;
+    private final MerchantLedgers ledgers;
+    private final IdempotencyContext idempotencyContext;
+    private final PaymentResponseRenderer responses;
     private final CurrentMerchant currentMerchant;
 
-    public PaymentIntentsController(PaymentIntents intents, CurrentMerchant currentMerchant) {
+    public PaymentIntentsController(PaymentIntents intents, PaymentConfirmations confirmations,
+            MerchantLedgers ledgers, IdempotencyContext idempotencyContext, PaymentResponseRenderer responses,
+            CurrentMerchant currentMerchant) {
         this.intents = intents;
+        this.confirmations = confirmations;
+        this.ledgers = ledgers;
+        this.idempotencyContext = idempotencyContext;
+        this.responses = responses;
         this.currentMerchant = currentMerchant;
     }
 
@@ -93,6 +115,31 @@ public class PaymentIntentsController {
         return PaymentIntentResponse.from(intents.cancel(merchant, id, request == null ? null : request.reason()));
     }
 
+    /**
+     * {@code POST /v1/payment_intents/{id}/confirm} (FR-1.11, FR-1.12). Managed idempotency, the
+     * two-transaction flow: tx1 records {@code processing} and the attempt, the charge runs outside
+     * any transaction, and tx2 records the outcome, posts the capture entry, moves the intent and
+     * stores the byte-exact response.
+     */
+    @IdempotencyManaged
+    @PostMapping("/{id}/confirm")
+    public ResponseEntity<byte[]> confirm(@PathVariable String id,
+            @Valid @RequestBody ConfirmPaymentIntentRequest request) {
+        MerchantId merchant = currentMerchant.require();
+        PaymentConfirmations.ConfirmCommand command = new PaymentConfirmations.ConfirmCommand(
+                request.paymentMethod(), request.cardExpMonth(), request.cardExpYear(), request.cardCvc());
+        PaymentConfirmations.ChargeAttempt attempt = confirmations.begin(merchant, id, command);
+        PaymentConfirmations.ChargeCall call = confirmations.charge(attempt);
+        return ledgers.inRetryingTransaction(() -> {
+            PaymentIntent finished = confirmations.finish(attempt, call);
+            byte[] body = responses.render("PaymentIntent", PaymentIntentResponse.from(finished),
+                    currentMerchant.apiVersion());
+            return idempotencyContext.complete(ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body));
+        });
+    }
+
     private static PiState parseState(String status) {
         return PiState.fromWire(status)
                 .orElseThrow(() -> new IllegalArgumentException("unknown payment intent state: " + status));
@@ -119,6 +166,12 @@ public class PaymentIntentsController {
 
     /** The contract's {@code CancelPaymentIntentRequest}. */
     public record CancelPaymentIntentRequest(@Size(max = 500) String reason) {
+    }
+
+    /** The contract's {@code ConfirmPaymentIntentRequest}. */
+    public record ConfirmPaymentIntentRequest(@NotBlank String paymentMethod,
+            @Min(1) @Max(12) Integer cardExpMonth, Integer cardExpYear,
+            @Pattern(regexp = "\\d{3,4}") String cardCvc) {
     }
 
     /**
