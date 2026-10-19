@@ -274,7 +274,11 @@ class ReconciliationRepository {
         }
         items.addAll(charges.values());
         for (Record row : dsl.selectFrom(REFUNDS)
-                .where(REFUNDS.STATUS.eq("succeeded")
+                // an approved refund is the one the rail accepted and the ledger posted: the
+                // payments flow leaves its status pending until a later phase, so the processor
+                // reference and the entry are what identify it
+                .where(REFUNDS.PROCESSOR_REF.isNotNull()
+                        .and(REFUNDS.ENTRY_ID.isNotNull())
                         .and(REFUNDS.CREATED_AT.ge(start))
                         .and(REFUNDS.CREATED_AT.lt(end)))
                 .orderBy(REFUNDS.CREATED_AT.asc())
@@ -343,15 +347,20 @@ class ReconciliationRepository {
                 .fetchOne();
     }
 
-    /** The succeeded refund the record names, by processor reference then by attempt key. */
+    /**
+     * The approved refund the record names, by processor reference then by attempt key. The
+     * payments flow keeps an approved refund's status {@code pending} until a later phase, so the
+     * presence of the rail's reference and of the posted entry, not the status word, is what says
+     * the refund exists at the processor.
+     */
     Optional<LedgerItem> findRefund(String processorRef, String idempotencyKey) {
         Record row = dsl.selectFrom(REFUNDS)
-                .where(REFUNDS.STATUS.eq("succeeded").and(REFUNDS.PROCESSOR_REF.eq(processorRef)))
+                .where(REFUNDS.PROCESSOR_REF.eq(processorRef).and(REFUNDS.ENTRY_ID.isNotNull()))
                 .fetchOne();
         if (row == null && idempotencyKey != null && !idempotencyKey.isBlank()) {
             row = dsl.selectFrom(REFUNDS
                     .join(PROCESSOR_ATTEMPTS).on(PROCESSOR_ATTEMPTS.OBJECT_ID.eq(REFUNDS.ID)))
-                    .where(REFUNDS.STATUS.eq("succeeded")
+                    .where(REFUNDS.ENTRY_ID.isNotNull()
                             .and(PROCESSOR_ATTEMPTS.KIND.eq("refund"))
                             .and(PROCESSOR_ATTEMPTS.PROCESSOR_IDEMPOTENCY_KEY.eq(idempotencyKey)))
                     .fetchOne();
