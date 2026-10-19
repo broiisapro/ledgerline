@@ -10,11 +10,14 @@ import dev.ledgerline.core.CurrencyCode;
  *
  * @param objectType one of {@code payment_intent}, {@code refund}, {@code payout}, {@code dispute},
  *     {@code dispute_reversal}
+ * @param platformFeeMinor the merchant_balance / fee_revenue split of a charge capture (FR-1.12);
+ *     zero for every other object type
  * @param settled whether the item already has its settlement recorded, which makes a second record
  *     for it a DUPLICATE
  */
 record LedgerItem(String objectType, String objectId, String merchantId, String processorRef,
-                  CurrencyCode currency, long grossMinor, String entryId, boolean settled) {
+                  CurrencyCode currency, long grossMinor, long platformFeeMinor, String entryId,
+                  boolean settled) {
 
     /** The key that identifies this item when matching records to the ledger. */
     String key() {

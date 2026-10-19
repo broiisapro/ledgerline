@@ -121,6 +121,27 @@ class ReconciliationRepository {
         return id;
     }
 
+    /**
+     * Marks a charge settled under the settled-entry-column guard (FR-1.12). A zero-row update
+     * means another writer settled the intent first; the caller turns that into a retried run.
+     */
+    boolean settleCharge(String paymentIntentId, String entryId) {
+        return dsl.update(PAYMENT_INTENTS)
+                .set(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID, entryId)
+                .where(PAYMENT_INTENTS.ID.eq(paymentIntentId))
+                .and(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID.isNull())
+                .execute() == 1;
+    }
+
+    /** Marks a refund settled under the same conditional-update guard. */
+    boolean settleRefund(String refundId, String entryId) {
+        return dsl.update(REFUNDS)
+                .set(REFUNDS.SETTLEMENT_ENTRY_ID, entryId)
+                .where(REFUNDS.ID.eq(refundId))
+                .and(REFUNDS.SETTLEMENT_ENTRY_ID.isNull())
+                .execute() == 1;
+    }
+
     /** Records the entry the settlement record was matched to, the one verdict set once per row. */
     void markRecordMatched(String recordId, String entryId) {
         dsl.update(SETTLEMENT_RECORDS)
@@ -224,7 +245,7 @@ class ReconciliationRepository {
             charges.putIfAbsent(objectId, new LedgerItem("payment_intent", objectId,
                     row.get(PAYMENT_INTENTS.MERCHANT_ID), row.get(PROCESSOR_ATTEMPTS.PROCESSOR_REF),
                     CurrencyCode.valueOf(row.get(PAYMENT_INTENTS.CURRENCY)),
-                    capturedGross(row), row.get(PAYMENT_INTENTS.CAPTURE_ENTRY_ID),
+                    capturedGross(row), platformFee(row), row.get(PAYMENT_INTENTS.CAPTURE_ENTRY_ID),
                     row.get(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID) != null));
         }
         items.addAll(charges.values());
@@ -236,7 +257,7 @@ class ReconciliationRepository {
                 .fetch()) {
             items.add(new LedgerItem("refund", row.get(REFUNDS.ID), row.get(REFUNDS.MERCHANT_ID),
                     row.get(REFUNDS.PROCESSOR_REF), CurrencyCode.valueOf(row.get(REFUNDS.CURRENCY)),
-                    row.get(REFUNDS.AMOUNT_MINOR), row.get(REFUNDS.ENTRY_ID),
+                    row.get(REFUNDS.AMOUNT_MINOR), 0L, row.get(REFUNDS.ENTRY_ID),
                     row.get(REFUNDS.SETTLEMENT_ENTRY_ID) != null));
         }
         for (Record row : dsl.selectFrom(PAYOUTS)
@@ -247,7 +268,7 @@ class ReconciliationRepository {
                 .fetch()) {
             items.add(new LedgerItem("payout", row.get(PAYOUTS.ID), row.get(PAYOUTS.MERCHANT_ID),
                     row.get(PAYOUTS.PROCESSOR_REF), CurrencyCode.valueOf(row.get(PAYOUTS.CURRENCY)),
-                    row.get(PAYOUTS.AMOUNT_MINOR), row.get(PAYOUTS.ENTRY_ID), false));
+                    row.get(PAYOUTS.AMOUNT_MINOR), 0L, row.get(PAYOUTS.ENTRY_ID), false));
         }
         for (Record row : dsl.selectFrom(DISPUTES)
                 .where(DISPUTES.OPENED_AT.ge(start).and(DISPUTES.OPENED_AT.lt(end)))
@@ -255,7 +276,7 @@ class ReconciliationRepository {
                 .fetch()) {
             items.add(new LedgerItem("dispute", row.get(DISPUTES.ID), row.get(DISPUTES.MERCHANT_ID),
                     row.get(DISPUTES.PROCESSOR_DISPUTE_REF), CurrencyCode.valueOf(row.get(DISPUTES.CURRENCY)),
-                    row.get(DISPUTES.AMOUNT_MINOR), row.get(DISPUTES.OPENED_ENTRY_ID), false));
+                    row.get(DISPUTES.AMOUNT_MINOR), 0L, row.get(DISPUTES.OPENED_ENTRY_ID), false));
         }
         for (Record row : dsl.selectFrom(DISPUTES)
                 .where(DISPUTES.STATUS.eq("won")
@@ -265,7 +286,7 @@ class ReconciliationRepository {
                 .fetch()) {
             items.add(new LedgerItem("dispute_reversal", row.get(DISPUTES.ID), row.get(DISPUTES.MERCHANT_ID),
                     row.get(DISPUTES.PROCESSOR_DISPUTE_REF), CurrencyCode.valueOf(row.get(DISPUTES.CURRENCY)),
-                    row.get(DISPUTES.AMOUNT_MINOR), row.get(DISPUTES.RESOLUTION_ENTRY_ID), false));
+                    row.get(DISPUTES.AMOUNT_MINOR), 0L, row.get(DISPUTES.RESOLUTION_ENTRY_ID), false));
         }
         return items;
     }
@@ -283,7 +304,7 @@ class ReconciliationRepository {
         return Optional.of(new LedgerItem("payment_intent", row.get(PAYMENT_INTENTS.ID),
                 row.get(PAYMENT_INTENTS.MERCHANT_ID), row.get(PROCESSOR_ATTEMPTS.PROCESSOR_REF),
                 CurrencyCode.valueOf(row.get(PAYMENT_INTENTS.CURRENCY)), capturedGross(row),
-                row.get(PAYMENT_INTENTS.CAPTURE_ENTRY_ID),
+                platformFee(row), row.get(PAYMENT_INTENTS.CAPTURE_ENTRY_ID),
                 row.get(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID) != null));
     }
 
@@ -317,7 +338,7 @@ class ReconciliationRepository {
     private static LedgerItem refundItem(Record row) {
         return new LedgerItem("refund", row.get(REFUNDS.ID), row.get(REFUNDS.MERCHANT_ID),
                 row.get(REFUNDS.PROCESSOR_REF), CurrencyCode.valueOf(row.get(REFUNDS.CURRENCY)),
-                row.get(REFUNDS.AMOUNT_MINOR), row.get(REFUNDS.ENTRY_ID),
+                row.get(REFUNDS.AMOUNT_MINOR), 0L, row.get(REFUNDS.ENTRY_ID),
                 row.get(REFUNDS.SETTLEMENT_ENTRY_ID) != null);
     }
 
@@ -336,7 +357,7 @@ class ReconciliationRepository {
         }
         return row == null ? Optional.empty() : Optional.of(new LedgerItem("payout", row.get(PAYOUTS.ID),
                 row.get(PAYOUTS.MERCHANT_ID), row.get(PAYOUTS.PROCESSOR_REF),
-                CurrencyCode.valueOf(row.get(PAYOUTS.CURRENCY)), row.get(PAYOUTS.AMOUNT_MINOR),
+                CurrencyCode.valueOf(row.get(PAYOUTS.CURRENCY)), row.get(PAYOUTS.AMOUNT_MINOR), 0L,
                 row.get(PAYOUTS.ENTRY_ID), false));
     }
 
@@ -353,7 +374,7 @@ class ReconciliationRepository {
         }
         return Optional.of(new LedgerItem(reversal ? "dispute_reversal" : "dispute",
                 row.get(DISPUTES.ID), row.get(DISPUTES.MERCHANT_ID), row.get(DISPUTES.PROCESSOR_DISPUTE_REF),
-                CurrencyCode.valueOf(row.get(DISPUTES.CURRENCY)), row.get(DISPUTES.AMOUNT_MINOR),
+                CurrencyCode.valueOf(row.get(DISPUTES.CURRENCY)), row.get(DISPUTES.AMOUNT_MINOR), 0L,
                 reversal ? row.get(DISPUTES.RESOLUTION_ENTRY_ID) : row.get(DISPUTES.OPENED_ENTRY_ID), false));
     }
 
@@ -361,6 +382,12 @@ class ReconciliationRepository {
     private static long capturedGross(Record row) {
         long captured = row.get(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR);
         return captured > 0 ? captured : row.get(PAYMENT_INTENTS.AMOUNT_MINOR);
+    }
+
+    /** The platform fee booked by the capture (FR-1.12), zero when the intent has no split yet. */
+    private static long platformFee(Record row) {
+        Long fee = row.get(PAYMENT_INTENTS.FEE_MINOR);
+        return fee == null ? 0L : fee;
     }
 
     static OffsetDateTime offsetDateTime(Instant instant) {
