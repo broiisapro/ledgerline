@@ -1,6 +1,7 @@
 package dev.ledgerline.api.recon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -230,7 +231,10 @@ class ReconciliationRunIT extends PostgresIT {
         assertEquals(dispute.resolutionEntryId(),
                 matchedEntry(run.id(), dispute.processorRef(), "DISPUTE_REVERSAL"));
         assertEquals(payout.entryId(), matchedEntry(run.id(), payout.processorRef(), "PAYOUT"));
-        assertEquals(charge.captureEntryId(), matchedEntry(run.id(), charge.processorRef(), "CHARGE"));
+        String chargeMatched = matchedEntry(run.id(), charge.processorRef(), "CHARGE");
+        assertNotNull(chargeMatched, "the charge is settled by a new SETTLEMENT entry");
+        assertNotEquals(charge.captureEntryId(), chargeMatched,
+                "the matched entry of a settled charge is its settlement entry, not the capture");
     }
 
     private String matchedEntry(String runId, String processorRef, String recordType) {

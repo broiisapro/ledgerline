@@ -1,16 +1,28 @@
 package dev.ledgerline.api.recon;
 
 import dev.ledgerline.api.auth.NotFoundException;
+import dev.ledgerline.api.common.MerchantId;
+import dev.ledgerline.api.ledger.ConcurrencyConflictException;
+import dev.ledgerline.api.ledger.LedgerAccounts;
 import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.processor.ProcessorClient;
+import dev.ledgerline.core.Account;
+import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.Cursor;
+import dev.ledgerline.core.EntryRequest;
+import dev.ledgerline.core.EntryType;
+import dev.ledgerline.core.Layer;
 import dev.ledgerline.core.Page;
+import dev.ledgerline.core.PostResult;
+import dev.ledgerline.core.PostingRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -50,16 +62,24 @@ public class ReconciliationService {
     static final String DISPUTE_REVERSAL = "DISPUTE_REVERSAL";
     static final String PAYOUT = "PAYOUT";
 
+    /** The chart-of-accounts codes the settlement entries touch (FR-1.1, decision K31). */
+    static final String PROCESSOR_RECEIVABLE = "processor_receivable";
+    static final String MERCHANT_BALANCE = "merchant_balance";
+    static final String FEE_REVENUE = "fee_revenue";
+    static final String PROCESSOR_COST = "processor_cost";
+
     private final ProcessorClient processor;
     private final ReconciliationRepository repository;
     private final MerchantLedgers ledgers;
+    private final LedgerAccounts accounts;
     private final Clock clock;
 
     public ReconciliationService(ProcessorClient processor, ReconciliationRepository repository,
-            MerchantLedgers ledgers, Clock clock) {
+            MerchantLedgers ledgers, LedgerAccounts accounts, Clock clock) {
         this.processor = Objects.requireNonNull(processor, "processor");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
+        this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -113,7 +133,7 @@ public class ReconciliationService {
             if (classification.type() == null) {
                 matched++;
                 representedItems.add(classification.item().key());
-                rememberMatch(recordId, classification);
+                settleMatch(runId, settlementDate, record, recordId, classification);
             } else {
                 counts.merge(classification.type(), 1, Integer::sum);
                 if (classification.item() != null) {
@@ -231,12 +251,112 @@ public class ReconciliationService {
     }
 
     /**
-     * Records what a matched record was matched to. The settlement work of FR-1.12 posts the
-     * PENDING to POSTED entry here and links the record to that entry (issue #96); until then the
-     * record links to the entry the record matched, which is what the break report shows.
+     * Settles one matched record (FR-1.12, decision K31): a matched {@code CHARGE} gets one
+     * {@code SETTLEMENT} entry that negates the capture's PENDING postings and writes equal POSTED
+     * postings plus the processor's own fee, a matched {@code REFUND} gets the entry that moves its
+     * PENDING postings to POSTED, and {@code DISPUTE}, {@code DISPUTE_REVERSAL} and {@code PAYOUT}
+     * are matched without new entries.
+     *
+     * <p>The settled-entry column is written with a conditional update
+     * ({@code WHERE settlement_entry_id IS NULL}); a zero-row update means another writer settled
+     * the item between the read and the write, so the whole run transaction retries and reclassifies
+     * the record as a {@code DUPLICATE}. The entry posted just before the failed update rolls back
+     * with the transaction, which is what keeps a re-run from ever double-posting.
      */
-    private void rememberMatch(String recordId, Classification classification) {
-        repository.markRecordMatched(recordId, classification.item().entryId());
+    private void settleMatch(String runId, LocalDate settlementDate, ProcessorClient.SettlementRecord record,
+            String recordId, Classification classification) {
+        LedgerItem item = classification.item();
+        String linkedEntry = item.entryId();
+        switch (record.recordType()) {
+            case CHARGE -> {
+                String entryId = postChargeSettlement(item, record, runId, settlementDate);
+                if (!repository.settleCharge(item.objectId(), entryId)) {
+                    throw new ConcurrencyConflictException("payment intent " + item.objectId()
+                            + " was settled by another writer; the reconciliation run must be retried");
+                }
+                linkedEntry = entryId;
+            }
+            case REFUND -> {
+                String entryId = postRefundSettlement(item, record, runId, settlementDate);
+                if (!repository.settleRefund(item.objectId(), entryId)) {
+                    throw new ConcurrencyConflictException("refund " + item.objectId()
+                            + " was settled by another writer; the reconciliation run must be retried");
+                }
+                linkedEntry = entryId;
+            }
+            default -> {
+                // DISPUTE, DISPUTE_REVERSAL and PAYOUT settle without new entries (K31)
+            }
+        }
+        repository.markRecordMatched(recordId, linkedEntry);
+    }
+
+    /** The settlement entry of a charge: PENDING negated, POSTED copies, plus the processor fee. */
+    private String postChargeSettlement(LedgerItem item, ProcessorClient.SettlementRecord record,
+            String runId, LocalDate settlementDate) {
+        CurrencyCode currency = item.currency();
+        long gross = item.grossMinor();
+        long platformFee = item.platformFeeMinor();
+        long net = Math.subtractExact(gross, platformFee);
+        long processorFee = record.processorFeeMinor();
+        Account receivable = account(item.merchantId(), PROCESSOR_RECEIVABLE, currency);
+        Account balance = account(item.merchantId(), MERCHANT_BALANCE, currency);
+        Account feeRevenue = account(item.merchantId(), FEE_REVENUE, currency);
+        List<PostingRequest> postings = new ArrayList<>(List.of(
+                new PostingRequest(receivable.id(), Math.negateExact(gross), currency, Layer.PENDING),
+                new PostingRequest(balance.id(), net, currency, Layer.PENDING),
+                new PostingRequest(feeRevenue.id(), platformFee, currency, Layer.PENDING),
+                new PostingRequest(receivable.id(), gross, currency, Layer.POSTED),
+                new PostingRequest(balance.id(), Math.negateExact(net), currency, Layer.POSTED),
+                new PostingRequest(feeRevenue.id(), Math.negateExact(platformFee), currency, Layer.POSTED)));
+        if (processorFee > 0) {
+            Account processorCost = account(item.merchantId(), PROCESSOR_COST, currency);
+            postings.add(new PostingRequest(processorCost.id(), processorFee, currency, Layer.POSTED));
+            postings.add(new PostingRequest(receivable.id(), Math.negateExact(processorFee), currency,
+                    Layer.POSTED));
+        }
+        return postSettlement(item, postings, record, runId, settlementDate);
+    }
+
+    /** The settlement entry of a refund: its PENDING postings are negated and written POSTED. */
+    private String postRefundSettlement(LedgerItem item, ProcessorClient.SettlementRecord record,
+            String runId, LocalDate settlementDate) {
+        CurrencyCode currency = item.currency();
+        long amount = item.grossMinor();
+        Account receivable = account(item.merchantId(), PROCESSOR_RECEIVABLE, currency);
+        Account balance = account(item.merchantId(), MERCHANT_BALANCE, currency);
+        List<PostingRequest> postings = List.of(
+                new PostingRequest(balance.id(), Math.negateExact(amount), currency, Layer.PENDING),
+                new PostingRequest(receivable.id(), amount, currency, Layer.PENDING),
+                new PostingRequest(balance.id(), amount, currency, Layer.POSTED),
+                new PostingRequest(receivable.id(), Math.negateExact(amount), currency, Layer.POSTED));
+        return postSettlement(item, postings, record, runId, settlementDate);
+    }
+
+    private String postSettlement(LedgerItem item, List<PostingRequest> postings,
+            ProcessorClient.SettlementRecord record, String runId, LocalDate settlementDate) {
+        EntryRequest request = new EntryRequest(EntryType.SETTLEMENT, "settlement of " + record.recordType()
+                + " " + record.processorRef(), postings, Optional.empty(), Map.of(
+                        "reconciliation_run", runId,
+                        "settlement_date", settlementDate.toString(),
+                        "record_type", record.recordType(),
+                        "processor_ref", item.processorRef() == null ? record.processorRef() : item.processorRef()));
+        // the PENDING funds are already encumbered by the capture; the settlement must not be
+        // rejectable by the FR-1.6 guard, exactly as a hold release is not
+        PostResult result = ledgers.engineForMerchant(new MerchantId(item.merchantId()))
+                .postWithoutFundsGuard(request);
+        if (result instanceof PostResult.Posted posted) {
+            return posted.entry().id().value();
+        }
+        PostResult.Rejected rejected = (PostResult.Rejected) result;
+        throw new IllegalStateException("the settlement entry of " + record.processorRef() + " was rejected: "
+                + rejected.code() + " " + rejected.detail());
+    }
+
+    private Account account(String merchantId, String code, CurrencyCode currency) {
+        return accounts.findByCode(new MerchantId(merchantId), code, currency)
+                .orElseThrow(() -> new IllegalStateException("the chart of accounts is missing " + code
+                        + " " + currency + " for merchant " + merchantId));
     }
 
     /** What happened to one record: the break type, or {@code null} when the record matched. */
