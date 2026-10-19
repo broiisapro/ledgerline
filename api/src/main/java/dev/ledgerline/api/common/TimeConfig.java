@@ -1,5 +1,7 @@
 package dev.ledgerline.api.common;
 
+import dev.ledgerline.api.sim.SimControlProperties;
+import dev.ledgerline.sim.SimClock;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,12 +13,18 @@ import org.springframework.context.annotation.Configuration;
  * point-in-time balances, the simulated clock in demo mode and every time-dependent test possible
  * (FR-1.4, FR-1.7, PRD section 5). An ArchUnit rule fails the build if any other class calls
  * {@code Instant.now()}, {@code LocalDate.now()} or {@code Clock.systemUTC()} directly.
+ *
+ * <p>In demo mode the clock is a {@link SimClock} wrapping the system clock, so
+ * {@code POST /sim-control/clock/advance} moves business time for the ledger and for the
+ * processor together — in embedded mode the engine holds this same bean — while the process keeps
+ * running in real time; workers and schedulers read this clock and therefore observe the advance.
  */
 @Configuration(proxyBeanMethods = false)
 public class TimeConfig {
 
     @Bean
-    public Clock clock() {
-        return Clock.systemUTC();
+    public Clock clock(SimControlProperties sim) {
+        Clock system = Clock.systemUTC();
+        return sim.enabled() ? new SimClock(system) : system;
     }
 }
