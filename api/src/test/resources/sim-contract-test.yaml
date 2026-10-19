@@ -34,4 +34,5 @@ processor-sim:
     dispute-open-ms: 50
     dispute-resolve-ms: 50
     payout-ms: 50
-    timeout-hold-ms: 500
+    # above the adapter's 1 s read timeout, with headroom for a loaded CI runner
+    timeout-hold-ms: 2000

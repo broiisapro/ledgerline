@@ -13,17 +13,19 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * The contract, run against the HTTP adapter with a real {@link SimHttpApp} on a random port. The
- * app's config is pinned ({@code sim-contract-test.yaml}: clock start, small delays, a 1s timeout
+ * app's config is pinned ({@code sim-contract-test.yaml}: clock start, small delays, a 2s timeout
  * hold) and the JDK/JPA autoconfigurations are excluded because the api's test classpath also
  * carries the database and security starters.
  *
- * <p>The adapter's read timeout (250 ms) is well below the simulator's timeout hold (1 s), so the
+ * <p>The adapter's read timeout (1 s) stays below the simulator's timeout hold (2 s), so the
  * timeout card looks like a timeout to the caller while the simulator records the charge; the
- * server is pre-warmed so a cold dispatch cannot masquerade as a timeout.
+ * server is pre-warmed so a cold dispatch cannot masquerade as a timeout. The margin also has to
+ * survive a loaded CI runner (decision K27: one core, shared with the agents), where the previous
+ * 250 ms budget timed out ordinary calls.
  */
 class HttpProcessorClientTest extends ProcessorClientContractTest {
 
-    private static final Duration READ_TIMEOUT = Duration.ofMillis(250);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(1);
 
     private static ConfigurableApplicationContext simulator;
     private static SimClock clock;

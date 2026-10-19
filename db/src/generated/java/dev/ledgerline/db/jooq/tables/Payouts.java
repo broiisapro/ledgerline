@@ -121,6 +121,11 @@ public class Payouts extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("now()"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
 
+    /**
+     * The column <code>payouts.paid_at</code>.
+     */
+    public final TableField<Record, OffsetDateTime> PAID_AT = createField(DSL.name("paid_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
     private Payouts(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -244,7 +249,7 @@ public class Payouts extends TableImpl<Record> {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("payouts_amount_minor_check"), "((amount_minor > 0))", true),
             Internal.createCheck(this, DSL.name("payouts_currency_check"), "((currency = ANY (ARRAY['CAD'::bpchar, 'USD'::bpchar, 'EUR'::bpchar, 'JPY'::bpchar])))", true),
-            Internal.createCheck(this, DSL.name("payouts_status_check"), "((status = ANY (ARRAY['pending'::text, 'paid'::text, 'failed'::text])))", true)
+            Internal.createCheck(this, DSL.name("payouts_status_check"), "((status = ANY (ARRAY['pending'::text, 'in_transit'::text, 'paid'::text, 'failed'::text])))", true)
         );
     }
 

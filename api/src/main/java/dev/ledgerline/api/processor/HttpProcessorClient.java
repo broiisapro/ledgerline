@@ -130,8 +130,11 @@ public final class HttpProcessorClient implements ProcessorClient {
         ProcessorTransactions.ensureNoTransaction();
         Response response;
         try {
+            // object_id fills the payout event's object_id (the settlement row's ledgerline_object_id
+            // in embedded mode), so the feed can match the event to the payout in both modes
             response = call("POST", "/sim/v1/payouts", processorIdempotencyKey, new PayoutBody(
-                    request.amountMinor(), request.currency(), request.merchantRef()));
+                    request.amountMinor(), request.currency(), request.merchantRef(), request.payoutId(),
+                    request.merchantRef()));
         } catch (ProcessorClientException transport) {
             return new PayoutOutcome.Unknown(transport.errorClass());
         }
@@ -255,7 +258,8 @@ public final class HttpProcessorClient implements ProcessorClient {
     private record RefundBody(long amountMinor, CurrencyCode currency, String chargeRef) {
     }
 
-    private record PayoutBody(long amountMinor, CurrencyCode currency, String destinationRef) {
+    private record PayoutBody(long amountMinor, CurrencyCode currency, String destinationRef, String objectId,
+                              String merchantRef) {
     }
 
     private record ResultBody(String processorRef, String outcome, Long processorFeeMinor, String declineCode,
