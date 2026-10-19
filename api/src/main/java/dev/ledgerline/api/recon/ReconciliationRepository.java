@@ -208,6 +208,30 @@ class ReconciliationRepository {
                 .toList();
     }
 
+    /** One CSV export row per break: the settlement file's columns plus the classification. */
+    List<ReconBreakCsvRow> breakCsvRows(String runId) {
+        LocalDate settlementDate = dsl.select(RECON_RUNS.SETTLEMENT_DATE).from(RECON_RUNS)
+                .where(RECON_RUNS.ID.eq(runId)).fetchOne(RECON_RUNS.SETTLEMENT_DATE);
+        return dsl.selectFrom(RECON_BREAKS)
+                .where(RECON_BREAKS.RUN_ID.eq(runId))
+                .orderBy(RECON_BREAKS.ID.asc())
+                .fetch()
+                .stream()
+                .map(row -> {
+                    ReconJson.Sides sides = ReconJson.readSides(row.get(RECON_BREAKS.SETTLEMENT_SIDE),
+                            row.get(RECON_BREAKS.LEDGER_SIDE));
+                    Long gross = sides.settlementGrossMinor() != null ? sides.settlementGrossMinor()
+                            : sides.ledgerGrossMinor();
+                    return new ReconBreakCsvRow(row.get(RECON_BREAKS.TYPE), settlementDate, sides.recordType(),
+                            row.get(RECON_BREAKS.PROCESSOR_REF), sides.idempotencyKey(),
+                            row.get(RECON_BREAKS.LEDGER_OBJECT_ID) != null
+                                    ? row.get(RECON_BREAKS.LEDGER_OBJECT_ID) : sides.ledgerlineObjectId(),
+                            sides.currency() == null ? null : sides.currency().name(), gross,
+                            sides.processorFeeMinor(), sides.netMinor(), sides.occurredAt());
+                })
+                .toList();
+    }
+
     /** The settlement record that matched this processor reference in another run, if any. */
     Optional<PreviousMatch> previousMatch(String recordType, String processorRef, String currentRunId) {
         Record row = dsl.select(SETTLEMENT_RECORDS.PROCESSOR_FEE_MINOR, SETTLEMENT_RECORDS.GROSS_MINOR,
@@ -419,9 +443,11 @@ class ReconciliationRepository {
     private static ReconBreak break_(Record row) {
         ReconJson.Sides sides = ReconJson.readSides(row.get(RECON_BREAKS.SETTLEMENT_SIDE),
                 row.get(RECON_BREAKS.LEDGER_SIDE));
+        String ledgerlineObjectId = row.get(RECON_BREAKS.LEDGER_OBJECT_ID) != null
+                ? row.get(RECON_BREAKS.LEDGER_OBJECT_ID) : sides.ledgerlineObjectId();
         return new ReconBreak(row.get(RECON_BREAKS.ID), row.get(RECON_BREAKS.RUN_ID),
                 ReconBreakType.valueOf(row.get(RECON_BREAKS.TYPE)), sides.recordType(),
-                row.get(RECON_BREAKS.PROCESSOR_REF), sides.idempotencyKey(), row.get(RECON_BREAKS.LEDGER_OBJECT_ID),
+                row.get(RECON_BREAKS.PROCESSOR_REF), sides.idempotencyKey(), ledgerlineObjectId,
                 sides.currency(), sides.settlementGrossMinor(), sides.ledgerGrossMinor(),
                 row.get(RECON_BREAKS.DETAIL), sides.entryId());
     }
@@ -474,4 +500,5 @@ class ReconciliationRepository {
     /** What a prior run's matched record says about the same processor reference. */
     record PreviousMatch(long grossMinor, long processorFeeMinor, CurrencyCode currency, String entryId) {
     }
+
 }

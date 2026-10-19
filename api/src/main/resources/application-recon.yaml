@@ -1,4 +1,9 @@
 # Reconciliation configuration (workstream F, Epic 05, FR-1.24).
 ledgerline:
   recon:
+    scheduler:
+      # the daily run wakes up on a fixed delay and reconciles the previous UTC business date once
+      # the injected clock has passed 06:00 UTC; disabled by the integration-test base class
+      enabled: true
+      poll-interval-ms: 30000
     # schedule-cron: "0 0 6 * * *"

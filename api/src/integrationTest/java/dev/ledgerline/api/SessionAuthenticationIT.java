@@ -84,12 +84,12 @@ class SessionAuthenticationIT extends PostgresIT {
     void aSessionAuthenticatesV1Requests() throws Exception {
         AuthTestSupport.LoggedIn session = auth.login(mockMvc, merchant);
 
-        mockMvc.perform(get("/v1/reconciliation/runs"))
+        mockMvc.perform(get("/v1/money_requests"))
                 .andExpect(status().isUnauthorized());
 
-        // the reconciliation endpoints are stubs until their epic; reaching the 501 proves the
-        // session authenticated the request
-        mockMvc.perform(withSession(get("/v1/reconciliation/runs"), session))
+        // the money-request endpoints are a later phase; reaching the 501 proves the session
+        // authenticated the request
+        mockMvc.perform(withSession(get("/v1/money_requests"), session))
                 .andExpect(status().isNotImplemented());
     }
 
@@ -122,7 +122,7 @@ class SessionAuthenticationIT extends PostgresIT {
 
     @Test
     void bearerRequestsAreNotSubjectToCsrf() throws Exception {
-        mockMvc.perform(post("/v1/reconciliation/runs")
+        mockMvc.perform(post("/v1/money_requests")
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization())
                         .header("Idempotency-Key", "ik_test_no_csrf")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -134,7 +134,7 @@ class SessionAuthenticationIT extends PostgresIT {
     void anUnknownVersionHeaderOnASessionIs400() throws Exception {
         AuthTestSupport.LoggedIn session = auth.login(mockMvc, merchant);
 
-        mockMvc.perform(withSession(get("/v1/reconciliation/runs"), session)
+        mockMvc.perform(withSession(get("/v1/money_requests"), session)
                         .header("Ledgerline-Version", "1999-01-01"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("unknown_api_version"));

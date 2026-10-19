@@ -5,6 +5,8 @@ import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.LedgerAccounts;
 import dev.ledgerline.api.ledger.MerchantLedgers;
+import dev.ledgerline.api.outbox.DomainEvent;
+import dev.ledgerline.api.outbox.EventPublisher;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.core.Account;
 import dev.ledgerline.core.CurrencyCode;
@@ -22,15 +24,18 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * The reconciliation job of FR-1.24. {@link #run(LocalDate)} fetches the processor's settlement
@@ -72,28 +77,54 @@ public class ReconciliationService {
     private final ReconciliationRepository repository;
     private final MerchantLedgers ledgers;
     private final LedgerAccounts accounts;
+    private final EventPublisher events;
+    private final MeterRegistry metrics;
     private final Clock clock;
 
     public ReconciliationService(ProcessorClient processor, ReconciliationRepository repository,
-            MerchantLedgers ledgers, LedgerAccounts accounts, Clock clock) {
+            MerchantLedgers ledgers, LedgerAccounts accounts, EventPublisher events, MeterRegistry metrics,
+            Clock clock) {
         this.processor = Objects.requireNonNull(processor, "processor");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
+        this.events = Objects.requireNonNull(events, "events");
+        this.metrics = Objects.requireNonNull(metrics, "metrics");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     /** Reconciles one UTC business date and answers with the run report. */
     public ReconRun run(LocalDate settlementDateUtc) {
+        ProcessorClient.SettlementFile file = fetch(settlementDateUtc);
+        return ledgers.inRetryingTransaction(() -> apply(settlementDateUtc, file));
+    }
+
+    /**
+     * Validates the date against the injected clock and fetches the file, outside any transaction
+     * (FR-1.19). A handler with its own idempotency-managed transaction boundary calls this first
+     * and then {@link #apply(LocalDate, ProcessorClient.SettlementFile)} inside it.
+     */
+    public ProcessorClient.SettlementFile fetch(LocalDate settlementDateUtc) {
         Objects.requireNonNull(settlementDateUtc, "settlementDateUtc");
         LocalDate businessDate = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (settlementDateUtc.isAfter(businessDate)) {
             throw new FutureSettlementDateException("`settlement_date` " + settlementDateUtc
                     + " is after the current business date " + businessDate + ".");
         }
-        // FR-1.19: the processor call happens before the transaction that records its result.
-        ProcessorClient.SettlementFile file = processor.settlement(settlementDateUtc);
-        return ledgers.inRetryingTransaction(() -> reconcile(settlementDateUtc, file));
+        return processor.settlement(settlementDateUtc);
+    }
+
+    /**
+     * The reconciliation transaction body: the caller owns the transaction (and its retries) and
+     * the fetched file, which must not be fetched inside a transaction. Re-running a completed date
+     * answers with the stored report and posts nothing.
+     */
+    public ReconRun apply(LocalDate settlementDateUtc, ProcessorClient.SettlementFile file) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("apply owns no transaction; the caller must wrap it in one "
+                    + "(or call run(...), which does)");
+        }
+        return reconcile(settlementDateUtc, file);
     }
 
     /** The stored run with this id, if any. */
@@ -112,6 +143,12 @@ public class ReconciliationService {
         return repository.listBreaks(runId, type, cursor, limit);
     }
 
+    /** A run's breaks as the documented RFC 4180 CSV export. */
+    public String breaksCsv(String runId) {
+        requireRun(runId);
+        return ReconCsv.write(repository.breakCsvRows(runId));
+    }
+
     private ReconRun reconcile(LocalDate settlementDate, ProcessorClient.SettlementFile file) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String runId = repository.claimRun(settlementDate, file.sha256(), now);
@@ -125,6 +162,7 @@ public class ReconciliationService {
         Map<ReconBreakType, Integer> counts = ReconJson.emptyCounts();
         Set<String> seenReferences = new HashSet<>();
         Set<String> representedItems = new HashSet<>();
+        Set<String> merchants = new LinkedHashSet<>();
         int matched = 0;
         int recordNo = 0;
         for (ProcessorClient.SettlementRecord record : file.records()) {
@@ -133,13 +171,15 @@ public class ReconciliationService {
             if (classification.type() == null) {
                 matched++;
                 representedItems.add(classification.item().key());
+                merchants.add(classification.item().merchantId());
                 settleMatch(runId, settlementDate, record, recordId, classification);
             } else {
-                counts.merge(classification.type(), 1, Integer::sum);
+                countBreak(counts, classification.type());
                 if (classification.item() != null) {
                     // the record named a ledger item even though it is a break: the item has its
                     // record and must not also be reported as MISSING_IN_SETTLEMENT
                     representedItems.add(classification.item().key());
+                    merchants.add(classification.item().merchantId());
                 }
                 repository.insertBreak(runId, recordId, classification.type(), record.processorRef(),
                         classification.item() == null ? null : classification.item().objectId(),
@@ -152,15 +192,41 @@ public class ReconciliationService {
             if (representedItems.contains(item.key())) {
                 continue;
             }
-            counts.merge(ReconBreakType.MISSING_IN_SETTLEMENT, 1, Integer::sum);
+            countBreak(counts, ReconBreakType.MISSING_IN_SETTLEMENT);
+            merchants.add(item.merchantId());
             repository.insertBreak(runId, null, ReconBreakType.MISSING_IN_SETTLEMENT, item.processorRef(),
                     item.objectId(), null, ReconJson.ledgerSide(item), missingInSettlementDetail(item));
         }
         repository.completeRun(runId, matched, counts, ReconJson.summary(counts), now);
         ReconRun completed = repository.findRun(runId)
                 .orElseThrow(() -> new IllegalStateException("the completed run " + runId + " disappeared"));
+        publishCompleted(completed, merchants, now);
         LOG.info("reconciled {} run {}: matched={} breaks={}", settlementDate, runId, matched, completed.breaksCount());
         return completed;
+    }
+
+    /**
+     * Counts one classified break and increments {@code ledgerline.recon.breaks{type}} (FR-1.24's
+     * metric). Replays do not re-run the classifier, so the counter counts what was classified,
+     * never the same break twice.
+     */
+    private void countBreak(Map<ReconBreakType, Integer> counts, ReconBreakType type) {
+        counts.merge(type, 1, Integer::sum);
+        metrics.counter("ledgerline.recon.breaks", "type", type.name()).increment();
+    }
+
+    /**
+     * Publishes {@code reconciliation.completed} to every merchant the run touched: events are
+     * scoped to a merchant, and a run is a platform-wide operation, so one event per represented
+     * merchant (with the run report as {@code data.object}) is the shape a merchant's webhook
+     * endpoint can subscribe to. A run over an empty file touches no merchant and emits none.
+     */
+    private void publishCompleted(ReconRun run, Set<String> merchants, Instant occurredAt) {
+        Map<String, Object> canonical = ReconJson.runObject(run);
+        for (String merchantId : merchants) {
+            events.publish(new DomainEvent("reconciliation.completed", "reconciliation_run", run.id(),
+                    new MerchantId(merchantId), canonical, occurredAt));
+        }
     }
 
     private Optional<LedgerItem> findLedgerItem(ProcessorClient.SettlementRecord record) {
