@@ -8,6 +8,7 @@ import dev.ledgerline.db.jooq.DefaultSchema;
 import dev.ledgerline.db.jooq.Indexes;
 import dev.ledgerline.db.jooq.Keys;
 import dev.ledgerline.db.jooq.tables.JournalEntries.JournalEntriesPath;
+import dev.ledgerline.db.jooq.tables.ReconBreaks.ReconBreaksPath;
 import dev.ledgerline.db.jooq.tables.ReconRuns.ReconRunsPath;
 
 import java.time.LocalDate;
@@ -132,6 +133,11 @@ public class SettlementRecords extends TableImpl<Record> {
      */
     public final TableField<Record, String> MATCHED_ENTRY_ID = createField(DSL.name("matched_entry_id"), SQLDataType.CLOB, this, "");
 
+    /**
+     * The column <code>settlement_records.record_no</code>.
+     */
+    public final TableField<Record, Integer> RECORD_NO = createField(DSL.name("record_no"), SQLDataType.INTEGER, this, "");
+
     private SettlementRecords(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -201,7 +207,7 @@ public class SettlementRecords extends TableImpl<Record> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.SETTLEMENT_RECORDS_DATE_IDX, Indexes.SETTLEMENT_RECORDS_REF_IDX, Indexes.SETTLEMENT_RECORDS_RUN_IDX);
+        return Arrays.asList(Indexes.SETTLEMENT_RECORDS_DATE_IDX, Indexes.SETTLEMENT_RECORDS_REF_IDX, Indexes.SETTLEMENT_RECORDS_RUN_IDX, Indexes.SETTLEMENT_RECORDS_RUN_RECORD_NO_IDX);
     }
 
     @Override
@@ -238,10 +244,23 @@ public class SettlementRecords extends TableImpl<Record> {
         return _reconRuns;
     }
 
+    private transient ReconBreaksPath _reconBreaks;
+
+    /**
+     * Get the implicit to-many join path to the <code>recon_breaks</code> table
+     */
+    public ReconBreaksPath reconBreaks() {
+        if (_reconBreaks == null)
+            _reconBreaks = new ReconBreaksPath(this, null, Keys.RECON_BREAKS__RECON_BREAKS_RECORD_ID_FKEY.getInverseKey());
+
+        return _reconBreaks;
+    }
+
     @Override
     public List<Check<Record>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("settlement_records_currency_check"), "((currency = ANY (ARRAY['CAD'::bpchar, 'USD'::bpchar, 'EUR'::bpchar, 'JPY'::bpchar])))", true),
+            Internal.createCheck(this, DSL.name("settlement_records_record_no_check"), "(((record_no IS NULL) OR (record_no >= 0)))", true),
             Internal.createCheck(this, DSL.name("settlement_records_record_type_check"), "((record_type = ANY (ARRAY['CHARGE'::text, 'REFUND'::text, 'DISPUTE'::text, 'DISPUTE_REVERSAL'::text, 'PAYOUT'::text])))", true)
         );
     }
