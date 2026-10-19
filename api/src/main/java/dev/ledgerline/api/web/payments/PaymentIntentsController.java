@@ -8,6 +8,7 @@ import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.payments.PaymentConfirmations;
 import dev.ledgerline.api.payments.PaymentIntent;
 import dev.ledgerline.api.payments.PaymentIntents;
+import dev.ledgerline.api.payments.PaymentTimeline;
 import dev.ledgerline.core.Cursor;
 import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.Page;
@@ -51,16 +52,18 @@ public class PaymentIntentsController {
 
     private final PaymentIntents intents;
     private final PaymentConfirmations confirmations;
+    private final PaymentTimeline timeline;
     private final MerchantLedgers ledgers;
     private final IdempotencyContext idempotencyContext;
     private final PaymentResponseRenderer responses;
     private final CurrentMerchant currentMerchant;
 
     public PaymentIntentsController(PaymentIntents intents, PaymentConfirmations confirmations,
-            MerchantLedgers ledgers, IdempotencyContext idempotencyContext, PaymentResponseRenderer responses,
-            CurrentMerchant currentMerchant) {
+            PaymentTimeline timeline, MerchantLedgers ledgers, IdempotencyContext idempotencyContext,
+            PaymentResponseRenderer responses, CurrentMerchant currentMerchant) {
         this.intents = intents;
         this.confirmations = confirmations;
+        this.timeline = timeline;
         this.ledgers = ledgers;
         this.idempotencyContext = idempotencyContext;
         this.responses = responses;
@@ -138,6 +141,17 @@ public class PaymentIntentsController {
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body));
         });
+    }
+
+    /** {@code GET /v1/payment_intents/{id}/timeline}; oldest first, cursor-paged. */
+    @GetMapping("/{id}/timeline")
+    public PaymentIntentTimelineResponse getTimeline(@PathVariable String id,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "20") int limit) {
+        MerchantId merchant = currentMerchant.require();
+        PaymentTimeline.Timeline page = timeline.timeline(merchant, id,
+                cursor == null ? Cursor.NONE : Cursor.of(cursor), limit);
+        return PaymentIntentTimelineResponse.from(id, page);
     }
 
     private static PiState parseState(String status) {
