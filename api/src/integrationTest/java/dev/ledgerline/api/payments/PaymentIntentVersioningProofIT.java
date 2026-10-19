@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -40,6 +41,7 @@ import tools.jackson.databind.ObjectMapper;
  * a delivered envelope is byte-identical to the event feed's rendering of the same event.
  */
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "ledgerline.webhooks.allow-insecure-urls=true")
 class PaymentIntentVersioningProofIT extends RefundTestBase {
 
     @Autowired

@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -36,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * cursor-paged, tenant-scoped.
  */
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "ledgerline.webhooks.allow-insecure-urls=true")
 class PaymentIntentTimelineIT extends RefundTestBase {
 
     @Autowired
