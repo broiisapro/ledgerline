@@ -238,3 +238,70 @@ jobs:
           pnpm -r typecheck
           pnpm -r test
           pnpm -r build
+
+  # End-to-end tests against the compose stack (Epic 08, #102). The stack is heavy and CI runs on
+  # one single-core runner (decision K27), so the job starts only when the PR has the `run-e2e`
+  # label or touched docker/, compose.yaml, dashboard/e2e/ or .github/; otherwise every heavy step
+  # is skipped and the job concludes successfully. It is not a required check yet (H1): the `e2e`
+  # name is added to the ruleset only after it has reported on a later PR.
+  e2e:
+    name: e2e
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 45
+    steps:
+      - name: Check out with the base branch history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Decide whether the compose stack is needed
+        id: scope
+        shell: bash
+        env:
+          RUN_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "${RUN_LABEL}" = "true" ]; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          if printf '%s\n' "${changed}" | grep -qE '^(docker/|compose\.yaml|dashboard/e2e/|\.github/)'; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+            echo "no docker/, compose.yaml, dashboard/e2e/ or .github/ change and no run-e2e label: skipping the stack"
+          fi
+      - name: Start the compose stack
+        if: steps.scope.outputs.run == 'true'
+        shell: bash
+        env:
+          PROJECT: ll-${{ github.run_id }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          base=$(( 20000 + (${GITHUB_RUN_ID} % 20000) ))
+          export LEDGERLINE_DB_PORT=$(( base + 1 ))
+          export LEDGERLINE_API_PORT="${base}"
+          export LEDGERLINE_SIM_PORT=$(( base + 2 ))
+          export LEDGERLINE_WEBHOOK_SINK_PORT=$(( base + 3 ))
+          docker compose -p "${PROJECT}" up -d --build --wait
+          echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}" >> "${GITHUB_ENV}"
+      - name: Run Playwright against the stack
+        if: steps.scope.outputs.run == 'true'
+        shell: bash
+        env:
+          LEDGERLINE_E2E_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          eval "$(fnm env)"
+          fnm use
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm -C dashboard exec playwright install chromium
+          pnpm -C dashboard test:e2e
+      - name: Tear the compose stack down
+        if: always() && steps.scope.outputs.run == 'true'
+        shell: bash
+        env:
+          PROJECT: ll-${{ github.run_id }}-${{ github.job }}
+        run: docker compose -p "${PROJECT}" down -v --remove-orphans || true
