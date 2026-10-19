@@ -133,61 +133,87 @@ public class PaymentConfirmations {
     /**
      * Transaction two: record the outcome and, on approval, the capture entry, the transition and
      * the event. Must run inside the caller's transaction, which also stores the idempotency
-     * response.
+     * response. When the recovery worker already resolved the attempt (a crash between the charge
+     * and this transaction, then a restart), the claim fails and this returns the resolved intent
+     * without posting anything.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent finish(ChargeAttempt attempt, ChargeCall call) {
+        ChargeCompletion completion = attempt.completion();
         return switch (call.outcome()) {
-            case ProcessorClient.ChargeOutcome.Approved approved -> finishApproved(attempt, approved, call.latencyMs());
-            case ProcessorClient.ChargeOutcome.Declined declined -> finishDeclined(attempt, declined, call.latencyMs());
-            case ProcessorClient.ChargeOutcome.Unknown unknown -> finishUnknown(attempt, unknown, call.latencyMs());
+            case ProcessorClient.ChargeOutcome.Approved approved ->
+                    completeApproved(completion, approved.processorRef(), approved.processorFeeMinor(),
+                            call.latencyMs());
+            case ProcessorClient.ChargeOutcome.Declined declined ->
+                    completeDeclined(completion, declined.declineCode(), call.latencyMs());
+            case ProcessorClient.ChargeOutcome.Unknown unknown ->
+                    finishUnknown(completion, unknown.errorClass(), call.latencyMs());
         };
     }
 
-    private PaymentIntent finishApproved(ChargeAttempt attempt, ProcessorClient.ChargeOutcome.Approved approved,
-            int latencyMs) {
-        Instant now = truncatedNow();
-        attempts.recordOutcome(attempt.attemptId(), "approved", approved.processorRef(),
-                approved.processorFeeMinor(), null, latencyMs, null, null, now);
+    /**
+     * Completes an attempt from the processor's recorded answer (FR-1.14): the recovery worker's
+     * path, which shares every line after the claim with the confirm flow. Returns null when the
+     * attempt was already completed — the caller must not post anything.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentIntent resolve(ChargeCompletion completion, ProcessorClient.ChargeStatus status) {
+        return switch (status.outcome()) {
+            case APPROVED -> completeApproved(completion, status.processorRef(), status.processorFeeMinor(), null);
+            case DECLINED -> completeDeclined(completion, status.declineCode(), null);
+            case PENDING, UNKNOWN -> throw new IllegalStateException(
+                    "the recovery worker only resolves approved or declined answers, got " + status.outcome());
+        };
+    }
 
-        Record merchant = dsl.selectFrom(MERCHANTS).where(MERCHANTS.ID.eq(attempt.merchant().value())).fetchOne();
-        FeeCalculator.Split split = FeeCalculator.split(attempt.amountMinor(),
+    private PaymentIntent completeApproved(ChargeCompletion completion, String processorRef, long processorFee,
+            Integer latencyMs) {
+        if (!attempts.claimCompletion(completion.attemptId(), truncatedNow())) {
+            return intents.require(completion.merchant(), completion.intentId());
+        }
+        attempts.recordResolution(completion.attemptId(), "approved", processorRef, processorFee, null, latencyMs);
+
+        Record merchant = dsl.selectFrom(MERCHANTS).where(MERCHANTS.ID.eq(completion.merchant().value())).fetchOne();
+        FeeCalculator.Split split = FeeCalculator.split(completion.amountMinor(),
                 merchant.get(MERCHANTS.FEE_BPS), merchant.get(MERCHANTS.FIXED_FEE_MINOR));
 
-        Account balance = account(attempt.merchant(), MERCHANT_BALANCE, attempt.currency());
-        Account receivable = account(attempt.merchant(), PROCESSOR_RECEIVABLE, attempt.currency());
-        Account feeRevenue = account(attempt.merchant(), FEE_REVENUE, attempt.currency());
-        EntryRequest capture = new EntryRequest(EntryType.PAYMENT_CAPTURE, "Capture of " + attempt.intentId(),
+        Account balance = account(completion.merchant(), MERCHANT_BALANCE, completion.currency());
+        Account receivable = account(completion.merchant(), PROCESSOR_RECEIVABLE, completion.currency());
+        Account feeRevenue = account(completion.merchant(), FEE_REVENUE, completion.currency());
+        EntryRequest capture = new EntryRequest(EntryType.PAYMENT_CAPTURE, "Capture of " + completion.intentId(),
                 List.of(
-                        new PostingRequest(receivable.id(), attempt.amountMinor(), attempt.currency(),
+                        new PostingRequest(receivable.id(), completion.amountMinor(), completion.currency(),
                                 Layer.PENDING),
-                        new PostingRequest(balance.id(), -split.netMinor(), attempt.currency(), Layer.PENDING),
-                        new PostingRequest(feeRevenue.id(), -split.feeMinor(), attempt.currency(), Layer.PENDING)),
-                Optional.empty(), Map.of("payment_intent_id", attempt.intentId()));
-        JournalEntry entry = posted(ledgers.forMerchant(attempt.merchant()).post(capture));
+                        new PostingRequest(balance.id(), -split.netMinor(), completion.currency(), Layer.PENDING),
+                        new PostingRequest(feeRevenue.id(), -split.feeMinor(), completion.currency(), Layer.PENDING)),
+                Optional.empty(), Map.of("payment_intent_id", completion.intentId()));
+        JournalEntry entry = posted(ledgers.forMerchant(completion.merchant()).post(capture));
 
-        intents.recordChargeApproved(attempt.intentId(), split.feeMinor(), attempt.amountMinor(),
+        intents.recordChargeApproved(completion.intentId(), split.feeMinor(), completion.amountMinor(),
                 entry.id().value());
-        return intents.transition(attempt.intentId(), PiAction.SUCCEED, "api", "Charge approved");
+        return intents.transition(completion.intentId(), PiAction.SUCCEED, "api", "Charge approved");
     }
 
-    private PaymentIntent finishDeclined(ChargeAttempt attempt, ProcessorClient.ChargeOutcome.Declined declined,
-            int latencyMs) {
-        attempts.recordOutcome(attempt.attemptId(), "declined", null, null, declined.declineCode(), latencyMs,
-                null, null, truncatedNow());
-        intents.recordChargeDeclined(attempt.intentId(), declined.declineCode());
-        return intents.transition(attempt.intentId(), PiAction.FAIL, "api",
-                "Charge declined (" + declined.declineCode() + ")");
+    private PaymentIntent completeDeclined(ChargeCompletion completion, String declineCode, Integer latencyMs) {
+        if (!attempts.claimCompletion(completion.attemptId(), truncatedNow())) {
+            return intents.require(completion.merchant(), completion.intentId());
+        }
+        attempts.recordResolution(completion.attemptId(), "declined", null, null, declineCode, latencyMs);
+        intents.recordChargeDeclined(completion.intentId(), declineCode);
+        return intents.transition(completion.intentId(), PiAction.FAIL, "api",
+                "Charge declined (" + declineCode + ")");
     }
 
-    private PaymentIntent finishUnknown(ChargeAttempt attempt, ProcessorClient.ChargeOutcome.Unknown unknown,
-            int latencyMs) {
+    private PaymentIntent finishUnknown(ChargeCompletion completion, String errorClass, int latencyMs) {
         // the intent stays processing; the recovery worker looks the charge up by the same key with
         // capped exponential backoff and never charges again (FR-1.14)
         Instant now = truncatedNow();
-        attempts.recordOutcome(attempt.attemptId(), "unknown", null, null, null, latencyMs, unknown.errorClass(),
-                now.plus(properties.recovery().initialBackoff()), null);
-        return intents.recordChargeUnknown(attempt.intentId());
+        if (!attempts.recordUnknownIfOpen(completion.attemptId(), latencyMs, errorClass,
+                now.plus(properties.recovery().initialBackoff()))) {
+            // the worker already resolved the attempt while this request was in flight
+            return intents.require(completion.merchant(), completion.intentId());
+        }
+        return intents.recordChargeUnknown(completion.intentId());
     }
 
     /**
@@ -274,6 +300,16 @@ public class PaymentConfirmations {
                                 CurrencyCode currency, String description, Map<String, String> metadata,
                                 String processorKey, int attemptNo, String attemptId,
                                 String processorPaymentMethod) {
+
+        /** The fields completion needs, without the request-scoped card material. */
+        ChargeCompletion completion() {
+            return new ChargeCompletion(intentId, merchant, amountMinor, currency, attemptId);
+        }
+    }
+
+    /** What completing an attempt needs, rebuildable from the rows by the recovery worker. */
+    public record ChargeCompletion(String intentId, MerchantId merchant, long amountMinor, CurrencyCode currency,
+                                   String attemptId) {
     }
 
     /** The processor's answer and how long the call took. */

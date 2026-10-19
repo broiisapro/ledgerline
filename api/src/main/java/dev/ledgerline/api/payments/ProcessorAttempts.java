@@ -19,8 +19,14 @@ import org.springframework.stereotype.Component;
  * deterministic idempotency key the call used. An attempt with {@code outcome='unknown'} plus a due
  * {@code next_lookup_at} is the recovery worker's queue.
  *
- * <p>Writes run in the caller's transaction: an attempt and the state change it explains commit
- * together, and the recovery worker claims its rows with {@code FOR UPDATE SKIP LOCKED}.
+ * <p><strong>Exactly-once completion.</strong> Every completion — the confirm flow's tx2 and the
+ * recovery worker's resolution — first calls {@link #claimCompletion}: a conditional
+ * {@code UPDATE … SET completed_at = ? WHERE id = ? AND completed_at IS NULL}. The row lock makes
+ * the two racers serialize, and the loser completes nothing, so a crash between the processor call
+ * and tx2 cannot produce a second capture entry when the worker resolves the same attempt.
+ *
+ * <p>Writes run in the caller's transaction, and the recovery claim uses {@code FOR UPDATE SKIP
+ * LOCKED}, so several worker instances cooperate.
  */
 @Component
 public class ProcessorAttempts {
@@ -62,25 +68,55 @@ public class ProcessorAttempts {
     }
 
     /**
-     * Records the processor's answer for an attempt. For an {@code unknown} answer {@code
-     * nextLookupAt} is when the recovery worker may look the operation up again; the attempt's
-     * {@code error_class} keeps the delivery failure even after recovery resolves the outcome.
+     * Takes the attempt for exactly-once completion. True when this caller may complete it; false
+     * when another completion (the other racer) already did, in which case the caller must not post
+     * anything.
      */
-    public void recordOutcome(String attemptId, String outcome, String processorRef, Long processorFeeMinor,
-            String declineCode, Integer latencyMs, String errorClass, Instant nextLookupAt, Instant completedAt) {
-        dsl.update(PROCESSOR_ATTEMPTS)
+    public boolean claimCompletion(String attemptId, Instant completedAt) {
+        int updated = dsl.update(PROCESSOR_ATTEMPTS)
+                .set(PROCESSOR_ATTEMPTS.COMPLETED_AT, offsetDateTime(completedAt))
+                .where(PROCESSOR_ATTEMPTS.ID.eq(attemptId).and(PROCESSOR_ATTEMPTS.COMPLETED_AT.isNull()))
+                .execute();
+        return updated > 0;
+    }
+
+    /**
+     * Records a terminal outcome for an attempt whose completion was claimed. A null
+     * {@code latencyMs} keeps the recorded latency (the recovery path must not overwrite the
+     * delivery measurement or the {@code error_class} that says the first response was lost).
+     */
+    public void recordResolution(String attemptId, String outcome, String processorRef, Long processorFeeMinor,
+            String declineCode, Integer latencyMs) {
+        var update = dsl.update(PROCESSOR_ATTEMPTS)
                 .set(PROCESSOR_ATTEMPTS.OUTCOME, outcome)
                 .set(PROCESSOR_ATTEMPTS.PROCESSOR_REF, processorRef)
                 .set(PROCESSOR_ATTEMPTS.PROCESSOR_FEE_MINOR, processorFeeMinor)
                 .set(PROCESSOR_ATTEMPTS.DECLINE_CODE, declineCode)
-                .set(PROCESSOR_ATTEMPTS.LATENCY_MS, latencyMs)
+                .set(PROCESSOR_ATTEMPTS.NEXT_LOOKUP_AT, (OffsetDateTime) null);
+        if (latencyMs != null) {
+            update = update.set(PROCESSOR_ATTEMPTS.LATENCY_MS, latencyMs);
+        }
+        update.where(PROCESSOR_ATTEMPTS.ID.eq(attemptId)).execute();
+    }
+
+    /**
+     * Records an unknown outcome, which keeps the attempt open for recovery. Returns false when the
+     * attempt was already completed (the recovery worker resolved it first) — the caller must then
+     * leave the intent alone.
+     */
+    public boolean recordUnknownIfOpen(String attemptId, Integer latencyMs, String errorClass,
+            Instant nextLookupAt) {
+        var update = dsl.update(PROCESSOR_ATTEMPTS)
+                .set(PROCESSOR_ATTEMPTS.OUTCOME, "unknown")
                 .set(PROCESSOR_ATTEMPTS.ERROR_CLASS, errorClass)
-                .set(PROCESSOR_ATTEMPTS.NEXT_LOOKUP_AT,
-                        nextLookupAt == null ? null : offsetDateTime(nextLookupAt))
-                .set(PROCESSOR_ATTEMPTS.COMPLETED_AT,
-                        completedAt == null ? null : offsetDateTime(completedAt))
-                .where(PROCESSOR_ATTEMPTS.ID.eq(attemptId))
+                .set(PROCESSOR_ATTEMPTS.NEXT_LOOKUP_AT, offsetDateTime(nextLookupAt));
+        if (latencyMs != null) {
+            update = update.set(PROCESSOR_ATTEMPTS.LATENCY_MS, latencyMs);
+        }
+        int updated = update
+                .where(PROCESSOR_ATTEMPTS.ID.eq(attemptId).and(PROCESSOR_ATTEMPTS.COMPLETED_AT.isNull()))
                 .execute();
+        return updated > 0;
     }
 
     /** One attempt row by id, for the flows that complete it in a later transaction. */

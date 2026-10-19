@@ -436,6 +436,18 @@ public class PaymentIntents {
         return new MerchantId(requireRow(id).get(PAYMENT_INTENTS.MERCHANT_ID));
     }
 
+    /**
+     * One intent by id with no merchant scoping. Only the recovery worker — a system process with no
+     * request merchant — uses this; everything request-facing goes through
+     * {@link #require(MerchantId, String)}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentIntent requireForRecovery(String id) {
+        Record row = requireRow(id);
+        MerchantId merchant = new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID));
+        return toIntent(row, refundSummary(merchant, List.of(id)).getOrDefault(id, Summary.EMPTY), processorRef(id));
+    }
+
     private Record requireRow(String id) {
         Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).fetchOne();
         if (row == null) {
