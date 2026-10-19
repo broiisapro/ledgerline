@@ -31,7 +31,7 @@ export async function apiPost<T = Record<string, unknown>>(page: Page, path: str
   const response = await page.context().request.post(path, {
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": crypto.randomUUID(),
+      "Idempotency-Key": `ik_${crypto.randomUUID()}`,
       "Ledgerline-Version": API_VERSION,
       "X-CSRF-Token": await csrfToken(page),
     },
