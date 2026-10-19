@@ -34,3 +34,9 @@ FROM (VALUES
     ) AS c (code, type)
 CROSS JOIN (VALUES ('CAD'), ('USD')) AS cur (currency)
 ON CONFLICT (merchant_id, code, currency) DO NOTHING;
+
+-- Every account has its balance projection row: LedgerService reads accounts through
+-- account_balances, so an account without one is UNKNOWN_ACCOUNT to a posting.
+INSERT INTO account_balances (account_id, currency)
+SELECT id, currency FROM accounts WHERE merchant_id = 'mch_01jz0e2edem000000000000000'
+ON CONFLICT (account_id) DO NOTHING;
