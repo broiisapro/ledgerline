@@ -1,0 +1,21 @@
+# Build context for docker/Dockerfile.* — keep it to sources.
+#
+# The api image builds the dashboard in its own stage and passes dist between stages, so build
+# outputs and the JS toolchain are never part of the context. `**/dist` would also hide a stale
+# local dashboard build, which is exactly what the image build wants: it always builds fresh.
+.git
+.github
+.gradle
+.kotlin
+**/build
+**/node_modules
+**/dist
+**/coverage
+playwright-report
+test-results
+.env
+.env.*
+.orchestration
+.worktrees
+*.log
+.DS_Store

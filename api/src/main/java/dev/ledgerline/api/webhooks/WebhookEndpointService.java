@@ -13,6 +13,7 @@ import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.versioning.ApiVersion;
 import dev.ledgerline.core.Cursor;
 import dev.ledgerline.core.Page;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -60,16 +61,20 @@ public class WebhookEndpointService {
     private final IdGenerator ids;
     private final Clock clock;
     private final WebhookSecretCipher cipher;
+    private final WebhookProperties properties;
 
-    public WebhookEndpointService(DSLContext dsl, IdGenerator ids, Clock clock, WebhookSecretCipher cipher) {
+    public WebhookEndpointService(DSLContext dsl, IdGenerator ids, Clock clock, WebhookSecretCipher cipher,
+            WebhookProperties properties) {
         this.dsl = dsl;
         this.ids = ids;
         this.clock = clock;
         this.cipher = cipher;
+        this.properties = properties;
     }
 
     /** Registers an endpoint; the returned {@code secret} is the only time it leaves the system. */
     public StoredEndpoint create(MerchantId merchant, String url, List<String> enabledEvents, ApiVersion apiVersion) {
+        validateUrl(url, properties.allowInsecureUrls());
         String id = ids.next("whe");
         String secret = WebhookSecrets.newSecret();
         OffsetDateTime now = now();
@@ -113,6 +118,9 @@ public class WebhookEndpointService {
         requireEndpoint(merchant, id);
         if (url == null && enabledEvents == null && enabled == null) {
             throw new IllegalArgumentException("at least one of url, enabled_events or enabled is required");
+        }
+        if (url != null) {
+            validateUrl(url, properties.allowInsecureUrls());
         }
         org.jooq.UpdateQuery<Record> update = dsl.updateQuery(WEBHOOK_ENDPOINTS);
         if (url != null) {
@@ -216,6 +224,27 @@ public class WebhookEndpointService {
     static void validateLimit(int limit) {
         if (limit < MIN_LIMIT || limit > MAX_LIMIT) {
             throw new IllegalArgumentException("limit must be between " + MIN_LIMIT + " and " + MAX_LIMIT);
+        }
+    }
+
+    /**
+     * The endpoint URL contract (decision K23): an absolute URL with a host, HTTPS unless
+     * {@code ledgerline.webhooks.allow-insecure-urls} is on, which compose, the demo and tests set
+     * for their local {@code http://webhook-sink:8090} receiver.
+     */
+    static void validateUrl(String url, boolean allowInsecureUrls) {
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("url must be a valid absolute URI");
+        }
+        boolean https = "https".equalsIgnoreCase(uri.getScheme());
+        boolean allowedHttp = allowInsecureUrls && "http".equalsIgnoreCase(uri.getScheme());
+        if (uri.getHost() == null || !(https || allowedHttp)) {
+            throw new IllegalArgumentException(allowInsecureUrls
+                    ? "url must be an absolute http or https URL"
+                    : "url must be an absolute https URL");
         }
     }
 

@@ -13,7 +13,7 @@ class WebhookSecretCipherTest {
 
     private static final byte[] SECRET = "a decoded signing secret".getBytes(UTF_8);
 
-    private final WebhookSecretCipher cipher = new WebhookSecretCipher(new WebhookProperties(null, null, null, null));
+    private final WebhookSecretCipher cipher = new WebhookSecretCipher(new WebhookProperties(null, null, null, null, null));
 
     @Test
     void encryptsAndDecryptsTheExactBytes() {
@@ -46,16 +46,16 @@ class WebhookSecretCipherTest {
     @Test
     void aKeyOfTheWrongLengthFailsAtStartup() {
         assertThrows(IllegalStateException.class,
-                () -> new WebhookSecretCipher(new WebhookProperties(null, "c2hvcnQ=", null, null)));
+                () -> new WebhookSecretCipher(new WebhookProperties(null, "c2hvcnQ=", null, null, null)));
         assertThrows(IllegalStateException.class,
-                () -> new WebhookSecretCipher(new WebhookProperties(null, "not base64!", null, null)));
+                () -> new WebhookSecretCipher(new WebhookProperties(null, "not base64!", null, null, null)));
     }
 
     @Test
     void aWrongKeyDoesNotDecryptSomebodyElsesValue() {
         byte[] encrypted = cipher.encrypt(SECRET);
         WebhookSecretCipher other = new WebhookSecretCipher(new WebhookProperties(null,
-                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", null, null));
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", null, null, null));
 
         assertThrows(IllegalStateException.class, () -> other.decrypt(encrypted));
         assertTrue(encrypted.length > 12, "IV || ciphertext || tag");

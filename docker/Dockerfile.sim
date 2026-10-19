@@ -1,0 +1,23 @@
+# Ledgerline processor-sim image: the simulated card processor and bank rail as its own HTTP
+# service (FR-1.13). Compose runs it next to the api, which reaches it through
+# LEDGERLINE_PROCESSOR_MODE=http.
+#
+# Build from the repository root:
+#   docker build -f docker/Dockerfile.sim -t ledgerline-processor-sim .
+
+FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae3688ffe578f4f92767a AS build
+
+WORKDIR /workspace
+COPY . .
+RUN ./gradlew :processor-sim:bootJar --no-daemon
+
+
+FROM eclipse-temurin:25-jre@sha256:79605dbd43984ded68dd0628983e46f773a47b08d4b70a4f270be7034b4062b5 AS runtime
+
+WORKDIR /app
+COPY --from=build /workspace/processor-sim/build/libs/processor-sim.jar /app/app.jar
+COPY docker/healthcheck.sh /usr/local/bin/healthcheck
+RUN chmod +x /usr/local/bin/healthcheck
+
+EXPOSE 8081
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-jar", "/app/app.jar"]

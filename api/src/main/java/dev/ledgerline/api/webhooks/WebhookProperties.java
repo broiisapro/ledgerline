@@ -4,16 +4,18 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Webhook configuration (FR-1.20).
+ * Webhook configuration (FR-1.20, decision K23).
  *
  * @param tolerance the accepted clock skew of a delivery timestamp; the spec's default is 5 minutes
  * @param secretsKey base64 of the 32-byte AES-256 key that encrypts endpoint signing secrets
  * @param scheduleCompressionFactor demo/test knob dividing every retry delay; 1 keeps the schedule
  * @param dispatcher the dispatcher worker settings
+ * @param allowInsecureUrls when true, {@code http://} endpoint URLs are accepted; the default is
+ *     false (HTTPS only), and compose, the demo and tests turn it on for their local receivers
  */
 @ConfigurationProperties(prefix = "ledgerline.webhooks")
 public record WebhookProperties(Duration tolerance, String secretsKey, Double scheduleCompressionFactor,
-        Dispatcher dispatcher) {
+        Dispatcher dispatcher, Boolean allowInsecureUrls) {
 
     public static final Duration DEFAULT_TOLERANCE = Duration.ofMinutes(5);
     /** Local development only; hosted runs set {@code LEDGERLINE_SECRETS_KEY}. */
@@ -37,6 +39,9 @@ public record WebhookProperties(Duration tolerance, String secretsKey, Double sc
         }
         if (dispatcher == null) {
             dispatcher = new Dispatcher(true, 20, 1000);
+        }
+        if (allowInsecureUrls == null) {
+            allowInsecureUrls = false;
         }
     }
 

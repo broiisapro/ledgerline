@@ -47,3 +47,17 @@ tasks.named<ProcessResources>("processResources") {
         into("openapi")
     }
 }
+
+// The built dashboard is served from the same origin as the API (decision K6): Dockerfile.api
+// builds dashboard/dist in a Node stage and passes it in before this task runs, and the jar's
+// static resources then carry index.html and the assets behind the SPA fallback in
+// dev.ledgerline.api.web.SpaFallbackController. Without a built dist the task stays a no-op, so
+// `./gradlew check` and CI are unaffected.
+val dashboardDist = rootProject.layout.projectDirectory.dir("dashboard/dist")
+if (dashboardDist.asFile.isDirectory) {
+    tasks.named<Copy>("processResources") {
+        from(dashboardDist) {
+            into("static")
+        }
+    }
+}

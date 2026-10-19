@@ -10,7 +10,6 @@ import dev.ledgerline.core.Page;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
-import java.net.URI;
 import java.util.List;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
@@ -56,7 +55,6 @@ public class WebhookEndpointsController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public StoredEndpoint create(@Valid @RequestBody CreateRequest request) {
-        requireHttpsUrl(request.url());
         requireEventTypes(request.enabledEvents());
         ApiVersion version = request.apiVersion() == null || request.apiVersion().isBlank()
                 ? currentMerchant.apiVersion()
@@ -81,9 +79,6 @@ public class WebhookEndpointsController {
     /** {@code PATCH /v1/webhook_endpoints/{id}}; updates the url, subscriptions or enabled flag. */
     @PatchMapping("/{id}")
     public StoredEndpoint update(@PathVariable String id, @Valid @RequestBody UpdateRequest request) {
-        if (request.url() != null) {
-            requireHttpsUrl(request.url());
-        }
         if (request.enabledEvents() != null) {
             requireEventTypes(request.enabledEvents());
         }
@@ -99,18 +94,6 @@ public class WebhookEndpointsController {
             @RequestParam(defaultValue = "20") int limit) {
         Page<StoredDelivery> page = endpoints.deliveries(currentMerchant.require(), id, status, cursor, limit);
         return new DeliveryList(page.items(), page.next().map(Cursor::value).orElse(null));
-    }
-
-    static void requireHttpsUrl(String url) {
-        URI uri;
-        try {
-            uri = URI.create(url);
-        } catch (IllegalArgumentException invalid) {
-            throw new IllegalArgumentException("url must be a valid absolute URI");
-        }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
-            throw new IllegalArgumentException("url must be an absolute https URL");
-        }
     }
 
     static void requireEventTypes(List<String> enabledEvents) {

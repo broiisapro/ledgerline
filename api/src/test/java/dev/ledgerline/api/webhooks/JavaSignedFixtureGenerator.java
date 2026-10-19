@@ -79,7 +79,7 @@ class JavaSignedFixtureGenerator {
     private static Map<String, String> generate() {
         StandardWebhooksSigner signer = new StandardWebhooksSigner(
                 Clock.fixed(Instant.ofEpochSecond(TIMESTAMP), ZoneOffset.UTC),
-                new WebhookProperties(Duration.ofMinutes(5), null, null, null));
+                new WebhookProperties(Duration.ofMinutes(5), null, null, null, null));
         byte[] current = WebhookSecrets.decode(CURRENT_SECRET);
         byte[] previous = WebhookSecrets.decode(PREVIOUS_SECRET);
 
