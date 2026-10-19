@@ -284,6 +284,11 @@ public final class ReconciliationFixtures {
                         new PostingRequest(balance.id(), Math.negateExact(amountMinor), currency, Layer.POSTED)))));
     }
 
+    /** The id of one chart-of-accounts account, for balance assertions. */
+    public String accountId(MerchantId merchant, String code, CurrencyCode currency) {
+        return account(merchant, code, currency).id().value();
+    }
+
     private Account account(MerchantId merchant, String code, CurrencyCode currency) {
         return accounts.findByCode(merchant, code, currency)
                 .orElseThrow(() -> new IllegalStateException("fixture account missing: " + code + " " + currency));

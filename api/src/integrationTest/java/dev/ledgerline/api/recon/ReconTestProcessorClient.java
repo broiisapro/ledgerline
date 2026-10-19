@@ -20,21 +20,27 @@ public final class ReconTestProcessorClient implements ProcessorClient {
 
     private final ProcessorEngine engine;
     private final EmbeddedProcessorClient delegate;
-    private volatile SettlementFile scriptedSettlement;
+    private final java.util.Map<LocalDate, SettlementFile> scriptedSettlements = new java.util.concurrent.ConcurrentHashMap<>();
 
     public ReconTestProcessorClient(ProcessorEngine engine) {
         this.engine = Objects.requireNonNull(engine, "engine");
         this.delegate = new EmbeddedProcessorClient(engine);
     }
 
-    /** Serves a hand-built settlement file instead of the engine's, for exact-record tests. */
+    /** Serves a hand-built settlement file for one date, for exact-record tests. */
     public void scriptSettlement(SettlementFile file) {
-        scriptedSettlement = Objects.requireNonNull(file, "file");
+        scriptSettlement(file.businessDateUtc(), file);
     }
 
-    /** Serves the engine's own settlement file again. */
+    /** The same, keyed explicitly by the date the file answers for. */
+    public void scriptSettlement(LocalDate businessDateUtc, SettlementFile file) {
+        scriptedSettlements.put(Objects.requireNonNull(businessDateUtc, "businessDateUtc"),
+                Objects.requireNonNull(file, "file"));
+    }
+
+    /** Serves the engine's own settlement files again. */
     public void clearScriptedSettlement() {
-        scriptedSettlement = null;
+        scriptedSettlements.clear();
     }
 
     /** The simulator engine, for corruption settings and direct charges. */
@@ -86,7 +92,7 @@ public final class ReconTestProcessorClient implements ProcessorClient {
 
     @Override
     public SettlementFile settlement(LocalDate businessDateUtc) {
-        SettlementFile scripted = scriptedSettlement;
+        SettlementFile scripted = scriptedSettlements.get(businessDateUtc);
         return scripted != null ? scripted : delegate.settlement(businessDateUtc);
     }
 
