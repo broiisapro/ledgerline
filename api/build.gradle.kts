@@ -72,6 +72,18 @@ tasks.named<Test>("propertyTestNightly") {
     dependsOn(":ledger-core:propertyTestNightly")
 }
 
+// The Postgres tier gets its own budget: `ll.property-test` sets `ledgerline.prop.ops` to the
+// tier's in-memory default (100,000 in the PR pipeline), and a Postgres operation is a round trip,
+// so FR-1.25's Postgres budgets are 10,000 in the PR tier and 1,000,000 nightly. An explicit
+// `-Pledgerline.prop.ops` still wins in both tiers.
+val propertyOperations = providers.gradleProperty("ledgerline.prop.ops")
+tasks.named<Test>("propertyTest") {
+    systemProperty("ledgerline.prop.postgres.ops", propertyOperations.getOrElse("10000"))
+}
+tasks.named<Test>("propertyTestNightly") {
+    systemProperty("ledgerline.prop.postgres.ops", propertyOperations.getOrElse("1000000"))
+}
+
 // The design-first contract is packaged from the repository's single copy at build time: no copy
 // lives under api/. /openapi.yaml serves exactly these bytes and the dashboard's types come from
 // the same file (FR-1.30).

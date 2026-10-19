@@ -45,7 +45,9 @@ class PostgresLedgerPropertyTest extends PostgresIT {
 
     @Test
     void randomOperationSequencesPreserveEveryLedgerInvariantOnPostgres() {
-        long operationsTarget = Long.getLong("ledgerline.prop.ops", PR_TIER_OPERATIONS);
+        // the task sets the Postgres budget (10,000 PR tier, 1,000,000 nightly; #84); the fallback
+        // is the PR number so a direct IDE run is still a real run
+        long operationsTarget = Long.getLong("ledgerline.prop.postgres.ops", PR_TIER_OPERATIONS);
         long seed = Long.getLong("ledgerline.prop.seed", 1L);
         LedgerPropertyRunner.run(operationsTarget, seed, PR_TIER_SEQUENCES_PER_BATCH,
                 () -> JooqLedgerUnderTest.create(ledgers, ids, jdbc, START));
