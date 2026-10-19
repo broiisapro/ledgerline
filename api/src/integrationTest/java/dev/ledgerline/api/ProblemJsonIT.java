@@ -42,7 +42,7 @@ class ProblemJsonIT extends PostgresIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/v1/reconciliation/runs"})
+    @ValueSource(strings = {"/v1/money_requests"})
     void unimplementedPathsAnswer501ProblemJson(String path) throws Exception {
         mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isNotImplemented())
@@ -59,7 +59,7 @@ class ProblemJsonIT extends PostgresIT {
     void mutatingPathsAnswer501TooAndEveryRequestGetsItsOwnId() throws Exception {
         // since the idempotency filter (FR-1.18) a mutating POST carries its Idempotency-Key; these
         // two requests keep distinct keys so both reach the stub instead of replaying each other
-        String first = mockMvc.perform(post("/v1/reconciliation/runs")
+        String first = mockMvc.perform(post("/v1/money_requests")
                         .header(HttpHeaders.AUTHORIZATION, authorization)
                         .header("Idempotency-Key", "problem-json-first")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -68,7 +68,7 @@ class ProblemJsonIT extends PostgresIT {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andReturn().getResponse().getContentAsString();
 
-        String second = mockMvc.perform(post("/v1/reconciliation/runs")
+        String second = mockMvc.perform(post("/v1/money_requests")
                         .header(HttpHeaders.AUTHORIZATION, authorization)
                         .header("Idempotency-Key", "problem-json-second")
                         .contentType(MediaType.APPLICATION_JSON)
