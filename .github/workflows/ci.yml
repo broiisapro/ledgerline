@@ -276,6 +276,13 @@ jobs:
             echo "run=false" >> "${GITHUB_OUTPUT}"
             echo "no docker/, compose.yaml, dashboard/e2e/ or .github/ change and no run-e2e label: skipping the stack"
           fi
+      - name: Copy the fresh-clone environment
+        if: steps.scope.outputs.run == 'true'
+        shell: bash
+        # The definition of done is `cp .env.example .env && docker compose up -d --build --wait`
+        # (decision K46). Copying the template here exercises exactly that path, so a default that
+        # breaks the local stack (demo mode off, for one) fails this job instead of going unnoticed.
+        run: cp .env.example .env
       - name: Start the compose stack
         if: steps.scope.outputs.run == 'true'
         shell: bash
