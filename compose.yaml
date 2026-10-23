@@ -1,6 +1,7 @@
 # Ledgerline local stack (FR-1.31): Postgres 17, the API with the built dashboard bundled, the
-# simulated processor and the reference webhook sink. `docker compose up -d --build --wait` brings
-# the whole demo up healthy; the one-shot seed service lands with the Wave 3 seed.
+# simulated processor, the reference webhook sink and the one-shot demo seed. `docker compose up -d
+# --build --wait` brings the whole demo up healthy and leaves the seed complete; re-running it on a
+# seeded database is a no-op.
 #
 # Passwords and ports come from .env (see .env.example). Every image is pinned by tag *and* index
 # digest, and every image is linux/arm64-capable (decision S10). Host ports are overridable
@@ -85,6 +86,10 @@ services:
       LEDGERLINE_SECURE_COOKIES: ${LEDGERLINE_SECURE_COOKIES:-false}
       # The compose webhook-sink is plain HTTP on the compose network (decision K23).
       LEDGERLINE_WEBHOOKS_ALLOW_INSECURE_URLS: "true"
+      # The seed, smoke and Playwright mutate far more than the hosted demo's 10 requests per
+      # minute; the local stack is not the public demo. The per-IP limiter stays for a real
+      # deployment (issue #133) and the compose value is deliberately explicit.
+      LEDGERLINE_DEMO_RATE_LIMIT_PER_MINUTE: "100000"
     ports:
       - "${LEDGERLINE_API_PORT:-8080}:8080"
     healthcheck:
@@ -118,6 +123,74 @@ services:
     mem_limit: 128m
     cpus: "0.5"
     restart: unless-stopped
+
+  # The one-command demo's data (FR-1.31, PRD section 6). It runs the same API image with the seed
+  # entry point, uses MerchantProvisioner for the merchant and drives everything else through the
+  # public HTTP API of the running stack. Its own context serves nothing (SERVER_PORT=0) and every
+  # background worker is off, so the running API remains the only writer of deliveries and events.
+  # `docker compose run --rm seed` reruns the seed; on a seeded database it detects the demo
+  # merchant and exits 0.
+  seed:
+    image: ledgerline-api:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      processor-sim:
+        condition: service_healthy
+      webhook-sink:
+        condition: service_healthy
+    environment:
+      LEDGERLINE_DB_HOST: postgres
+      LEDGERLINE_DB_PORT: "5432"
+      LEDGERLINE_DB_NAME: ${LEDGERLINE_DB_NAME:-ledgerline}
+      LEDGERLINE_DB_APP_USER: ledgerline_app
+      LEDGERLINE_DB_APP_PASSWORD: ${LEDGERLINE_DB_APP_PASSWORD:-ledgerline_app}
+      LEDGERLINE_DB_OWNER_USER: ledgerline_owner
+      LEDGERLINE_DB_OWNER_PASSWORD: ${LEDGERLINE_DB_OWNER_PASSWORD:-ledgerline_owner}
+      LEDGERLINE_PROCESSOR_MODE: http
+      PROCESSOR_SIM_BASE_URL: http://processor-sim:8081
+      LEDGERLINE_SECRETS_KEY: ${LEDGERLINE_SECRETS_KEY:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+      LEDGERLINE_API_KEY_PEPPER: ${LEDGERLINE_API_KEY_PEPPER:-local-development-pepper}
+      LEDGERLINE_SECURE_COOKIES: "false"
+      LEDGERLINE_WEBHOOKS_ALLOW_INSECURE_URLS: "true"
+      LEDGERLINE_DEMO_MODE: "false"
+      SERVER_PORT: "0"
+      # The seed's own context must not duplicate the running API's workers.
+      LEDGERLINE_OUTBOX_RELAY_ENABLED: "false"
+      LEDGERLINE_WEBHOOKS_DISPATCHER_ENABLED: "false"
+      LEDGERLINE_PAYMENTS_RECOVERY_ENABLED: "false"
+      LEDGERLINE_RECON_SCHEDULER_ENABLED: "false"
+      LEDGERLINE_LEDGER_HOLDS_EXPIRY_ENABLED: "false"
+      LEDGERLINE_PAYOUTS_SCHEDULER_ENABLED: "false"
+      LEDGERLINE_PROCESSOR_EVENTS_ENABLED: "false"
+      LEDGERLINE_SEED_MODE: ${LEDGERLINE_SEED_MODE:-full}
+      # the seed binds its own property prefix; the demo password keeps its .env name
+      LEDGERLINE_SEED_PASSWORD: ${LEDGERLINE_DEMO_PASSWORD:-demo-password}
+      LEDGERLINE_SEED: ${LEDGERLINE_SEED:-20261017}
+      LEDGERLINE_SEED_API_URL: http://api:8080
+      LEDGERLINE_SEED_SINK_URL: http://webhook-sink:8090
+      LEDGERLINE_SEED_WEBHOOK_URL: http://webhook-sink:8090/hooks
+      LEDGERLINE_SEED_ACCOUNTS_PATH: /seed/accounts.csv
+      LEDGERLINE_SEED_API_KEY_PATH: /seed/api-key.txt
+    entrypoint:
+      ["java", "-XX:MaxRAMPercentage=70", "-Dloader.main=dev.ledgerline.api.seed.SeedMain",
+       "-cp", "/app/app.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    volumes:
+      # The load test reads loadtest/build/seed on the host; the container writes /seed.
+      - ./loadtest/build/seed:/seed
+    healthcheck:
+      # The seed writes seed.done after it verified the books; until then it is not healthy, so
+      # `docker compose up --wait` waits for the demo data instead of only the process start.
+      test: ["CMD-SHELL", "test -f /seed/seed.done"]
+      interval: 2s
+      timeout: 2s
+      retries: 900
+      start_period: 10s
+    mem_limit: 512m
+    cpus: 1
+    restart: "no"
 
 volumes:
   postgres-data:
