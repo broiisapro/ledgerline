@@ -157,7 +157,7 @@ at 64 users calling `POST /v1/ledger/transfers` among the seed's 1,000 accounts.
 `loadtest/build/seed/accounts.csv` (or `LEDGERLINE_LOAD_ACCOUNTS`), tolerates a header and either a
 bare id per line or a CSV row, and falls back to 1,000 shape-valid synthetic ids so the simulation
 compiles and can be exercised without the seed. Every request gets a fresh `ik_<32 hex>` key (K32)
-and the seed merchant's bearer key (`LEDGERLINE_LOAD_API_KEY`, then `build/seed/api-key.txt`, then a
+and the seed merchant's bearer key (`LEDGERLINE_LOAD_API_KEY`, then `loadtest/build/seed/api-key.txt`, then a
 `sk_test_` value in the accounts file). The Gatling assertions are the FR-1.28 floors: failed
 requests below 0.5 %, p99 below 250 ms, throughput at least 300 transfers/s.
 
