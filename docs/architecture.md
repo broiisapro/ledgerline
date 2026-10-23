@@ -57,12 +57,13 @@ seed uses the product's own endpoints, the demo data cannot bypass a single inva
 
 **Demo mode.** `LEDGERLINE_DEMO_MODE=true` (the compose default) enables `/sim-control/*` and the
 Simulator console. The controller is session-only and CSRF-protected; a clock advance moves the
-API's `SimClock`, the simulator's clock in HTTP mode, and the webhook sink's verification clock, so
-a simulated date can be thirty days ahead of wall time without invalidating signatures. The same
-flag enables the per-IP mutating-request budget and the demo epoch reset: a reset creates a new
-merchant with its own chart of accounts and deterministic first payments, and retires the previous
-demo login to a `demo+retired-…` address, because the journal is append-only and a reset can never
-delete a ledger row. Outside demo mode every one of those paths is a `404`.
+API's `SimClock` and, in HTTP mode, the simulator's clock, and the seed and smoke check forward the
+same instant to the webhook sink so its five-minute signature tolerance is measured on the
+simulated clock rather than on wall time. The same flag enables the per-IP mutating-request budget
+and the demo epoch reset: a reset creates a new merchant with its own chart of accounts and
+deterministic first payments, and retires the previous demo login to a `demo+retired-…` address,
+because the journal is append-only and a reset can never delete a ledger row. Outside demo mode
+every one of those paths is a `404`.
 
 ## 4. How correctness is enforced
 
@@ -111,7 +112,7 @@ delete a ledger row. Outside demo mode every one of those paths is a `404`.
 
 **Demo resets — a new merchant epoch, never a delete.** The journal is append-only for every role and `TRUNCATE` is forbidden, so "reset demo data" cannot be an `UPDATE`/`DELETE`. A reset provisions a fresh merchant with its own chart of accounts and a small deterministic first day, then retires the old demo login to a `demo+retired-…` address and points the canonical address at the new user. Every older epoch remains queryable evidence.
 
-**Demo clock — one simulated instant for every component.** Business time is an injected `Clock`, so the demo's month of history is produced by advancing a `SimClock` rather than by writing backdated rows. In HTTP mode an advance moves the API's clock, the simulator's clock and the sink's verification clock together; otherwise the simulator would see wall time and the sink would reject signatures whose timestamp is a month "in the future". The clock only ever moves forward.
+**Demo clock — one simulated instant for every component.** Business time is an injected `Clock`, so the demo's month of history is produced by advancing a `SimClock` rather than by writing backdated rows. In HTTP mode an advance moves the API's clock and the simulator's clock; the seed and smoke check forward the same instant to the sink's verification clock, because otherwise the sink's five-minute tolerance would compare a month-old simulated timestamp against wall time and reject every signature. The clock only ever moves forward.
 
 ## 6. Data model (V1)
 
