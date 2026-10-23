@@ -44,8 +44,9 @@ outside an entry a forced type drove there, `verifyIntegrity()` still holds, the
 result matches the balance effect, and — when the under-test exposes a reference implementation —
 the two agree on every balance, the trial balance and every entry.
 
-The runner batches 1,000 jetCheck scenarios per call, derives each batch's seed from
-`-Pledgerline.prop.seed`, counts operations as they execute and prints the FR-1.25 line
+The runner batches 1,000 jetCheck scenarios per call (250 for the Postgres tier, where each
+operation is a round trip), derives each batch's seed from `-Pledgerline.prop.seed`, counts
+operations as they execute and prints the FR-1.25 line
 `PROPERTY RUN: <n> operations, <s> sequences, seed=<seed>, violations=0`. A failure stops the run
 without printing it and throws the shrunk minimal sequence plus jetCheck's `rechecking` string, so a
 CI failure reproduces locally with the same seed.
@@ -60,14 +61,23 @@ every currency; `BalanceMathPropertyTest` covers the balance arithmetic; `FxProp
 `./gradlew :ledger-core:propertyTestNightly` (at least 1,000,000 operations), same code and a larger
 budget.
 
-The **Postgres tier** (pending, issue #84) adds `JooqLedgerUnderTest` over `MerchantLedgers` on
-`PostgresIT`: the same command sequences run against the real database with `InMemoryLedger` as the
-reference after every step, at least 10,000 operations in the PR tier and 1,000,000 in the nightly
-tier. The same issue adds `IdempotentReplayPropertyTest`, which drives the real HTTP stack on a
-random port with at least 1,000 randomized transfer/replay/key-reuse operations: the same key and
-body must replay byte-identically with one effect, a reused key with a mutated body must answer
-`422`. Until that lands, the projection consistency and replay guarantees are proven in memory and
-by the fixed race suites below.
+The **Postgres tier** runs the same command sequences against the real database. `PostgresLedgerPropertyTest`
+uses `JooqLedgerUnderTest`: one fresh merchant per scenario (its row inserted directly, since the
+scenario creates every account it uses), a `JooqLedgerService` bound to it, and an `InMemoryLedger`
+as the reference after every step. The differential check therefore compares the two implementations
+on every balance, the trial balance and every entry, mapped through the session's account and entry
+indexes. The budget comes from `-Pledgerline.prop.postgres.ops` (10,000 in the PR tier, 1,000,000 in
+the nightly tier; an explicit `-Pledgerline.prop.ops` overrides both tiers). A Postgres operation is a
+round trip, so that tier batches 250 scenarios instead of 1,000 and still stops only at a batch
+boundary. `IdempotentReplayPropertyTest` adds the replay tier over the real HTTP stack on a random
+port: at least 1,000 randomized transfers, each sent once (201), replayed with the same key and a
+byte-identical body (201, `Idempotent-Replayed: true`, byte-identical response, no second effect),
+then reused with a mutated body (422 `idempotency_key_reused`). The Postgres tests live in the
+integration-test source set because they start Testcontainers, so `:api:integrationTest` excludes the
+`property` tag and the property tasks add that source set to their classpath instead; the nightly
+command `./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000` delegates to
+`:ledger-core:propertyTestNightly`, so one invocation prints both the in-memory and the Postgres
+`PROPERTY RUN` lines.
 
 **Race suites (FR-1.26).** `TransferRaceIT.hundredThreadsConserveMoneyAndNeverOverdraw` is the
 lost-update proof: 100 threads run 200 transfers each among 10 accounts, two of them deliberately
@@ -210,7 +220,7 @@ compose stack. All three use the self-hosted macOS ARM64 runner with its one-job
 
 ## Interfaces for future epics
 
-- **`LedgerUnderTest`** is the seam for a new implementation: `JooqLedgerUnderTest` (issue #84) and
+- **`LedgerUnderTest`** is the seam for a new implementation: `JooqLedgerUnderTest` and
   `InMemoryLedgerUnderTest` both plug into the same runner, and a differential wrapper compares any
   two implementations.
 - **`LedgerPropertyRunner.run(operationsTarget, seed, underTestFactory)`** is the entry point for a new
@@ -227,10 +237,6 @@ compose stack. All three use the self-hosted macOS ARM64 runner with its one-job
 
 ## Deviations from the plan
 
-- **The in-memory property suite carries the FR-1.25 proof until issue #84 lands.** The PRD's
-  differential half needs the jOOQ implementation on the same harness; `InMemoryLedgerPropertyTest`
-  and `ProjectionConsistencyPropertyTest` already run the full command set and invariant list, so the
-  harness, shrinking and seed machinery are proven before the database tier plugs in.
 - **The coverage check is a report in the integration suite, not a separate task.** Running it last in
   the same JVM as the exchanges it counts avoids a second suite or a build-file task, and the class
   order is a test-source-set setting (`junit-platform.properties`) rather than a production change.
@@ -244,11 +250,10 @@ compose stack. All three use the self-hosted macOS ARM64 runner with its one-job
 
 ## Known limitations and deferred items
 
-- **Postgres property tier and the nightly property job are pending** (agent-e's issues #84 and #85 at
-  the time this document was written). The in-memory tiers, the race suites, contract validation and
-  the coverage check are merged; the nightly workflow's Schemathesis job is present, and the property
-  job slots into the same workflow when #85 lands. This section will be updated by that PR rather than
-  guessed at here.
+- **The nightly workflow's property job depends on issue #85.** The tiers themselves are merged and
+  run in the PR pipeline (in-memory and Postgres); the scheduled workflow that runs the million-
+  operation budget is agent-e's #85, which lands in the same `nightly.yml` as the Schemathesis job.
+  Until it merges, the nightly command is available on the command line but not on a schedule.
 - **Schemathesis runs in the nightly and dispatch tiers, not on every PR.** The single-core runner
   (K27) makes a full fuzz run on the PR path compete with every other job; the PR tier keeps contract
   validation and the coverage check, which are deterministic and cheap.
