@@ -1,6 +1,6 @@
 package dev.ledgerline.api.sim;
 
-import dev.ledgerline.api.processor.ProcessorClient;
+import dev.ledgerline.api.processor.EmbeddedProcessorEngine;
 import dev.ledgerline.api.processor.ProcessorProperties;
 import dev.ledgerline.api.recon.FutureSettlementDateException;
 import dev.ledgerline.api.recon.ReconBreakType;
@@ -8,6 +8,7 @@ import dev.ledgerline.api.recon.ReconRun;
 import dev.ledgerline.api.recon.ReconciliationService;
 import java.time.Clock;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,9 +19,10 @@ import org.springframework.context.annotation.Configuration;
  * deployment has no demo surface at all and the paths answer {@code 404}.
  *
  * <p>The console follows the processor mode: embedded mode controls the in-process engine's
- * faults directly, HTTP mode forwards to the simulator service. {@code SettlementRun} adapts
- * Epic 05's {@code ReconciliationService}, so the console's settlement button runs the real
- * reconciliation and reports how many settlement records the file held.
+ * faults directly through the {@link EmbeddedProcessorEngine} bean, HTTP mode forwards to the
+ * simulator service. {@code SettlementRun} adapts Epic 05's {@code ReconciliationService}, so the
+ * console's settlement button runs the real reconciliation and reports how many settlement records
+ * the file held.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "ledgerline.sim", name = "enabled", havingValue = "true")
@@ -60,11 +62,22 @@ public class SimControlConfiguration {
     }
 
     @Bean
-    public SimControlService simControlService(Clock clock, ProcessorProperties processor, ProcessorClient client,
-            SimulatorControlClient simulator, SettlementRun settlementRun) {
+    public SimControlService simControlService(Clock clock, ProcessorProperties processor,
+            ObjectProvider<EmbeddedProcessorEngine> embeddedEngine, SimulatorControlClient simulator,
+            SettlementRun settlementRun) {
         return switch (processor.mode()) {
-            case EMBEDDED -> SimControlService.embedded(clock, client, settlementRun);
+            case EMBEDDED -> SimControlService.embedded(clock, requireEngine(embeddedEngine), settlementRun);
             case HTTP -> SimControlService.viaSimulator(clock, simulator, settlementRun);
         };
+    }
+
+    /** Embedded mode always defines the accessor; a missing bean is a wiring bug, not a 500 later. */
+    private static EmbeddedProcessorEngine requireEngine(ObjectProvider<EmbeddedProcessorEngine> embeddedEngine) {
+        EmbeddedProcessorEngine engine = embeddedEngine.getIfAvailable();
+        if (engine == null) {
+            throw new IllegalStateException(
+                    "ledgerline.processor.mode=embedded needs the EmbeddedProcessorEngine bean");
+        }
+        return engine;
     }
 }

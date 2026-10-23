@@ -80,6 +80,12 @@ class SimControlHttpModeIT extends PostgresIT {
     }
 
     @Test
+    void httpModeHasNoEmbeddedEngineAndForwardsInstead() {
+        assertTrue(context.getBeansOfType(dev.ledgerline.api.processor.EmbeddedProcessorEngine.class).isEmpty(),
+                "HTTP mode's engine lives in the simulator service, so the api exposes no accessor");
+    }
+
+    @Test
     void faultsAreReadFromTheSimulatorService() throws Exception {
         mockMvc.perform(withSession(get("/sim-control/faults"), session))
                 .andExpect(status().isOk())

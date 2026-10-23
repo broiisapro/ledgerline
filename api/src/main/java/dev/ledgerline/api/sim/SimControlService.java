@@ -1,6 +1,6 @@
 package dev.ledgerline.api.sim;
 
-import dev.ledgerline.api.processor.ProcessorClient;
+import dev.ledgerline.api.processor.EmbeddedProcessorEngine;
 import dev.ledgerline.sim.ProcessorEngine;
 import dev.ledgerline.sim.SimClock;
 import java.time.Clock;
@@ -33,9 +33,9 @@ public final class SimControlService {
         this.settlementRun = settlementRun;
     }
 
-    /** Embedded mode: faults are read from and written to the in-process engine. */
-    static SimControlService embedded(Clock clock, ProcessorClient client, SettlementRun settlementRun) {
-        return new SimControlService(clock, EmbeddedEngineAccess.engine(client), null, settlementRun);
+    /** Embedded mode: faults are read from and written to the in-process engine's accessor bean. */
+    static SimControlService embedded(Clock clock, EmbeddedProcessorEngine embedded, SettlementRun settlementRun) {
+        return new SimControlService(clock, embedded.engine(), null, settlementRun);
     }
 
     /** HTTP mode: faults and clock advances are forwarded to {@code /sim/v1}. */
