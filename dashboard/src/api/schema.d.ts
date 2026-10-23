@@ -2355,6 +2355,12 @@ export interface components {
              * @example 0
              */
             settlement_amount_skew_minor: number;
+            /**
+             * Format: int32
+             * @description Number of extra settlement records per business date whose processor reference exists nowhere in the ledger. Reconciliation classifies each one as `MISSING_IN_LEDGER`; the smoke check uses one to produce the documented three-break day.
+             * @example 0
+             */
+            settlement_phantom_count?: number;
             /** @example 20261017 */
             seed: number;
         };

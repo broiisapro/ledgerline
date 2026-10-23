@@ -3,6 +3,7 @@ package dev.ledgerline.sim;
 import static dev.ledgerline.core.CurrencyCode.CAD;
 import static dev.ledgerline.sim.EngineFixtures.SEED;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -68,6 +69,45 @@ class SettlementCorruptionTest {
 
         assertThat(SettlementCorruption.apply(DATE, rows, faults))
                 .isEqualTo(SettlementCorruption.apply(DATE, rows, faults));
+    }
+
+    @Test
+    void phantomRecordsAreAddedExactlyOnceAndExistNowhereElse() {
+        FaultInjection faults = new FaultInjection(0, 0, 0, 0, 0, 0, 0, 0, 2, 0, SEED);
+        List<SettlementRow> corrupted = SettlementCorruption.apply(DATE, rows, faults);
+
+        assertThat(corrupted).hasSize(rows.size() + 2);
+        List<SettlementRow> phantoms = corrupted.stream()
+                .filter(row -> row.processorRef().startsWith("ch_") && row.merchantRef().equals("mch_phantom"))
+                .toList();
+        assertThat(phantoms).hasSize(2);
+        assertThat(phantoms).allSatisfy(phantom -> {
+            assertThat(phantom.recordType()).isEqualTo("CHARGE");
+            assertThat(phantom.idempotencyKey()).startsWith("ik_");
+            assertThat(phantom.ledgerlineObjectId()).startsWith("pi_");
+            assertThat(phantom.currency()).isEqualTo(CAD);
+            assertThat(phantom.netMinor()).isEqualTo(phantom.grossMinor() - phantom.processorFeeMinor());
+            assertThat(phantom.occurredAt().atZone(java.time.ZoneOffset.UTC).toLocalDate()).isEqualTo(DATE);
+            assertThat(rows).noneMatch(row -> row.processorRef().equals(phantom.processorRef()));
+        });
+        assertThat(phantoms.get(0).processorRef()).isNotEqualTo(phantoms.get(1).processorRef());
+    }
+
+    @Test
+    void phantomRecordsAppearEvenOnAnEmptyBusinessDate() {
+        FaultInjection faults = new FaultInjection(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, SEED);
+
+        List<SettlementRow> corrupted = SettlementCorruption.apply(DATE, List.of(), faults);
+
+        assertThat(corrupted).hasSize(1);
+        assertThat(corrupted.getFirst().merchantRef()).isEqualTo("mch_phantom");
+    }
+
+    @Test
+    void aNegativePhantomCountIsRejected() {
+        assertThatThrownBy(() -> new FaultInjection(0, 0, 0, 0, 0, 0, 0, 0, -1, 0, SEED))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("settlementPhantomCount");
     }
 
     @Test

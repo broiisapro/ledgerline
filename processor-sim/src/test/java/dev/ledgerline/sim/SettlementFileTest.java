@@ -131,6 +131,29 @@ class SettlementFileTest {
     }
 
     @Test
+    void phantomCorruptionAddsAFileRecordTheEngineHasNeverSeen() {
+        FaultInjection phantom = new FaultInjection(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, SEED);
+        SimulatedProcessorEngine engine = EngineFixtures.engine(phantom, SimClock.at(T0));
+        Result charge = engine.charge(ChargeRequest.of("c1", 10_000, CAD, "pm_test_visa"));
+
+        String csv = engine.settlementCsv(DATE);
+
+        assertThat(csv.lines()).hasSize(3);
+        assertThat(csv).contains(charge.processorRef());
+        List<String> phantomRows = csv.lines()
+                .filter(row -> !row.startsWith("settlement_date") && !row.contains(charge.processorRef()))
+                .toList();
+        assertThat(phantomRows).hasSize(1);
+        String[] fields = phantomRows.getFirst().split(",", -1);
+        assertThat(fields[1]).isEqualTo("CHARGE");
+        assertThat(fields[2]).startsWith("ch_");
+        assertThat(fields[3]).startsWith("ik_");
+        assertThat(fields[5]).isEqualTo("mch_phantom");
+        assertThat(fields[6]).isEqualTo("CAD");
+        assertThat(Long.parseLong(fields[9])).isEqualTo(Long.parseLong(fields[7]) - Long.parseLong(fields[8]));
+    }
+
+    @Test
     void aBusinessDateWithNoActivityStillServesTheHeader() {
         SimulatedProcessorEngine engine = EngineFixtures.engine(FaultInjection.clean(SEED), SimClock.at(T0));
         engine.charge(ChargeRequest.of("c1", 1_000, CAD, "pm_test_visa"));

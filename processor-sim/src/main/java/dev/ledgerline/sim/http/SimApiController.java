@@ -72,7 +72,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code GET/PUT /sim/v1/faults} — the deterministic fault settings in the contract's
  *       {@code FaultInjection} shape ({@code decline_rate}, {@code timeout_rate}, {@code error_rate},
  *       {@code latency_p50_ms}, {@code latency_p99_ms}, {@code settlement_drop_rate},
- *       {@code settlement_duplicate_rate}, {@code settlement_amount_skew_minor}, {@code seed}, plus
+ *       {@code settlement_duplicate_rate}, {@code settlement_amount_skew_minor},
+ *       {@code settlement_phantom_count}, {@code seed}, plus
  *       {@code payout_failure_rate} for the bank rail). PUT replaces the settings; already-recorded
  *       operations keep their outcomes.
  *   <li>{@code POST /sim/v1/clock/advance} — body {@code {duration_seconds}} (1..31536000); answers
