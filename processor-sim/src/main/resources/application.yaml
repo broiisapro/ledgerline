@@ -32,6 +32,7 @@ processor-sim:
       drop-rate: ${PROCESSOR_SIM_SETTLEMENT_DROP_RATE:0.0}
       duplicate-rate: ${PROCESSOR_SIM_SETTLEMENT_DUPLICATE_RATE:0.0}
       amount-skew-minor: ${PROCESSOR_SIM_SETTLEMENT_AMOUNT_SKEW_MINOR:0}
+      phantom-count: ${PROCESSOR_SIM_SETTLEMENT_PHANTOM_COUNT:0}
   # Flat per-operation fees in minor units (never percentages).
   fees:
     charge-minor: ${PROCESSOR_SIM_CHARGE_FEE_MINOR:30}

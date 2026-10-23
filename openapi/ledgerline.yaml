@@ -3161,6 +3161,7 @@ paths:
                     settlement_drop_rate: 0
                     settlement_duplicate_rate: 0
                     settlement_amount_skew_minor: 0
+                    settlement_phantom_count: 0
                     payout_failure_rate: 0
                     seed: 20261017
         '401':
@@ -3195,6 +3196,7 @@ paths:
                   settlement_drop_rate: 0
                   settlement_duplicate_rate: 0
                   settlement_amount_skew_minor: 0
+                  settlement_phantom_count: 0
                   payout_failure_rate: 0
                   seed: 20261017
       responses:
@@ -3215,6 +3217,7 @@ paths:
                     settlement_drop_rate: 0
                     settlement_duplicate_rate: 0
                     settlement_amount_skew_minor: 0
+                    settlement_phantom_count: 0
                     payout_failure_rate: 0
                     seed: 20261017
         '400':
@@ -5684,6 +5687,16 @@ components:
           format: int64
           default: 0
           description: Minor-unit skew applied to some settlement records.
+          example: 0
+        settlement_phantom_count:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+          description: >-
+            Number of extra settlement records per business date whose processor reference exists
+            nowhere in the ledger. Reconciliation classifies each one as `MISSING_IN_LEDGER`;
+            the smoke check uses one to produce the documented three-break day.
           example: 0
         seed:
           type: integer

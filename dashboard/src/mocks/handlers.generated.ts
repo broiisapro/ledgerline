@@ -1002,6 +1002,7 @@ export const specExamples: Record<string, unknown> = {
     "settlement_drop_rate": 0,
     "settlement_duplicate_rate": 0,
     "settlement_amount_skew_minor": 0,
+    "settlement_phantom_count": 0,
     "payout_failure_rate": 0,
     "seed": 20261017
   },
@@ -1014,6 +1015,7 @@ export const specExamples: Record<string, unknown> = {
     "settlement_drop_rate": 0,
     "settlement_duplicate_rate": 0,
     "settlement_amount_skew_minor": 0,
+    "settlement_phantom_count": 0,
     "payout_failure_rate": 0,
     "seed": 20261017
   },

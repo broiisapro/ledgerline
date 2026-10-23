@@ -226,6 +226,31 @@ class SimHttpAppTest {
     }
 
     @Test
+    void phantomCountRoundTripsAndAppearsInTheSettlementFile() throws Exception {
+        String key = key();
+        JsonNode charge = json(post("/sim/v1/charges", key, """
+                {"amount_minor": 500, "currency": "CAD", "payment_method": "pm_test_visa"}
+                """));
+        JsonNode updated = json(call("PUT", "/sim/v1/faults", null, """
+                {"decline_rate": 0, "timeout_rate": 0, "error_rate": 0, "latency_p50_ms": 0, "latency_p99_ms": 0,
+                 "settlement_drop_rate": 0, "settlement_duplicate_rate": 0, "settlement_amount_skew_minor": 0,
+                 "settlement_phantom_count": 1, "payout_failure_rate": 0, "seed": 20261017}
+                """, Duration.ofSeconds(5)));
+        assertThat(updated.get("settlement_phantom_count").asInt()).isEqualTo(1);
+        assertThat(json(get("/sim/v1/faults")).get("settlement_phantom_count").asInt()).isEqualTo(1);
+
+        java.time.LocalDate businessDate = java.time.LocalDate.ofInstant(
+                java.time.Instant.parse(json(get("/sim/v1/charges/"
+                        + charge.get("processor_ref").asString())).get("occurred_at").asString()),
+                java.time.ZoneOffset.UTC);
+        Response settlement = call("GET", "/sim/v1/settlements/" + businessDate + ".csv", null, null,
+                Duration.ofSeconds(5));
+        assertThat(settlement.status()).isEqualTo(200);
+        long rows = settlement.body().lines().filter(line -> line.contains(",mch_phantom,")).count();
+        assertThat(rows).isEqualTo(1);
+    }
+
+    @Test
     void faultsRoundTripAndAffectNewCharges() throws Exception {
         JsonNode current = json(get("/sim/v1/faults"));
         assertThat(current.get("seed").asLong()).isEqualTo(20261017);

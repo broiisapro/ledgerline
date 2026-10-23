@@ -92,6 +92,7 @@ final class SimApiDtos {
             @JsonProperty("settlement_drop_rate") Double settlementDropProbability,
             @JsonProperty("settlement_duplicate_rate") Double settlementDuplicateProbability,
             @JsonProperty("settlement_amount_skew_minor") Long settlementAmountSkewMinor,
+            @JsonProperty("settlement_phantom_count") Integer settlementPhantomCount,
             @JsonProperty("payout_failure_rate") Double payoutFailureProbability,
             @JsonProperty("seed") Long seed) {
 
@@ -99,7 +100,8 @@ final class SimApiDtos {
             return new FaultsDto(faults.declineProbability(), faults.timeoutProbability(),
                     faults.errorProbability(), faults.latencyP50Ms(), faults.latencyP99Ms(),
                     faults.settlementDropProbability(), faults.settlementDuplicateProbability(),
-                    faults.settlementAmountSkewMinor(), faults.payoutFailureProbability(), faults.seed());
+                    faults.settlementAmountSkewMinor(), faults.settlementPhantomCount(),
+                    faults.payoutFailureProbability(), faults.seed());
         }
 
         FaultInjection toFaultInjection() {
@@ -112,6 +114,7 @@ final class SimApiDtos {
                     optional(settlementDropProbability),
                     optional(settlementDuplicateProbability),
                     optional(settlementAmountSkewMinor),
+                    optionalInt(settlementPhantomCount),
                     optional(payoutFailureProbability),
                     required(seed, "seed"));
         }
@@ -135,6 +138,10 @@ final class SimApiDtos {
         }
 
         private static long optional(Long value) {
+            return value == null ? 0 : value;
+        }
+
+        private static int optionalInt(Integer value) {
             return value == null ? 0 : value;
         }
     }

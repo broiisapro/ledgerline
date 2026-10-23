@@ -21,6 +21,7 @@ public record SimFaults(
         Double settlementDropRate,
         Double settlementDuplicateRate,
         Long settlementAmountSkewMinor,
+        Integer settlementPhantomCount,
         Double payoutFailureRate,
         Long seed) {
 
@@ -28,7 +29,8 @@ public record SimFaults(
         return new SimFaults(faults.declineProbability(), faults.timeoutProbability(),
                 faults.errorProbability(), faults.latencyP50Ms(), faults.latencyP99Ms(),
                 faults.settlementDropProbability(), faults.settlementDuplicateProbability(),
-                faults.settlementAmountSkewMinor(), faults.payoutFailureProbability(), faults.seed());
+                faults.settlementAmountSkewMinor(), faults.settlementPhantomCount(),
+                faults.payoutFailureProbability(), faults.seed());
     }
 
     public FaultInjection toFaultInjection() {
@@ -41,6 +43,7 @@ public record SimFaults(
                 optional(settlementDropRate),
                 optional(settlementDuplicateRate),
                 optional(settlementAmountSkewMinor),
+                optionalInt(settlementPhantomCount),
                 optional(payoutFailureRate),
                 required(seed, "seed"));
     }
@@ -64,6 +67,10 @@ public record SimFaults(
     }
 
     private static long optional(Long value) {
+        return value == null ? 0 : value;
+    }
+
+    private static int optionalInt(Integer value) {
         return value == null ? 0 : value;
     }
 }

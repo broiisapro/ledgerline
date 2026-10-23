@@ -32,6 +32,7 @@ public record SimProperties(long seed, Injection injection, Fees fees, Delays de
                         injection.settlement().dropProbability(),
                         injection.settlement().duplicateProbability(),
                         injection.settlement().amountSkewMinor(),
+                        injection.settlement().phantomCount(),
                         injection.payoutFailureProbability(),
                         seed),
                 new SimulationConfig.Fees(fees.chargeMinor(), fees.refundMinor(), fees.disputeMinor(),
@@ -56,7 +57,8 @@ public record SimProperties(long seed, Injection injection, Fees fees, Delays de
     public record Settlement(
             @Name("drop-rate") double dropProbability,
             @Name("duplicate-rate") double duplicateProbability,
-            @Name("amount-skew-minor") long amountSkewMinor) {
+            @Name("amount-skew-minor") long amountSkewMinor,
+            @Name("phantom-count") int phantomCount) {
     }
 
     public record Fees(long chargeMinor, long refundMinor, long disputeMinor, long payoutMinor) {
