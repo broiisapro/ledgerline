@@ -191,6 +191,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listLedgerAccounts
       tags: [Ledger accounts]
@@ -456,6 +458,8 @@ paths:
                     request_id: req_8f3c1d2e
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listJournalEntries
       tags: [Journal entries]
@@ -629,6 +633,8 @@ paths:
           $ref: '#/components/responses/Conflict409'
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/ledger/transfers:
     post:
       operationId: createTransfer
@@ -724,6 +730,8 @@ paths:
                     request_id: req_8f3c1d2e
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/ledger/holds:
     post:
       operationId: createHold
@@ -785,6 +793,8 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listHolds
       tags: [Holds]
@@ -918,6 +928,8 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '409':
           $ref: '#/components/responses/Conflict409'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/ledger/holds/{id}/capture:
     post:
       operationId: captureHold
@@ -1001,6 +1013,8 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/ledger/trial_balance:
     get:
       operationId: getTrialBalance
@@ -1137,6 +1151,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listFxQuotes
       tags: [FX]
@@ -1250,6 +1266,8 @@ paths:
           $ref: '#/components/responses/Conflict409'
         '422':
           $ref: '#/components/responses/UnprocessableEntity422'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/payment_intents:
     post:
       operationId: createPaymentIntent
@@ -1309,6 +1327,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listPaymentIntents
       tags: [Payment intents]
@@ -1561,6 +1581,8 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '409':
           $ref: '#/components/responses/Conflict409'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/payment_intents/{id}/cancel:
     post:
       operationId: cancelPaymentIntent
@@ -1619,6 +1641,8 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '409':
           $ref: '#/components/responses/Conflict409'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/payment_intents/{id}/timeline:
     get:
       operationId: getPaymentIntentTimeline
@@ -1772,6 +1796,8 @@ paths:
                     code: insufficient_funds
                     detail: The merchant's available balance does not cover this refund.
                     request_id: req_8f3c1d2e
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listRefunds
       tags: [Refunds]
@@ -1953,6 +1979,8 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listPayouts
       tags: [Payouts]
@@ -2105,6 +2133,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/webhook_endpoints:
     post:
       operationId: createWebhookEndpoint
@@ -2164,6 +2194,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listWebhookEndpoints
       tags: [Webhook endpoints]
@@ -2287,6 +2319,8 @@ paths:
           $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/webhook_endpoints/{id}/deliveries:
     get:
       operationId: listWebhookEndpointDeliveries
@@ -2410,6 +2444,8 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '409':
           $ref: '#/components/responses/Conflict409'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/events:
     get:
       operationId: listEvents
@@ -2580,6 +2616,8 @@ paths:
                     code: invalid_request
                     detail: '`settlement_date` 2026-10-20 is after the current business date 2026-10-17.'
                     request_id: req_8f3c1d2e
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listReconciliationRuns
       tags: [Reconciliation]
@@ -2782,6 +2820,8 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '403':
           $ref: '#/components/responses/Forbidden403'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
     get:
       operationId: listApiKeys
       tags: [API keys]
@@ -2855,6 +2895,8 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '409':
           $ref: '#/components/responses/Conflict409'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /v1/api_keys/{id}/revoke:
     post:
       operationId: revokeApiKey
@@ -2896,6 +2938,8 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '409':
           $ref: '#/components/responses/Conflict409'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /auth/login:
     post:
       operationId: login
@@ -3045,6 +3089,8 @@ paths:
           $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /sim-control/settlement/run:
     post:
       operationId: runSimSettlement
@@ -3087,6 +3133,8 @@ paths:
           $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
   /sim-control/faults:
     get:
       operationId: getSimFaults
@@ -3147,6 +3195,7 @@ paths:
                   settlement_drop_rate: 0
                   settlement_duplicate_rate: 0
                   settlement_amount_skew_minor: 0
+                  payout_failure_rate: 0
                   seed: 20261017
       responses:
         '200':
@@ -3176,6 +3225,46 @@ paths:
           $ref: '#/components/responses/Forbidden403'
         '404':
           $ref: '#/components/responses/NotFound404'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
+  /sim-control/demo/reset:
+    post:
+      operationId: resetDemoData
+      tags: [Simulator]
+      summary: Start a fresh demo merchant epoch
+      description: >-
+        Demo mode only (returns `404` otherwise). Creates a new demo merchant epoch and seeds it
+        deterministically, then points the demo login (`demo@ledgerline.test`) at it. The journal
+        is append-only, so the previous epochs are never deleted or updated: their merchants,
+        payments and entries remain in the database and only the login moves. The current session
+        switches to the new epoch. Session-authenticated and CSRF-protected like the other
+        simulator controls.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: The new epoch and what was seeded into it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoResetResult'
+              examples:
+                reset:
+                  value:
+                    merchant_id: mch_7c0t1q2h9f4s6x8m3v5b7n1p2z
+                    previous_merchant_id: mch_v6ptrh4c51w9y14ybax0hxdgzg
+                    email: demo@ledgerline.test
+                    seeded_payment_intents: 4
+        '401':
+          $ref: '#/components/responses/Unauthorized401'
+        '403':
+          $ref: '#/components/responses/Forbidden403'
+        '404':
+          $ref: '#/components/responses/NotFound404'
+        '429':
+          $ref: '#/components/responses/RateLimited429'
 components:
   securitySchemes:
     bearerApiKey:
@@ -3599,6 +3688,28 @@ components:
                 code: not_implemented
                 detail: GET /v1/ledger/accounts is not implemented yet.
                 request_id: req_8f3c1d2e
+    RateLimited429:
+      description: >-
+        Demo mode only. The hosted demo accepts 10 mutating requests per minute per client IP so a
+        public demo cannot be used to hammer the free-tier instance. `Retry-After` says how many
+        seconds remain in the current window. Requests over a loopback address are exempt so the
+        one-command compose demo and its scripts are not limited by themselves.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            rateLimited:
+              value:
+                type: https://ledgerline.test/problems/rate_limited
+                title: Rate limited
+                status: 429
+                code: rate_limited
+                detail: Demo mode allows 10 mutating requests per minute per IP; retry in 42 s.
+                request_id: req_8f3c1d2e
   schemas:
     CurrencyCode:
       type: string
@@ -3664,6 +3775,7 @@ components:
         - quote_expired
         - idempotency_key_reused
         - concurrency_conflict
+        - rate_limited
       example: unbalanced_entry
     AccountId:
       type: string
@@ -5490,6 +5602,30 @@ components:
         records_written:
           type: integer
           example: 7
+    DemoResetResult:
+      type: object
+      required: [merchant_id, email, seeded_payment_intents]
+      description: >-
+        The demo epoch that `POST /sim-control/demo/reset` created. The previous epoch (when there
+        was one) stays in the database; `previous_merchant_id` is null on the first reset.
+      properties:
+        merchant_id:
+          type: string
+          description: The new demo merchant epoch.
+          example: mch_7c0t1q2h9f4s6x8m3v5b7n1p2z
+        previous_merchant_id:
+          type: string
+          nullable: true
+          description: The epoch the demo login pointed at before this reset.
+          example: mch_v6ptrh4c51w9y14ybax0hxdgzg
+        email:
+          type: string
+          description: The email the demo login now resolves to.
+          example: demo@ledgerline.test
+        seeded_payment_intents:
+          type: integer
+          description: Payment intents seeded into the new epoch, with deterministic amounts and outcomes.
+          example: 4
     FaultInjection:
       type: object
       description: Deterministic fault injection for the simulated processor; the same settings and seed produce the same stream of outcomes.

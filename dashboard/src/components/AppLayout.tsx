@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { isDemoMode, useSession, useSignOut } from "../auth/session";
 import { navItems } from "../router/pages";
 import { LoginScreen } from "./LoginScreen";
+import { SlowServerBanner } from "./SlowServerBanner";
 
 export const FOOTER_TEXT = "Simulation only. No real card data. Not PCI scope.";
 
@@ -26,6 +27,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <SlowServerBanner />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:shadow dark:focus:bg-slate-900"
