@@ -37,14 +37,16 @@ class SeedPlanTest {
     }
 
     @Test
-    void dayOneHasTheTwoDisputesAndEnoughOtherPayments() {
-        List<SeedPlan.PlannedPayment> dayOne = SeedPlan.build(SEED, 500, 30).stream()
-                .filter(payment -> payment.day() == 1).toList();
+    void theDisputeDayHasTheTwoDisputesAndEnoughOtherPayments() {
+        int disputeDay = SeedPlan.disputeDay(30);
+        List<SeedPlan.PlannedPayment> disputes = SeedPlan.build(SEED, 500, 30).stream()
+                .filter(payment -> payment.day() == disputeDay).toList();
 
-        List<SeedPlan.Kind> kinds = dayOne.stream().map(SeedPlan.PlannedPayment::kind).toList();
+        List<SeedPlan.Kind> kinds = disputes.stream().map(SeedPlan.PlannedPayment::kind).toList();
         assertEquals(2, kinds.stream().filter(kind -> kind == SeedPlan.Kind.DISPUTE).count());
-        assertTrue(dayOne.size() >= 2);
+        assertTrue(disputes.size() >= 2);
         assertTrue(kinds.subList(0, 2).stream().allMatch(kind -> kind == SeedPlan.Kind.DISPUTE));
+        assertEquals(30, disputeDay, "the disputes stay on the last day, after every capture");
     }
 
     @Test
@@ -76,6 +78,6 @@ class SeedPlanTest {
         List<SeedPlan.PlannedPayment> plan = SeedPlan.build(SEED, 20, 5);
 
         assertEquals(20, plan.size());
-        assertEquals(1, plan.stream().filter(payment -> payment.day() == 5).count());
+        assertEquals(1, plan.stream().filter(payment -> payment.day() == SeedPlan.SPECIAL_DAY).count());
     }
 }

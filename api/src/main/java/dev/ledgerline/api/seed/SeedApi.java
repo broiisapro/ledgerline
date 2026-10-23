@@ -128,10 +128,19 @@ final class SeedApi {
 
     /** A mutating call with the demo session and its CSRF token, against {@code /sim-control}. */
     JsonNode postSession(String path, Object body, Session session) {
+        return session("POST", path, body, session);
+    }
+
+    /** A session-authenticated PUT, used by {@code PUT /sim-control/faults}. */
+    JsonNode putSession(String path, Object body, Session session) {
+        return session("PUT", path, body, session);
+    }
+
+    private JsonNode session(String method, String path, Object body, Session session) {
         HttpRequest.Builder request = request(path, null)
                 .header("Cookie", session.cookieHeader())
                 .header("X-CSRF-Token", session.csrfToken());
-        return send(request.POST(jsonBody(body)).build(), "POST " + path);
+        return send(request.method(method, jsonBody(body)).build(), method + " " + path);
     }
 
     private HttpRequest.Builder request(String path, String authorization) {

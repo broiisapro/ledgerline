@@ -84,8 +84,41 @@ final class DemoSeed {
                 .fetchOne() != null;
     }
 
+    /**
+     * The marker the compose healthcheck watches: the one-shot seed is "healthy" only once this
+     * file exists, which is what makes {@code docker compose up --wait} wait for the seed to finish
+     * instead of returning as soon as its process starts. It lives next to the load-test files on
+     * the bind mount.
+     */
+    Path doneMarker() {
+        Path accounts = Path.of(properties.accountsPath()).toAbsolutePath();
+        Path directory = accounts.getParent();
+        return (directory == null ? Path.of(".") : directory).resolve("seed.done");
+    }
+
+    void clearDoneMarker() {
+        try {
+            Files.deleteIfExists(doneMarker());
+        } catch (IOException failure) {
+            throw new SeedException("cannot clear the seed marker " + doneMarker(), failure);
+        }
+    }
+
+    void markDone() {
+        try {
+            Path marker = doneMarker();
+            if (marker.getParent() != null) {
+                Files.createDirectories(marker.getParent());
+            }
+            Files.writeString(marker, "done\n", StandardCharsets.UTF_8);
+        } catch (IOException failure) {
+            throw new SeedException("cannot write the seed marker " + doneMarker(), failure);
+        }
+    }
+
     /** The full demo: merchant, webhook endpoint, capital, load accounts and thirty days of data. */
     void seed() {
+        clearDoneMarker();
         api.waitForApi();
         String authorization = provisionDemoMerchant();
         this.session = api.login(properties.email(), properties.password());
@@ -107,15 +140,12 @@ final class DemoSeed {
         now = advanceTo(dayStart);
         for (int day = 1; day <= properties.days(); day++) {
             final int currentDay = day;
-            boolean special = day == Math.min(SeedPlan.SPECIAL_DAY, properties.days());
+            boolean special = day == SeedPlan.SPECIAL_DAY;
             if (special) {
                 setFaults(specialFaults(processorSeed));
             }
             List<SeedPlan.PlannedPayment> todays = plan.stream()
                     .filter(payment -> payment.day() == currentDay).toList();
-            if (day == 1) {
-                seedDisputes(todays, authorization);
-            }
             int processed = 0;
             for (SeedPlan.PlannedPayment payment : todays) {
                 if (payment.kind() == SeedPlan.Kind.DISPUTE) {
@@ -126,6 +156,9 @@ final class DemoSeed {
                 if (processed % 25 == 0) {
                     now = advanceSeconds(60);
                 }
+            }
+            if (day == SeedPlan.disputeDay(properties.days())) {
+                seedDisputes(todays, authorization);
             }
             LocalDate businessDate = LocalDate.ofInstant(dayStart, ZoneOffset.UTC);
             now = advanceTo(dayStart.plus(Duration.ofDays(1)));
@@ -145,6 +178,7 @@ final class DemoSeed {
                 + properties.days() + " days, " + loadAccounts.size() + " load accounts, "
                 + properties.days() + " reconciliation runs");
         LOG.info("demo seed complete; currencies {}", currencies);
+        markDone();
     }
 
     /** The merchant and one-time key a provision run returns (used by the smoke check). */
@@ -283,7 +317,10 @@ final class DemoSeed {
                     Map.of("currency", currency, "amount_minor", amount), authorization,
                     SeedApi.idempotencyKey());
             String id = payout.get("id").asString();
-            now = advanceSeconds(3_600);
+            // The rail resolves a payout two seconds after submission. Five seconds is enough for
+            // the event feed and the consumer's next poll, and keeps the application time on the
+            // same UTC business date as the record's occurred_at.
+            now = advanceSeconds(5);
             SeedApi.await("payout " + id, POLL_TIMEOUT, () -> {
                 String status = api.get("/v1/payouts/" + id, authorization).get("status").asString();
                 if ("failed".equals(status)) {
@@ -430,7 +467,17 @@ final class DemoSeed {
         JsonNode clock = api.postSession("/sim-control/clock/advance",
                 Map.of("duration_seconds", seconds), session());
         now = Instant.parse(clock.get("now").asString());
+        syncSinkClock();
         return now;
+    }
+
+    /**
+     * The demo's business time is ahead of wall time, so the sink's five-minute signature tolerance
+     * needs to be told the same time after every advance. The sink is local test tooling; its
+     * verifier, HMAC and tolerance stay the reference library's.
+     */
+    private void syncSinkClock() {
+        api.putAbsolute(api.sinkUrl() + "/config/clock", Map.of("now", now.toString()));
     }
 
     private SeedApi.Session session() {
@@ -462,7 +509,7 @@ final class DemoSeed {
     }
 
     private void setFaults(Map<String, Object> faults) {
-        api.postSession("/sim-control/faults", faults, session());
+        api.putSession("/sim-control/faults", faults, session());
     }
 
     private static Map<String, Object> cleanFaults(long seed) {

@@ -30,10 +30,12 @@ final class SeedRunner {
         try {
             return switch (properties.mode()) {
                 case "full" -> {
+                    demo.clearDoneMarker();
                     if (demo.alreadySeeded()) {
                         LOG.info("demo merchant {} already exists; the seed is a no-op",
                                 properties.email());
                         System.out.println("SEED SKIP: demo merchant already seeded");
+                        demo.markDone();
                         yield 0;
                     }
                     demo.seed();

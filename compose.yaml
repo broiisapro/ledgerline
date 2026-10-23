@@ -176,6 +176,14 @@ services:
     volumes:
       # The load test reads loadtest/build/seed on the host; the container writes /seed.
       - ./loadtest/build/seed:/seed
+    healthcheck:
+      # The seed writes seed.done after it verified the books; until then it is not healthy, so
+      # `docker compose up --wait` waits for the demo data instead of only the process start.
+      test: ["CMD-SHELL", "test -f /seed/seed.done"]
+      interval: 2s
+      timeout: 2s
+      retries: 900
+      start_period: 10s
     mem_limit: 512m
     cpus: 1
     restart: "no"
