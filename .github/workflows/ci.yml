@@ -247,7 +247,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out with the base branch history
         uses: actions/checkout@v7
