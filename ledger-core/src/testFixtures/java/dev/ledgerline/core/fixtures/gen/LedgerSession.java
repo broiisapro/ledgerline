@@ -241,13 +241,45 @@ public final class LedgerSession {
     }
 
     /**
-     * True when the entry would take a touched account below its overdraft limit, the rule the
-     * ledger applies in flight (FR-1.6). Forced entry types skip the guard.
+     * True when the entry breaches the funds guard, the rule the ledger applies in flight (FR-1.6,
+     * decision K37): a touched account ends below its overdraft limit <em>and</em> the entry lowered
+     * its available balance. An entry that raises an already-negative balance, or leaves it
+     * unchanged, is accepted. Forced entry types skip the guard.
      */
     private boolean fundsShortfall(EntryType type, List<LedgerOp.Posting> postings) {
         if (type.forced()) {
             return false;
         }
+        for (Map.Entry<ModelAccount, long[]> entry : deltasByAccount(postings).entrySet()) {
+            ModelAccount account = entry.getKey();
+            long[] delta = entry.getValue();
+            long postedAfter = Math.addExact(account.postedMinor(), delta[Layer.POSTED.ordinal()]);
+            long encumberedAfter = Math.addExact(account.encumberedMinor(), delta[Layer.ENCUMBERED.ordinal()]);
+            if (BalanceMath.breachesFundsGuard(account.normalSide(), account.postedMinor(),
+                    account.encumberedMinor(), postedAfter, encumberedAfter, account.overdraftLimitMinor())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True when the entry leaves a touched account below its floor, whatever direction it moved it. */
+    private boolean endsBelowLimit(List<LedgerOp.Posting> postings) {
+        for (Map.Entry<ModelAccount, long[]> entry : deltasByAccount(postings).entrySet()) {
+            ModelAccount account = entry.getKey();
+            long[] delta = entry.getValue();
+            long postedAfter = Math.addExact(account.postedMinor(), delta[Layer.POSTED.ordinal()]);
+            long encumberedAfter = Math.addExact(account.encumberedMinor(), delta[Layer.ENCUMBERED.ordinal()]);
+            if (BalanceMath.belowOverdraftLimit(account.normalSide(), postedAfter, encumberedAfter,
+                    account.overdraftLimitMinor())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The signed per-layer deltas of every known account in the postings, in posting order. */
+    private Map<ModelAccount, long[]> deltasByAccount(List<LedgerOp.Posting> postings) {
         Map<ModelAccount, long[]> deltas = new LinkedHashMap<>();
         for (LedgerOp.Posting posting : postings) {
             if (posting.accountIndex() == LedgerOp.UNKNOWN_ACCOUNT) {
@@ -257,17 +289,7 @@ public final class LedgerSession {
             long[] delta = deltas.computeIfAbsent(account, key -> new long[Layer.values().length]);
             delta[posting.layer().ordinal()] = Math.addExact(delta[posting.layer().ordinal()], posting.amountMinor());
         }
-        for (Map.Entry<ModelAccount, long[]> entry : deltas.entrySet()) {
-            ModelAccount account = entry.getKey();
-            long[] delta = entry.getValue();
-            long postedAfter = Math.addExact(account.postedMinor(), delta[Layer.POSTED.ordinal()]);
-            long encumberedAfter = Math.addExact(account.encumberedMinor(), delta[Layer.ENCUMBERED.ordinal()]);
-            if (BalanceMath.presentedAvailable(account.normalSide(), postedAfter, encumberedAfter)
-                    < -account.overdraftLimitMinor()) {
-                return true;
-            }
-        }
-        return false;
+        return deltas;
     }
 
     /** Records a posted entry in the model: projections, entry list and the reversal link. */
@@ -375,7 +397,7 @@ public final class LedgerSession {
      * it is rejected with {@link RejectionCode#ALREADY_REVERSED} and changes nothing.
      */
     public boolean correctionIsSafe(int entryIndex) {
-        return !fundsShortfall(EntryType.REVERSAL, negatedPostings(entryIndex));
+        return !endsBelowLimit(negatedPostings(entryIndex));
     }
 
     /** A reference account as the model sees it: immutable identity plus the recomputed projections. */

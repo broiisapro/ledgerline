@@ -33,7 +33,9 @@ import java.util.function.Supplier;
  *   <li>effective time is {@code max(now, last_effective_at of every touched account)}, so each
  *       account's history is monotone (FR-1.7);
  *   <li>a posting that would take an account below {@code -overdraft_limit_minor} is rejected with
- *       {@link RejectionCode#INSUFFICIENT_FUNDS} unless the entry type is forced (FR-1.6).
+ *       {@link RejectionCode#INSUFFICIENT_FUNDS} unless the entry type is forced (FR-1.6); an entry
+ *       that raises an already-negative account's available balance, or leaves it unchanged, is
+ *       always accepted (decision K37).
  * </ul>
  *
  * <p>All methods are {@code synchronized}: the reference model serialises writes, and concurrency
@@ -249,12 +251,16 @@ public final class InMemoryLedger implements LedgerService {
                              boolean checkFunds) {
         Instant effectiveAt = nextEffectiveAt(requests);
         boolean forced = type.forced();
-        List<AccountId> overdrawn = overdrawnAccounts(requests);
-        if (checkFunds && !forced && !overdrawn.isEmpty()) {
-            Account account = accounts.get(overdrawn.getFirst());
-            return rejected(RejectionCode.INSUFFICIENT_FUNDS,
-                    "posting would take account " + account.id() + " (" + account.code() + ") below its overdraft limit of "
-                            + account.overdraftLimitMinor() + " " + account.currency());
+        Map<AccountId, Deltas> deltas = deltasByRequests(requests);
+        List<AccountId> overdrawn = belowLimitAccounts(deltas);
+        if (checkFunds && !forced) {
+            Optional<AccountId> breach = fundsGuardBreach(deltas);
+            if (breach.isPresent()) {
+                Account account = accounts.get(breach.get());
+                return rejected(RejectionCode.INSUFFICIENT_FUNDS,
+                        "posting would take account " + account.id() + " (" + account.code() + ") below its overdraft limit of "
+                                + account.overdraftLimitMinor() + " " + account.currency());
+            }
         }
         EntryId id = entryIds.get();
         List<Posting> postings = requests.stream()
@@ -264,8 +270,8 @@ public final class InMemoryLedger implements LedgerService {
         JournalEntry entry = new JournalEntry(id, type, description, effectiveAt, clock.instant(), reverses,
                 reversalReason, forced, metadata, postings);
         entries.put(id, entry);
-        Map<AccountId, Deltas> deltas = deltasByAccount(postings);
-        deltas.forEach((accountId, accountDeltas) -> {
+        Map<AccountId, Deltas> applied = deltasByAccount(postings);
+        applied.forEach((accountId, accountDeltas) -> {
             Projection projection = projections.get(accountId);
             addToProjection(projection, Layer.POSTED, accountDeltas.posted);
             addToProjection(projection, Layer.PENDING, accountDeltas.pending);
@@ -290,24 +296,53 @@ public final class InMemoryLedger implements LedgerService {
         return candidate;
     }
 
-    private List<AccountId> overdrawnAccounts(List<PostingRequest> requests) {
-        List<AccountId> overdrawn = new ArrayList<>();
-        Map<AccountId, Deltas> deltas = new LinkedHashMap<>();
-        for (PostingRequest request : requests) {
-            deltas.computeIfAbsent(request.account(), accountId -> new Deltas())
-                    .add(request.layer(), request.amountMinor());
-        }
+    /**
+     * Every touched account whose available balance ends below its floor, in posting order. This is
+     * the FR-1.6 "forced entry overdraws" flag, not the rejection rule: an already-negative account
+     * may stay negative through a non-forced entry (decision K37), so only the after-state matters
+     * here.
+     */
+    private List<AccountId> belowLimitAccounts(Map<AccountId, Deltas> deltas) {
+        List<AccountId> below = new ArrayList<>();
         deltas.forEach((accountId, delta) -> {
             Account account = accounts.get(accountId);
             Projection projection = projections.get(accountId);
             long postedAfter = Math.addExact(projection.posted, delta.posted);
             long encumberedAfter = Math.addExact(projection.encumbered, delta.encumbered);
-            if (BalanceMath.presentedAvailable(account.normalSide(), postedAfter, encumberedAfter)
-                    < -account.overdraftLimitMinor()) {
-                overdrawn.add(accountId);
+            if (BalanceMath.belowOverdraftLimit(account.normalSide(), postedAfter, encumberedAfter,
+                    account.overdraftLimitMinor())) {
+                below.add(accountId);
             }
         });
-        return overdrawn;
+        return below;
+    }
+
+    /**
+     * The first account, in posting order, that the funds guard rejects: the entry lowers its
+     * available balance and leaves it below {@code -overdraft_limit_minor} (decision K37).
+     */
+    private Optional<AccountId> fundsGuardBreach(Map<AccountId, Deltas> deltas) {
+        for (Map.Entry<AccountId, Deltas> entry : deltas.entrySet()) {
+            Account account = accounts.get(entry.getKey());
+            Projection projection = projections.get(entry.getKey());
+            Deltas delta = entry.getValue();
+            long postedAfter = Math.addExact(projection.posted, delta.posted);
+            long encumberedAfter = Math.addExact(projection.encumbered, delta.encumbered);
+            if (BalanceMath.breachesFundsGuard(account.normalSide(), projection.posted, projection.encumbered,
+                    postedAfter, encumberedAfter, account.overdraftLimitMinor())) {
+                return Optional.of(entry.getKey());
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Map<AccountId, Deltas> deltasByRequests(List<PostingRequest> requests) {
+        Map<AccountId, Deltas> deltas = new LinkedHashMap<>();
+        for (PostingRequest request : requests) {
+            deltas.computeIfAbsent(request.account(), accountId -> new Deltas())
+                    .add(request.layer(), request.amountMinor());
+        }
+        return deltas;
     }
 
     private Map<AccountId, Deltas> deltasByAccount(List<Posting> postings) {
