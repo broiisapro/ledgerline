@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.support.AuthTestSupport;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -53,6 +54,20 @@ class ClientErrorMappingIT extends PostgresIT {
 
         var problem = new GlobalExceptionHandler().malformedMultipart(
                 new MultipartException("no multipart boundary"), request);
+
+        assertEquals(400, problem.getStatus());
+        assertEquals("invalid_request", problem.getProperties().get("code"));
+    }
+
+    @Test
+    void aMalformedQueryStringMapsTo400() {
+        // Tomcat throws at the first parameter read; MockMvc's request does not, so the fuzzer is
+        // the end-to-end evidence and this asserts the advice's mapping.
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(ApiProblem.REQUEST_ID_ATTRIBUTE, "req_malformed_query");
+
+        var problem = new GlobalExceptionHandler().malformedQueryString(
+                new InvalidParameterException("Invalid chunk"), request);
 
         assertEquals(400, problem.getStatus());
         assertEquals("invalid_request", problem.getProperties().get("code"));

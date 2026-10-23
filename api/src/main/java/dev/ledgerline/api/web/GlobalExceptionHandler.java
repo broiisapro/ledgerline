@@ -18,6 +18,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 
 /**
  * Turns exceptions into RFC 9457 problem+json documents (FR-1.22). Anything a controller throws is
@@ -55,6 +56,17 @@ public class GlobalExceptionHandler {
             MissingRequestHeaderException.class, HandlerMethodValidationException.class})
     public ProblemDetail invalidParameter(Exception failure, HttpServletRequest request) {
         return ApiProblem.of(HttpStatus.BAD_REQUEST, INVALID_REQUEST, failure.getMessage(), requestId(request));
+    }
+
+    /**
+     * Tomcat reports a malformed query string (bad percent-encoding, an empty parameter name other
+     * than one it can chunk) as this exception when a handler first reads a parameter. It is a
+     * client error, not a server fault (FR-1.27).
+     */
+    @ExceptionHandler(InvalidParameterException.class)
+    public ProblemDetail malformedQueryString(InvalidParameterException failure, HttpServletRequest request) {
+        return ApiProblem.of(HttpStatus.BAD_REQUEST, INVALID_REQUEST,
+                "The query string is malformed: " + failure.getMessage(), requestId(request));
     }
 
     @ExceptionHandler(MultipartException.class)
