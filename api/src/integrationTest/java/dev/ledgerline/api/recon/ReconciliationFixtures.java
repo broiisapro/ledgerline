@@ -165,6 +165,17 @@ public final class ReconciliationFixtures {
     /** A paid payout with its POSTED entry (K31: Dr merchant_balance / Cr payout_clearing). */
     public Payout payout(AuthTestSupport.NewMerchant merchant, long amountMinor, CurrencyCode currency,
                          Instant occurredAt) {
+        return payout(merchant, amountMinor, currency, occurredAt, occurredAt);
+    }
+
+    /**
+     * A paid payout whose rail resolution and application instants differ, mirroring the event
+     * consumer's two writes (decision K47): {@code paid_at} is the rail's resolution instant carried
+     * by {@code payout.paid}, {@code updated_at} is when the event was applied. A null resolution
+     * instant stands for a row the event never stamped, which falls back to {@code updated_at}.
+     */
+    public Payout payout(AuthTestSupport.NewMerchant merchant, long amountMinor, CurrencyCode currency,
+                         Instant resolvedAt, Instant appliedAt) {
         MerchantId merchantId = merchant.merchantId();
         String payoutId = ids.next("po");
         String processorKey = payoutId + ":attempt_1";
@@ -174,15 +185,17 @@ public final class ReconciliationFixtures {
             throw new IllegalStateException("the fixture payout was not accepted: " + result.outcome());
         }
         String entryId = postPayout(merchantId, currency, amountMinor);
+        Instant submittedAt = (resolvedAt == null ? appliedAt : resolvedAt).minusSeconds(60);
         dsl.insertInto(PAYOUTS)
                 .columns(PAYOUTS.ID, PAYOUTS.MERCHANT_ID, PAYOUTS.CURRENCY, PAYOUTS.AMOUNT_MINOR,
-                        PAYOUTS.PAYOUT_DATE, PAYOUTS.STATUS, PAYOUTS.PROCESSOR_REF, PAYOUTS.ENTRY_ID,
-                        PAYOUTS.CREATED_AT, PAYOUTS.UPDATED_AT)
+                        PAYOUTS.PAYOUT_DATE, PAYOUTS.STATUS, PAYOUTS.PROCESSOR_REF, PAYOUTS.PAID_AT,
+                        PAYOUTS.ENTRY_ID, PAYOUTS.CREATED_AT, PAYOUTS.UPDATED_AT)
                 .values(payoutId, merchantId.value(), currency.name(), amountMinor,
-                        java.time.LocalDate.ofInstant(occurredAt, java.time.ZoneOffset.UTC), "paid",
-                        result.processorRef(), entryId,
-                        ReconciliationRepository.offsetDateTime(occurredAt.minusSeconds(60)),
-                        ReconciliationRepository.offsetDateTime(occurredAt))
+                        java.time.LocalDate.ofInstant(submittedAt, java.time.ZoneOffset.UTC), "paid",
+                        result.processorRef(),
+                        resolvedAt == null ? null : ReconciliationRepository.offsetDateTime(resolvedAt),
+                        entryId, ReconciliationRepository.offsetDateTime(submittedAt),
+                        ReconciliationRepository.offsetDateTime(appliedAt))
                 .execute();
         dsl.insertInto(PROCESSOR_ATTEMPTS)
                 .columns(PROCESSOR_ATTEMPTS.ID, PROCESSOR_ATTEMPTS.OBJECT_TYPE, PROCESSOR_ATTEMPTS.OBJECT_ID,
@@ -193,11 +206,11 @@ public final class ReconciliationFixtures {
                         PROCESSOR_ATTEMPTS.COMPLETED_AT)
                 .values(ids.next("pat"), "payout", payoutId, "payout", 1, processorKey, "approved",
                         result.processorRef(), result.processorFeeMinor(), 1,
-                        ReconciliationRepository.offsetDateTime(occurredAt),
-                        ReconciliationRepository.offsetDateTime(occurredAt))
+                        ReconciliationRepository.offsetDateTime(submittedAt),
+                        ReconciliationRepository.offsetDateTime(submittedAt))
                 .execute();
         return new Payout(payoutId, merchantId.value(), processorKey, result.processorRef(), amountMinor,
-                currency, entryId, occurredAt);
+                currency, entryId, resolvedAt == null ? appliedAt : resolvedAt);
     }
 
     /** An opened (and optionally won) dispute with its POSTED entries, per K31. */

@@ -274,9 +274,8 @@ class ReconciliationRepository {
         }
         items.addAll(charges.values());
         for (Record row : dsl.selectFrom(REFUNDS)
-                // an approved refund is the one the rail accepted and the ledger posted: the
-                // payments flow leaves its status pending until a later phase, so the processor
-                // reference and the entry are what identify it
+                // an approved refund is the one the rail accepted and the ledger posted (K38: its
+                // status is succeeded), so the processor reference and the entry identify it
                 .where(REFUNDS.PROCESSOR_REF.isNotNull()
                         .and(REFUNDS.ENTRY_ID.isNotNull())
                         .and(REFUNDS.CREATED_AT.ge(start))
@@ -289,10 +288,13 @@ class ReconciliationRepository {
                     row.get(REFUNDS.SETTLEMENT_ENTRY_ID) != null));
         }
         for (Record row : dsl.selectFrom(PAYOUTS)
+                // a paid payout belongs to the UTC business date of the rail's resolution, which the
+                // processor event carried into paid_at (K47), not to the moment the event consumer
+                // applied it; a row the event never stamped falls back to its last update
                 .where(PAYOUTS.STATUS.eq("paid")
-                        .and(PAYOUTS.UPDATED_AT.ge(start))
-                        .and(PAYOUTS.UPDATED_AT.lt(end)))
-                .orderBy(PAYOUTS.UPDATED_AT.asc())
+                        .and(DSL.coalesce(PAYOUTS.PAID_AT, PAYOUTS.UPDATED_AT).ge(start))
+                        .and(DSL.coalesce(PAYOUTS.PAID_AT, PAYOUTS.UPDATED_AT).lt(end)))
+                .orderBy(DSL.coalesce(PAYOUTS.PAID_AT, PAYOUTS.UPDATED_AT).asc())
                 .fetch()) {
             items.add(new LedgerItem("payout", row.get(PAYOUTS.ID), row.get(PAYOUTS.MERCHANT_ID),
                     row.get(PAYOUTS.PROCESSOR_REF), CurrencyCode.valueOf(row.get(PAYOUTS.CURRENCY)),
@@ -348,10 +350,9 @@ class ReconciliationRepository {
     }
 
     /**
-     * The approved refund the record names, by processor reference then by attempt key. The
-     * payments flow keeps an approved refund's status {@code pending} until a later phase, so the
-     * presence of the rail's reference and of the posted entry, not the status word, is what says
-     * the refund exists at the processor.
+     * The approved refund the record names, by processor reference then by attempt key. An approved
+     * refund is {@code succeeded} (K38), and the rail's reference plus the posted entry are still
+     * what say the refund exists at the processor.
      */
     Optional<LedgerItem> findRefund(String processorRef, String idempotencyKey) {
         Record row = dsl.selectFrom(REFUNDS)
