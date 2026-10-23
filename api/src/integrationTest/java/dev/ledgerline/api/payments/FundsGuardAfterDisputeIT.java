@@ -83,9 +83,10 @@ class FundsGuardAfterDisputeIT extends PostgresIT {
     @Test
     void confirmingAfterADisputeDroveTheReceivableNegativeSucceeds() throws Exception {
         String disputed = confirmedIntent(10_000);
-        apply(new ProcessorEvent("evt_guard_dispute", "dispute.opened", clock.instant(), Map.of(
+        String disputeRef = "dp_guard_" + UUID.randomUUID();
+        apply(new ProcessorEvent("evt_" + disputeRef, "dispute.opened", clock.instant(), Map.of(
                 "object_id", disputed,
-                "processor_ref", "dp_guard_regression",
+                "processor_ref", disputeRef,
                 "charge_ref", "ch_guard_regression",
                 "amount_minor", 10_000L,
                 "currency", "CAD")));
