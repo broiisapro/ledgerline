@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -78,10 +79,25 @@ final class DemoSeed {
         this.processorSeed = properties.seed();
     }
 
+    /**
+     * A completed seed is a demo merchant plus the {@code days} reconciliation runs the seed ends
+     * with. A merchant without them is a run that failed partway; the journal is append-only, so
+     * the honest answer is to ask for {@code docker compose down -v} rather than silently no-op.
+     */
     boolean alreadySeeded() {
-        return dsl.select(USERS.MERCHANT_ID).from(USERS)
+        boolean merchantExists = dsl.select(USERS.MERCHANT_ID).from(USERS)
                 .where(USERS.EMAIL.eq(properties.email()))
                 .fetchOne() != null;
+        if (!merchantExists) {
+            return false;
+        }
+        int runs = dsl.fetchCount(DSL.table("recon_runs"));
+        if (runs < properties.days()) {
+            throw new SeedException("the demo merchant exists but only " + runs + " of "
+                    + properties.days() + " reconciliation runs completed; the seed failed partway. "
+                    + "Run `docker compose down -v` and seed again.");
+        }
+        return true;
     }
 
     /**
