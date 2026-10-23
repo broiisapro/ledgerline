@@ -28,6 +28,11 @@ import org.testcontainers.utility.MountableFile;
         "ledgerline.webhooks.dispatcher.enabled=false",
         "ledgerline.payments.recovery.enabled=false",
         "ledgerline.recon.scheduler.enabled=false",
+        // The payout scheduler is a background writer too: tests drive PayoutScheduler.runDue
+        // directly. A tick while a recon test has moved the simulated clock creates a payout whose
+        // bank reference reaches that test's settlement file before the ledger sees it, which is a
+        // MISSING_IN_LEDGER break nobody asked for.
+        "ledgerline.payouts.scheduler.enabled=false",
         // Decision K28: every cached test context holds its own pool and the one container's
         // connection budget is finite, so integration pools are capped instead of defaulting to 10.
         "spring.datasource.hikari.maximum-pool-size=4",
