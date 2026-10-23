@@ -10,28 +10,21 @@ export type User = components["schemas"]["User"];
 export const sessionQueryKey = ["session"] as const;
 
 /**
- * The CSRF token decision K14 promises from `GET /auth/me`. The contract's information block says
- * the session response carries it, but the `Session` schema does not declare the field yet
- * (agent-e's #19/#20 own that amendment), so it is read guardedly: the moment the API returns a
- * string `csrf_token`, session-authenticated mutations start sending `X-CSRF-Token`.
+ * The CSRF token the session declares (decisions K14, K26): `GET /auth/me` and the login response
+ * carry it, and every mutating session request sends it back as `X-CSRF-Token`. The client stores
+ * it from the session response so no request has to invent one.
  */
-function csrfTokenOf(session: Session): string | null {
-  const token = (session as { csrf_token?: unknown }).csrf_token;
-  return typeof token === "string" && token.length > 0 ? token : null;
+function csrfTokenOf(session: Session): string {
+  return session.csrf_token;
 }
 
 /**
- * Whether the dashboard is in demo mode, which gates the simulator console and its navigation
- * entry. The contract has no flag on the `Session` schema yet, so a boolean `demo_mode` on the
- * session response wins when present, and the build-time `VITE_DEMO_MODE` (set for the compose and
- * hosted demo environments) is the interim gate.
+ * Whether the dashboard is in demo mode. The session's declared flag gates the simulator console
+ * and its navigation entry (FR-1.29), so the same build behaves correctly against a demo API and a
+ * plain one.
  */
 export function isDemoMode(session: Session | null | undefined): boolean {
-  const flag = session === null || session === undefined ? undefined : (session as { demo_mode?: unknown }).demo_mode;
-  if (typeof flag === "boolean") {
-    return flag;
-  }
-  return import.meta.env.VITE_DEMO_MODE === "true";
+  return session?.demo_mode === true;
 }
 
 /**

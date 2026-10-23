@@ -37,9 +37,13 @@ export const API_VERSION = "2027-02-01";
 /**
  * A fresh idempotency key for a mutating request. The contract types require callers to send one,
  * and the middleware below still fills in a key for any request that slips through without it.
+ *
+ * The key is an RFC 8941 bare token (FR-1.18), which has to start with a letter or `*`: a bare UUID
+ * does not, so roughly five in eight UUIDs would be rejected with `400 invalid_request`. The `ik_`
+ * prefix makes every generated key valid and recognizable in the store.
  */
 export function newIdempotencyKey(): string {
-  return crypto.randomUUID();
+  return `ik_${crypto.randomUUID()}`;
 }
 
 /**
@@ -61,7 +65,7 @@ api.use({
     }
     if (MUTATING_METHODS.has(request.method.toUpperCase())) {
       if (!request.headers.has("Idempotency-Key")) {
-        request.headers.set("Idempotency-Key", crypto.randomUUID());
+        request.headers.set("Idempotency-Key", newIdempotencyKey());
       }
       if (csrfToken !== null && !request.headers.has("X-CSRF-Token")) {
         request.headers.set("X-CSRF-Token", csrfToken);

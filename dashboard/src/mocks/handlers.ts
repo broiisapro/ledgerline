@@ -39,11 +39,11 @@ export function problem(status: number, code: Problem["code"], detail: string): 
 }
 
 /**
- * The contract's session example plus two fields its information block promises but the `Session`
- * schema does not declare yet: the `csrf_token` from `GET /auth/me` (decision K14) and the
- * `demo_mode` flag that gates the simulator console. The dashboard reads both guardedly.
+ * The contract's session example with the dashboard's mock values: the CSRF token from
+ * `GET /auth/me` (decision K14) and the `demo_mode` flag that gates the simulator console
+ * (FR-1.29). The mocks always sign in as a demo merchant, so the console is visible in tests.
  */
-const demoSession: components["schemas"]["Session"] & { csrf_token: string; demo_mode: boolean } = {
+const demoSession: components["schemas"]["Session"] = {
   ...(specExamples.getCurrentSession as components["schemas"]["Session"]),
   csrf_token: "csrf_mock_9y2m4vq7xk1p",
   demo_mode: true,
@@ -603,6 +603,9 @@ export const handlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get("status") as PaymentIntentState | null;
     const currency = url.searchParams.get("currency");
+    const createdFrom = url.searchParams.get("created_from");
+    const createdTo = url.searchParams.get("created_to");
+    const query = url.searchParams.get("q");
     const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
     const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
 
@@ -612,6 +615,17 @@ export const handlers = [
     }
     if (currency !== null) {
       matches = matches.filter((intent) => intent.currency === currency);
+    }
+    if (createdFrom !== null) {
+      matches = matches.filter((intent) => intent.created_at >= createdFrom);
+    }
+    if (createdTo !== null) {
+      matches = matches.filter((intent) => intent.created_at <= createdTo);
+    }
+    if (query !== null) {
+      matches = matches.filter(
+        (intent) => intent.id.includes(query) || (intent.description ?? "").includes(query),
+      );
     }
 
     const page = matches.slice(offset, offset + limit);

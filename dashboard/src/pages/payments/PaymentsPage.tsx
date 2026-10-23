@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 
 import { api } from "../../api/client";
 import { CurrencyCodeValues, PaymentIntentStateValues } from "../../api/enums.generated";
+import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { IntentStateBadge } from "../../components/IntentStateBadge";
@@ -25,11 +26,17 @@ export function PaymentsPage() {
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [status, setStatus] = useState<PaymentIntentState | "">("");
   const [currency, setCurrency] = useState<string>("");
+  const [createdFrom, setCreatedFrom] = useState("");
+  const [createdTo, setCreatedTo] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
 
   const cursor = cursorStack.at(-1);
+  const createdFromInstant = createdFrom === "" ? undefined : new Date(createdFrom).toISOString();
+  const createdToInstant = createdTo === "" ? undefined : new Date(createdTo).toISOString();
 
   const intents = useQuery({
-    queryKey: ["payment-intents", { cursor, status, currency }],
+    queryKey: ["payment-intents", { cursor, status, currency, createdFromInstant, createdToInstant, search }],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/payment_intents", {
@@ -39,11 +46,14 @@ export function PaymentsPage() {
             cursor,
             status: status === "" ? undefined : status,
             currency: currency === "" ? undefined : (currency as components["schemas"]["CurrencyCode"]),
+            created_from: createdFromInstant,
+            created_to: createdToInstant,
+            q: search === "" ? undefined : search,
           },
         },
       });
       if (error !== undefined || data === undefined) {
-        throw new Error(`GET /v1/payment_intents failed with ${response.status}`);
+        throw new Error(problemDetail(error, `GET /v1/payment_intents failed with ${response.status}`));
       }
       return data;
     },
@@ -125,6 +135,46 @@ export function PaymentsPage() {
             Payment intents newest first, filtered and paged through the cursor in the response.
           </p>
         </div>
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyFilter(() => setSearch(searchInput.trim()));
+          }}
+        >
+          <div className="min-w-56 flex-1">
+            <label className="text-sm font-medium" htmlFor="payments-search">
+              Search
+            </label>
+            <input
+              id="payments-search"
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="Payment id or description"
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-900"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium outline-none hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            Search
+          </button>
+          {(search !== "" || searchInput !== "") && (
+            <button
+              type="button"
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-700 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-sky-400"
+              onClick={() => {
+                setSearchInput("");
+                applyFilter(() => setSearch(""));
+              }}
+            >
+              Clear search
+            </button>
+          )}
+        </form>
+
         <div className="flex flex-wrap gap-3">
           <div>
             <label className="text-sm font-medium" htmlFor="status-filter">
@@ -167,6 +217,30 @@ export function PaymentsPage() {
                 </option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="text-sm font-medium" htmlFor="created-from">
+              Created from
+            </label>
+            <input
+              id="created-from"
+              type="datetime-local"
+              value={createdFrom}
+              onChange={(event) => applyFilter(() => setCreatedFrom(event.target.value))}
+              className="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-900"
+            />
+          </div>
+          <div>
+            <label className="text-sm font-medium" htmlFor="created-to">
+              Created to
+            </label>
+            <input
+              id="created-to"
+              type="datetime-local"
+              value={createdTo}
+              onChange={(event) => applyFilter(() => setCreatedTo(event.target.value))}
+              className="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-900"
+            />
           </div>
         </div>
       </div>

@@ -33,8 +33,7 @@ const TEST_TOKENS = [
  * FR-1.29's simulator console: demo mode only. It creates a test payment through the documented
  * test tokens, advances the simulated clock, emits a settlement file, starts a reconciliation run
  * and edits the processor fault injection. Every action's result is announced through the
- * `role="status"` output, and the page is reachable only when the session (or, until the contract
- * declares a flag, the build-time `VITE_DEMO_MODE`) says demo mode.
+ * `role="status"` output, and the page is reachable only when the session says demo mode.
  */
 export function SimulatorPage() {
   const session = useSession();

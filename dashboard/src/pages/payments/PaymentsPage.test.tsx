@@ -124,4 +124,35 @@ describe("payments list", () => {
     await user.selectOptions(screen.getByLabelText("Status"), "failed");
     expect(await screen.findByText("No payment intents match these filters.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
   });
+
+  it("searches by description through q and clears back to the full list", async () => {
+    renderApp("/payments");
+    await signIn();
+    const user = setupUser();
+
+    await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
+
+    await user.type(screen.getByLabelText("Search"), "Invoice 2026-101");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("row", { name: /pi_4hb5n45x6xyrmm60dcyg3tz5n6/ })).toBeInTheDocument();
+    expect(screen.getByText("Page 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT)).toBeInTheDocument();
+  });
+
+  it("filters by the created date range and reports an empty page", async () => {
+    renderApp("/payments");
+    await signIn();
+    const user = setupUser();
+
+    await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
+
+    await user.type(screen.getByLabelText("Created from"), "2030-01-01T00:00");
+    expect(await screen.findByText("No payment intents match these filters.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+  });
 });
