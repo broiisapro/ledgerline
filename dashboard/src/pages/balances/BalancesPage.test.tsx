@@ -54,8 +54,9 @@ describe("balances page", () => {
     const input = screen.getByLabelText("As of");
     await waitFor(() => expect(input).toHaveValue(toLocalDateTimeInput(API_NOW, { seconds: true })), FIND_TIMEOUT);
     expect(input).not.toHaveValue(toLocalDateTimeInput(BROWSER_NOW, { seconds: true }));
-    // The default is a real request boundary: the page asks for balances as of the simulated now.
-    await waitFor(() => expect(captured).toContain(API_NOW.toISOString()), FIND_TIMEOUT);
+    // The default is a display of the API's answer: until the merchant picks an instant the page
+    // keeps asking for current balances, so no `as_of` was sent.
+    expect(captured).toEqual([null]);
   });
 
   it("refetches with an RFC 3339 UTC as_of and clears back to current", async () => {

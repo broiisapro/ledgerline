@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { toLocalDateTimeInput, useApiNow } from "../../api/clock";
+import { toLocalDateTimeInput } from "../../api/clock";
 import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
+import { isDemoMode, useSession } from "../../auth/session";
 import { AsOfPicker } from "../../components/AsOfPicker";
 import { Timestamp } from "../../components/Timestamp";
 
@@ -15,17 +16,17 @@ const CELL = "px-3 py-2 text-sm";
  * The as-of picker turns the chosen local instant into the RFC 3339 UTC `as_of` query parameter
  * and Clear returns to the current balances.
  *
- * In demo mode the picker's default is the API's simulated clock (decision K49), not the browser's
- * wall clock: the seed can be weeks ahead, and a default taken from the browser would ask for
- * balances as of a day that has not happened yet in the demo's world. The clock read is one
- * session-cached request; the picker then sends that instant as the page's `as_of`.
+ * In demo mode the picker's default is the API's simulated clock (decision K49), read from the
+ * response's own `as_of`: the page's current-balances request is the clock read, so no second
+ * request and no separate clock state is involved. The seed can be weeks ahead, and a default
+ * taken from the browser would name a day that has not happened yet in the demo's world. Until the
+ * user picks an instant the request stays "current"; the picker then sends that instant as `as_of`.
  */
 export function BalancesPage() {
-  const clock = useApiNow();
+  const session = useSession();
+  const demoMode = isDemoMode(session.data);
   const [asOfChoice, setAsOfChoice] = useState<string | null>(null);
-  const defaultAsOf = clock.now === null ? "" : toLocalDateTimeInput(clock.now, { seconds: true });
-  const asOf = asOfChoice ?? defaultAsOf;
-  const asOfInstant = asOf === "" ? undefined : new Date(asOf).toISOString();
+  const asOfInstant = asOfChoice === null || asOfChoice === "" ? undefined : new Date(asOfChoice).toISOString();
 
   const balances = useQuery({
     queryKey: ["merchant-balances", asOfInstant ?? "current"],
@@ -39,6 +40,12 @@ export function BalancesPage() {
       return data;
     },
   });
+
+  // The untouched picker shows the instant the page's own response names (the API clock in demo
+  // mode); an explicit choice, including Clear, always wins.
+  const defaultAsOf =
+    demoMode && balances.data !== undefined ? toLocalDateTimeInput(new Date(balances.data.as_of), { seconds: true }) : "";
+  const asOf = asOfChoice ?? defaultAsOf;
 
   return (
     <section aria-labelledby="balances-title" className="space-y-4">
