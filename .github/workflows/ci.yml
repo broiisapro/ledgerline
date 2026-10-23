@@ -15,6 +15,7 @@ name: ci
 #   openapi   openapi/, dashboard/src/api/, db/, build-logic/, redocly.yaml, .github/ (its jOOQ
 #             drift step only when db/ or build-logic/ changed)
 #   attribution always runs.
+#   secrets   always runs (no path filter); it scans the PR's commits with gitleaks.
 #
 # Single-core settings (K27): JAVA_TOOL_OPTIONS caps the JVM, Gradle runs with one worker,
 # Vitest with one worker (the CI worker setting in each package's config), and Testcontainers
@@ -182,6 +183,40 @@ jobs:
             exit 1
           fi
           echo "attribution scan passed"
+
+  # Secret scanning (PRD section 7, decision K52). gitleaks runs on every PR over the commits the
+  # PR adds, with the repository's .gitleaks.toml. The version is pinned: the runner installs the
+  # Homebrew formula once (decision K51), and a formula update must not silently change what the
+  # gate scans for. The full-history scan (`--log-opts="--all"`) is part of the definition of done
+  # and stays clean; this job is the per-PR version of it.
+  secrets:
+    name: secrets
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 10
+    steps:
+      - name: Check out with the base branch history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Scan the PR's commits with gitleaks
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if ! command -v gitleaks >/dev/null 2>&1; then
+            echo "gitleaks is not installed on the runner (brew install gitleaks)" >&2
+            exit 1
+          fi
+          installed="$(gitleaks version)"
+          if [ "${installed}" != "8.30.1" ]; then
+            echo "gitleaks ${installed} is installed; this job pins 8.30.1 (brew install gitleaks)" >&2
+            exit 1
+          fi
+          # The range is the commits the PR adds, not the whole history: a leak that predates the
+          # branch is caught by the full-history scan in the definition of done, while every new
+          # commit is checked here before it can merge. Findings are redacted in the log.
+          gitleaks detect --source . --log-opts="origin/${BASE_REF}..HEAD" --redact --verbose
 
   openapi:
     name: openapi
