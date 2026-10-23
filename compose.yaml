@@ -86,6 +86,10 @@ services:
       LEDGERLINE_SECURE_COOKIES: ${LEDGERLINE_SECURE_COOKIES:-false}
       # The compose webhook-sink is plain HTTP on the compose network (decision K23).
       LEDGERLINE_WEBHOOKS_ALLOW_INSECURE_URLS: "true"
+      # The seed, smoke and Playwright mutate far more than the hosted demo's 10 requests per
+      # minute; the local stack is not the public demo. The per-IP limiter stays for a real
+      # deployment (issue #133) and the compose value is deliberately explicit.
+      LEDGERLINE_DEMO_RATE_LIMIT_PER_MINUTE: "100000"
     ports:
       - "${LEDGERLINE_API_PORT:-8080}:8080"
     healthcheck:
