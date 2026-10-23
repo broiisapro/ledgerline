@@ -51,6 +51,11 @@ tasks.named<Test>("integrationTest") {
     useJUnitPlatform {
         excludeTags("property")
     }
+    // Hikari's minimumIdle defaults to maximumPoolSize, so every cached Spring context would hold
+    // four idle connections for the whole suite. The suite's contexts now sit right at Postgres's
+    // 100-slot budget and a loaded run exhausted it (`remaining connection slots are reserved`);
+    // idle contexts keep none, so the peak follows actual concurrency instead of context count.
+    systemProperty("spring.datasource.hikari.minimum-idle", "0")
 }
 
 tasks.withType<Test>().matching { it.name == "propertyTest" || it.name == "propertyTestNightly" }
