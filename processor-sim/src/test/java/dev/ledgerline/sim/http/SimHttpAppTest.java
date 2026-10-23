@@ -240,7 +240,9 @@ class SimHttpAppTest {
         assertThat(json(get("/sim/v1/faults")).get("settlement_phantom_count").asInt()).isEqualTo(1);
 
         java.time.LocalDate businessDate = java.time.LocalDate.ofInstant(
-                java.time.Instant.parse(charge.get("occurred_at").asString()), java.time.ZoneOffset.UTC);
+                java.time.Instant.parse(json(get("/sim/v1/charges/"
+                        + charge.get("processor_ref").asString())).get("occurred_at").asString()),
+                java.time.ZoneOffset.UTC);
         Response settlement = call("GET", "/sim/v1/settlements/" + businessDate + ".csv", null, null,
                 Duration.ofSeconds(5));
         assertThat(settlement.status()).isEqualTo(200);
