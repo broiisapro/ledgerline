@@ -1,6 +1,7 @@
 package dev.ledgerline.api.payments;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,7 +64,8 @@ class RefundSignAndLimitTest extends RefundTestBase {
             }
             long amount = 1 + random.nextInt((int) Math.min(remaining, 2500));
             Refund refund = refunds.create(merchant.merchantId(), intentId, amount, "requested_by_customer");
-            assertEquals("pending", refund.status());
+            assertEquals("succeeded", refund.status(), "the processor approved the refund (K38)");
+            assertNotNull(refund.processorRef());
             partials++;
             refunded += amount;
             assertEquals(refunded, intents.require(merchant.merchantId(), intentId).amountRefundedMinor());
