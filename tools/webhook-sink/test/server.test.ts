@@ -92,6 +92,58 @@ describe("webhook sink server", () => {
     expect((await fetch(`${baseUrl}/nope`)).status).toBe(404);
     expect((await fetch(`${baseUrl}/hooks`)).status).toBe(405);
   });
+
+  it("replaces the verification secret through PUT /config/secret without restarting", async () => {
+    const nextSecret = "whsec_c2Vjb25kLXRlc3Qtc2VjcmV0LW9ubHk=";
+    const body = JSON.stringify({ id: "evt_config_secret", type: "payment_intent.succeeded" });
+
+    const change = await fetch(`${baseUrl}/config/secret`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret: nextSecret }),
+    });
+    expect(change.status).toBe(200);
+    await expect(change.json()).resolves.toMatchObject({ configured: true, changed: true });
+
+    // The old secret no longer verifies...
+    const stale = await signedRequest(body, "evt_config_secret");
+    expect(stale.status).toBe(400);
+
+    // ...and the new one does, proving the runtime replacement is what verification reads.
+    const nextSigner = new Webhook(nextSecret);
+    const accepted = await fetch(`${baseUrl}/hooks`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "webhook-id": "evt_config_secret",
+        "webhook-timestamp": String(Math.floor(Date.now() / 1000)),
+        "webhook-signature": nextSigner.sign("evt_config_secret", new Date(), body),
+      },
+      body,
+    });
+    expect(accepted.status).toBe(204);
+
+    // The endpoint never echoes the secret back.
+    const unchanged = await fetch(`${baseUrl}/config/secret`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret: nextSecret }),
+    });
+    expect(unchanged.status).toBe(200);
+    await expect(unchanged.json()).resolves.toMatchObject({ configured: true, changed: false });
+  });
+
+  it("rejects a malformed secret registration with 400", async () => {
+    for (const payload of ['{"secret": ""}', '{"secret": "not-a-whsec-secret"}', "{}", "not json"]) {
+      const response = await fetch(`${baseUrl}/config/secret`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: payload,
+      });
+      expect(response.status).toBe(400);
+    }
+    expect((await fetch(`${baseUrl}/config/secret`)).status).toBe(405);
+  });
 });
 
 describe("sinkConfigFromEnv", () => {

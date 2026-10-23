@@ -60,6 +60,10 @@ function sendNoContent(res: ServerResponse): void {
  * - `POST /hooks` verifies `webhook-id`, `webhook-timestamp` and `webhook-signature` against the
  *   configured secret, records the delivery (deduplicated by `webhook-id`) and answers 204.
  *   Any verification failure answers 400.
+ * - `PUT /config/secret` replaces the verification secret at runtime. This is test tooling, not a
+ *   production API: compose and CI use it so a freshly created webhook endpoint's `whsec_` value
+ *   (returned once by the merchant API) can be handed to the sink without restarting it. The
+ *   request body is `{"secret": "whsec_..."}`; the secret is never echoed back.
  * - `GET /received` lists the recorded deliveries.
  * - `GET /health` answers 200 for compose health checks.
  */
@@ -67,6 +71,8 @@ export function createSinkServer(options: SinkOptions): Server {
   const store = options.store ?? new DeliveryStore();
   const now = options.now ?? ((): Date => new Date());
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
+  // Mutable because PUT /config/secret replaces it; verification always reads the current value.
+  let secret = options.secret;
 
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
@@ -97,6 +103,46 @@ export function createSinkServer(options: SinkOptions): Server {
       return;
     }
 
+    if (path === "/config/secret") {
+      if (req.method !== "PUT") {
+        sendJson(res, 405, { error: "method_not_allowed" });
+        return;
+      }
+      let rawBody: Buffer;
+      try {
+        rawBody = await readBody(req, maxBodyBytes);
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) {
+          sendJson(res, 413, { error: "payload_too_large", detail: error.message });
+          return;
+        }
+        throw error;
+      }
+      let next: unknown;
+      try {
+        next = JSON.parse(rawBody.toString("utf8"));
+      } catch {
+        sendJson(res, 400, { error: "invalid_request", detail: "the body must be JSON" });
+        return;
+      }
+      const value = (next as { secret?: unknown } | null)?.secret;
+      if (typeof value !== "string" || !value.startsWith("whsec_") || value.length <= "whsec_".length) {
+        sendJson(res, 400, {
+          error: "invalid_secret",
+          detail: 'the body must be {"secret": "whsec_..."} with a Standard Webhooks secret',
+        });
+        return;
+      }
+      if (value === secret) {
+        sendJson(res, 200, { configured: true, changed: false });
+        return;
+      }
+      secret = value;
+      console.log("[webhook-sink] verification secret replaced through PUT /config/secret");
+      sendJson(res, 200, { configured: true, changed: true });
+      return;
+    }
+
     if (path === "/hooks") {
       if (req.method !== "POST") {
         sendJson(res, 405, { error: "method_not_allowed" });
@@ -116,7 +162,7 @@ export function createSinkServer(options: SinkOptions): Server {
       let event: unknown;
       try {
         // The signature covers the raw bytes, so the verification and the parse both use them.
-        event = verifyWebhookDelivery(rawBody, req.headers, options.secret);
+        event = verifyWebhookDelivery(rawBody, req.headers, secret);
       } catch (error) {
         const detail = error instanceof Error ? error.message : "verification failed";
         const code = error instanceof WebhookVerificationError ? "invalid_signature" : "invalid_request";
@@ -171,6 +217,8 @@ if (wasStartedDirectly()) {
   }
   const server = createSinkServer({ secret });
   server.listen(port, () => {
-    console.log(`[webhook-sink] listening on http://localhost:${port} (POST /hooks, GET /received, GET /health)`);
+    console.log(
+      `[webhook-sink] listening on http://localhost:${port} (POST /hooks, GET /received, PUT /config/secret, GET /health)`,
+    );
   });
 }
