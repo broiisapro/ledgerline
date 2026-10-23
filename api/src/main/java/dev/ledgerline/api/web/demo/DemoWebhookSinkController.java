@@ -14,14 +14,15 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The demo's embedded webhook sink (PRD section 14, issue #134): {@code POST /demo/webhook-sink}
- * accepts a delivery without a session (a webhook sender has none) and {@code GET
- * /demo/webhook-sink/received} lists the last few for the operator, session-only.
+ * The demo's embedded webhook sink (PRD section 14, issues #134/#158): {@code POST
+ * /demo/webhook-sink} accepts a delivery without a session (a webhook sender has none) and {@code
+ * GET /demo/webhook-sink/received} lists the last few for the operator, session-only. The POST body
+ * is handed over as raw bytes so the signature is verified over exactly what was sent.
  *
  * <p>It exists only in demo mode. The compose stack still uses {@code tools/webhook-sink}, which
  * verifies signatures with the reference library; this endpoint is what the hosted single-service
- * demo points its webhook endpoint at. Deliberately outside {@code /v1} and outside the committed
- * contract: it is demo tooling, like {@code /actuator}.
+ * demo registers its epoch's webhook endpoint against. Deliberately outside {@code /v1} and outside
+ * the committed contract: it is demo tooling, like {@code /actuator}.
  */
 @RestController
 @RequestMapping("/demo/webhook-sink")
@@ -38,11 +39,10 @@ class DemoWebhookSinkController {
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void receive(@RequestBody(required = false) byte[] body, HttpServletRequest request) {
-        String text = body == null ? "" : new String(body, java.nio.charset.StandardCharsets.UTF_8);
-        sink.receive(text, standardHeaders(request));
+        sink.receive(body, standardHeaders(request));
     }
 
-    /** The bounded, newest-first delivery list. */
+    /** The bounded, newest-first delivery list, with each delivery's verification verdict. */
     @GetMapping("/received")
     DeliveryList received() {
         return new DeliveryList(sink.recent());

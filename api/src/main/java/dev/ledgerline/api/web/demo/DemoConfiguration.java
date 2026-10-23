@@ -9,14 +9,19 @@ import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.payments.PaymentConfirmations;
 import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.api.web.RequestIdFilter;
+import dev.ledgerline.api.webhooks.WebhookEndpointService;
+import dev.ledgerline.api.webhooks.WebhookSecretCipher;
+import dev.ledgerline.api.webhooks.WebhookSigner;
 import java.time.Clock;
 import org.jooq.DSLContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -33,10 +38,11 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Demo hygiene beans (PRD section 14, issue #133), all behind
+ * Demo hygiene beans (PRD section 14, issues #133/#158), all behind
  * {@code ledgerline.sim.enabled} ({@code LEDGERLINE_DEMO_MODE}), so none of them exists in a
- * normal deployment: the per-IP rate limiter, the demo epoch service and reset, and the embedded
- * webhook sink used by the single-service hosted demo.
+ * normal deployment: the per-IP rate limiter, the demo epoch service and reset, the embedded
+ * webhook sink used by the single-service hosted demo, its signature verifier, and the registrar
+ * that gives every epoch an endpoint pointing back at it.
  *
  * <p>The sink has its own security chain because it must accept unauthenticated webhook POSTs
  * while its read side stays session-only. It is ordered before the simulator chain and the API
@@ -64,9 +70,31 @@ public class DemoConfiguration {
     @Bean
     DemoEpochService demoEpochService(DSLContext dsl, MerchantProvisioner provisioner, AccountDirectory directory,
             PaymentIntents intents, PaymentConfirmations confirmations, MerchantLedgers ledgers,
-            TransactionHelper transactions, DemoProperties properties) {
+            TransactionHelper transactions, DemoProperties properties, DemoWebhookRegistrar webhooks) {
         return new DemoEpochService(dsl, provisioner, directory, intents, confirmations, ledgers, transactions,
-                properties);
+                properties, webhooks);
+    }
+
+    /**
+     * The public origin a demo epoch registers its embedded sink on (issue #158). The hosted demo
+     * sets {@code LEDGERLINE_PUBLIC_BASE_URL}; a local stack or a test lets the API derive the
+     * origin from the server it is running, so the self-call never leaves the process.
+     */
+    @Bean
+    DemoPublicBaseUrl demoPublicBaseUrl(@Value("${ledgerline.public-base-url:}") String configured,
+            ApplicationContext context) {
+        return new DemoPublicBaseUrl(configured, context);
+    }
+
+    @Bean
+    DemoWebhookRegistrar demoWebhookRegistrar(WebhookEndpointService endpoints, DemoPublicBaseUrl baseUrl) {
+        return new DemoWebhookRegistrar(endpoints, baseUrl);
+    }
+
+    /** Verifies received deliveries against the sending endpoint's single stored secret. */
+    @Bean
+    DemoWebhookVerifier demoWebhookVerifier(DSLContext dsl, WebhookSecretCipher cipher, WebhookSigner signer) {
+        return new DemoWebhookVerifier(dsl, cipher, signer);
     }
 
     /**
@@ -90,8 +118,8 @@ public class DemoConfiguration {
     }
 
     @Bean
-    DemoWebhookSink demoWebhookSink(Clock clock) {
-        return new DemoWebhookSink(clock);
+    DemoWebhookSink demoWebhookSink(Clock clock, DemoWebhookVerifier verifier) {
+        return new DemoWebhookSink(clock, verifier);
     }
 
     @Bean
