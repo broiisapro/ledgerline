@@ -7,7 +7,9 @@ import dev.ledgerline.api.recon.ReconBreakType;
 import dev.ledgerline.api.recon.ReconRun;
 import dev.ledgerline.api.recon.ReconciliationService;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
+import org.jooq.DSLContext;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +25,11 @@ import org.springframework.context.annotation.Configuration;
  * simulator service. {@code SettlementRun} adapts Epic 05's {@code ReconciliationService}, so the
  * console's settlement button runs the real reconciliation and reports how many settlement records
  * the file held.
+ *
+ * <p>The clock survives restarts here (decision K45): {@link DemoClockStore} keeps the last
+ * advanced instant, {@link DemoClockRestorer} applies it before the workers start, and
+ * {@link WebhookSinkClockClient} optionally moves the reference consumer's verification clock with
+ * every advance.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "ledgerline.sim", name = "enabled", havingValue = "true")
@@ -61,13 +68,40 @@ public class SimControlConfiguration {
         return new SimulatorControlClient(properties.baseUrl(), properties.connectTimeout(), properties.readTimeout());
     }
 
+    /**
+     * The demo clock's restart floor (decision K45). Demo mode only: {@link TimeConfig} keeps
+     * building a plain {@code Clock.systemUTC()} when the console is off, and nothing then reads
+     * {@code demo_clock}.
+     */
+    @Bean
+    public DemoClockStore demoClockStore(DSLContext dsl) {
+        return new DemoClockStore(dsl);
+    }
+
+    /** Optional: a blank {@code ledgerline.sim.webhook-sink-url} means the control is skipped. */
+    @Bean
+    public WebhookSinkClockClient webhookSinkClockClient(SimControlProperties properties) {
+        return WebhookSinkClockClient.at(properties.webhookSinkUrl(), Duration.ofSeconds(2));
+    }
+
+    /**
+     * Restores the persisted clock and catches the simulator up before the scheduled workers
+     * start. It is a plain bean because {@code SmartInitializingSingleton} runs after every
+     * singleton exists but before the context is refreshed.
+     */
+    @Bean
+    public DemoClockRestorer demoClockRestorer(Clock clock, DemoClockStore store, ProcessorProperties processor,
+            SimulatorControlClient simulator) {
+        return new DemoClockRestorer(clock, store, processor, simulator);
+    }
+
     @Bean
     public SimControlService simControlService(Clock clock, ProcessorProperties processor,
             ObjectProvider<EmbeddedProcessorEngine> embeddedEngine, SimulatorControlClient simulator,
-            SettlementRun settlementRun) {
+            SettlementRun settlementRun, DemoClockStore store, WebhookSinkClockClient sink) {
         return switch (processor.mode()) {
-            case EMBEDDED -> SimControlService.embedded(clock, requireEngine(embeddedEngine), settlementRun);
-            case HTTP -> SimControlService.viaSimulator(clock, simulator, settlementRun);
+            case EMBEDDED -> SimControlService.embedded(clock, requireEngine(embeddedEngine), settlementRun, store, sink);
+            case HTTP -> SimControlService.viaSimulator(clock, simulator, settlementRun, store, sink);
         };
     }
 

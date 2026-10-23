@@ -152,6 +152,10 @@ final class SimApiDtos {
     record ClockDto(String now, Long advancedSeconds) {
     }
 
+    /** The read shape: the current instant only, for callers that must not move it. */
+    record ClockNowDto(String now) {
+    }
+
     record ErrorDto(String code, String detail) {
     }
 

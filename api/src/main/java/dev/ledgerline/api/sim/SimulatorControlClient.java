@@ -52,6 +52,11 @@ final class SimulatorControlClient {
         return read(call("PUT", "/sim/v1/faults", faults), SimFaults.class);
     }
 
+    /** Reads the simulator's current time, so startup only ever moves it forward. */
+    Instant clock() {
+        return Instant.parse(read(call("GET", "/sim/v1/clock", null), ClockNowBody.class).now());
+    }
+
     /** Forwards a clock advance; answers the simulator's new time. */
     Instant advanceClock(long durationSeconds) {
         ClockBody clock = read(call("POST", "/sim/v1/clock/advance",
@@ -96,6 +101,9 @@ final class SimulatorControlClient {
     }
 
     private record AdvanceBody(long durationSeconds) {
+    }
+
+    private record ClockNowBody(String now) {
     }
 
     private record ClockBody(String now, Long advancedSeconds) {

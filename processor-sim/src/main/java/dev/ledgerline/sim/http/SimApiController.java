@@ -8,6 +8,7 @@ import dev.ledgerline.sim.http.SimApiDtos.AdvanceClockRequestDto;
 import dev.ledgerline.sim.http.SimApiDtos.ChargeDto;
 import dev.ledgerline.sim.http.SimApiDtos.ChargeRequestDto;
 import dev.ledgerline.sim.http.SimApiDtos.ClockDto;
+import dev.ledgerline.sim.http.SimApiDtos.ClockNowDto;
 import dev.ledgerline.sim.http.SimApiDtos.EventDto;
 import dev.ledgerline.sim.http.SimApiDtos.EventPageDto;
 import dev.ledgerline.sim.http.SimApiDtos.FaultsDto;
@@ -78,7 +79,9 @@ import org.springframework.web.bind.annotation.RestController;
  *       operations keep their outcomes.
  *   <li>{@code POST /sim/v1/clock/advance} — body {@code {duration_seconds}} (1..31536000); answers
  *       {@code {now, advanced_seconds}} and makes due disputes, payouts and settlement dates
- *       visible.
+ *       visible. {@code GET /sim/v1/clock} answers the current instant as {@code {now}} without
+ *       moving anything, so a restarted api can bring the simulator forward to its restored demo
+ *       clock only when it is behind (decision K45).
  * </ul>
  *
  * <p>A timeout-injected call holds the response for {@code processor-sim.delays.timeout-hold-ms}
@@ -190,6 +193,11 @@ class SimApiController {
     FaultsDto updateFaults(@RequestBody FaultsDto body) {
         engine.updateFaults(body.toFaultInjection());
         return FaultsDto.from(engine.faults());
+    }
+
+    @GetMapping("/clock")
+    ClockNowDto clock() {
+        return new ClockNowDto(DateTimeFormatter.ISO_INSTANT.format(clock.instant()));
     }
 
     @PostMapping("/clock/advance")
