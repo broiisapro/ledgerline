@@ -24,6 +24,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Vitest only collects the component tests under src/: `e2e/` holds Playwright specs, which
+    // are run by `pnpm test:e2e` against a compose stack and would fail inside Vitest.
+    include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
     css: false,
     // Vitest's 5 s default is not enough when several agents and CI runners share this machine:
