@@ -35,3 +35,10 @@ val writeLoadSummary = tasks.register<JavaExec>("writeLoadSummary") {
 tasks.named("gatlingRun") {
     finalizedBy(writeLoadSummary)
 }
+
+// `-Dledgerline.load.duration=short` is read by the build JVM; forward it to the simulation JVM
+// so the same command line selects the 20-second development profile (LoadProfile).
+tasks.named<io.gatling.gradle.GatlingRunTask>("gatlingRun") {
+    systemProperties.put("ledgerline.load.duration",
+            providers.systemProperty("ledgerline.load.duration").getOrElse("full"))
+}

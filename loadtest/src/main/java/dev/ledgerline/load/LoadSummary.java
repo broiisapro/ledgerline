@@ -75,13 +75,30 @@ public final class LoadSummary {
                         + Runtime.getRuntime().availableProcessors() + " cores)",
                 gitSha());
 
-        Path summaryFile = Path.of("build", "reports", "summary.json");
+        Path summaryFile = Path.of("build", "reports", summaryFileName(runDir));
         Files.createDirectories(summaryFile.toAbsolutePath().getParent());
         Files.writeString(summaryFile, summary.toJson(), StandardCharsets.UTF_8);
 
         System.out.printf(Locale.ROOT, "LOAD RESULT: transfers/s=%.1f p99_ms=%d errors=%.2f%%%n",
                 summary.transfersPerSec(), summary.p99Ms(), summary.errorRate());
         System.out.println("Load summary written to " + summaryFile.toAbsolutePath());
+    }
+
+    /**
+     * {@code summary.json} for the FR-1.28 transfer run (the file the README and the load workflow
+     * publish), a separate file for the informational hot-account run, and one per other
+     * simulation so a development smoke never overwrites the published numbers.
+     */
+    private static String summaryFileName(Path runDir) {
+        String simulation = runDir.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (simulation.startsWith("transfersimulation")) {
+            return "summary.json";
+        }
+        if (simulation.startsWith("hotaccountsimulation")) {
+            return "summary-hot-account.json";
+        }
+        int timestamp = simulation.lastIndexOf('-');
+        return "summary-" + (timestamp > 0 ? simulation.substring(0, timestamp) : simulation) + ".json";
     }
 
     private static GeneralStats generalStats(LogFileData data, Status status) {

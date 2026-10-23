@@ -1,0 +1,89 @@
+name: load
+
+# FR-1.28: the Gatling transfer load test against the composed, seeded stack (decision K27's
+# single-core runner: this is dispatch-only and never runs on pull requests). The published
+# numbers come from an idle-machine run of this workflow; the orchestrator records them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "full (FR-1.28: 30 s warm-up + 120 s at 64 users) or short (20 s smoke)"
+        type: choice
+        options: [full, short]
+        default: full
+
+concurrency:
+  group: load
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The load stack runs beside the developer's own stack: a dedicated project name, and host
+  # ports away from the compose defaults (tests themselves never bind fixed ports, decision G8).
+  COMPOSE_PROJECT_NAME: ll-load-${{ github.run_id }}
+  LEDGERLINE_API_PORT: "18080"
+  LEDGERLINE_SIM_PORT: "18081"
+  LEDGERLINE_WEBHOOK_SINK_PORT: "18090"
+  LEDGERLINE_DB_PORT: "15432"
+  LEDGERLINE_LOAD_BASE_URL: http://localhost:18080
+
+jobs:
+  load:
+    name: load
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Start the stack and seed it
+        shell: bash
+        run: docker compose up -d --build --wait
+
+      - name: Resolve the seeded merchant's API key
+        shell: bash
+        run: |
+          set -euo pipefail
+          key_file="loadtest/build/seed/api-key.txt"
+          if [ ! -s "${key_file}" ]; then
+            key="$(docker compose logs --no-log-prefix seed 2>&1 \
+              | grep -Eo 'sk_test_[A-Za-z0-9]+' | tail -1 || true)"
+            if [ -z "${key}" ]; then
+              echo "the seed printed no sk_test_ API key" >&2
+              docker compose logs seed >&2 || true
+              exit 1
+            fi
+            mkdir -p "$(dirname "${key_file}")"
+            printf '%s\n' "${key}" > "${key_file}"
+          fi
+          if [ ! -s "loadtest/build/seed/accounts.csv" ]; then
+            echo "the seed wrote no loadtest/build/seed/accounts.csv" >&2
+            exit 1
+          fi
+          echo "::add-mask::$(cat "${key_file}")"
+          echo "LEDGERLINE_LOAD_API_KEY=$(cat "${key_file}")" >> "${GITHUB_ENV}"
+
+      - name: Run Gatling
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :loadtest:gatlingRun --simulation=dev.ledgerline.load.TransferSimulation \
+            "-Dledgerline.load.duration=${{ inputs.duration }}" --no-daemon
+
+      - name: Upload the summary and the HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-report-${{ github.run_id }}
+          path: |
+            loadtest/build/reports/summary.json
+            loadtest/build/reports/gatling/**
+          if-no-files-found: warn
+
+      - name: Stop the stack
+        if: always()
+        shell: bash
+        run: docker compose down -v --remove-orphans
