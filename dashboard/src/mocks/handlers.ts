@@ -603,6 +603,9 @@ export const handlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get("status") as PaymentIntentState | null;
     const currency = url.searchParams.get("currency");
+    const createdFrom = url.searchParams.get("created_from");
+    const createdTo = url.searchParams.get("created_to");
+    const query = url.searchParams.get("q");
     const limit = Number.parseInt(url.searchParams.get("limit") ?? String(MOCK_DEFAULT_LIMIT), 10);
     const offset = Number.parseInt(url.searchParams.get("cursor") ?? "0", 10) || 0;
 
@@ -612,6 +615,17 @@ export const handlers = [
     }
     if (currency !== null) {
       matches = matches.filter((intent) => intent.currency === currency);
+    }
+    if (createdFrom !== null) {
+      matches = matches.filter((intent) => intent.created_at >= createdFrom);
+    }
+    if (createdTo !== null) {
+      matches = matches.filter((intent) => intent.created_at <= createdTo);
+    }
+    if (query !== null) {
+      matches = matches.filter(
+        (intent) => intent.id.includes(query) || (intent.description ?? "").includes(query),
+      );
     }
 
     const page = matches.slice(offset, offset + limit);
