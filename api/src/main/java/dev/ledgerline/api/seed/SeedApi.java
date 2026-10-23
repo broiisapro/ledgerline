@@ -50,11 +50,11 @@ final class SeedApi {
     }
 
     String baseUrl() {
-        return properties.apiBaseUrl().replaceAll("/+$", "");
+        return properties.apiUrl().replaceAll("/+$", "");
     }
 
     String sinkUrl() {
-        return properties.sinkBaseUrl().replaceAll("/+$", "");
+        return properties.sinkUrl().replaceAll("/+$", "");
     }
 
     /** Waits until the API's actuator health says UP, so the seed never races the boot. */

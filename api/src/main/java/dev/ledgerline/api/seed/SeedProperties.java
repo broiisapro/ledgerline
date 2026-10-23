@@ -13,8 +13,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param name the demo merchant's display name
  * @param password the demo login's password (from {@code LEDGERLINE_DEMO_PASSWORD})
  * @param seed the master seed of every demo choice: payment mix, amounts, currencies and refunds
- * @param apiBaseUrl where the seed reaches the running API over HTTP
- * @param sinkBaseUrl where the seed reaches the webhook-sink's control surface
+ * @param apiUrl where the seed reaches the running API over HTTP
+ * @param sinkUrl where the seed reaches the webhook-sink's control surface
  * @param webhookUrl the URL the API delivers webhooks to (the sink's compose address)
  * @param accountsPath the file the 1,000 load-test account ids are written to
  * @param apiKeyPath the file the demo bearer key is written to for the load test
@@ -30,8 +30,8 @@ public record SeedProperties(
         String name,
         String password,
         Long seed,
-        String apiBaseUrl,
-        String sinkBaseUrl,
+        String apiUrl,
+        String sinkUrl,
         String webhookUrl,
         String accountsPath,
         String apiKeyPath,
@@ -54,8 +54,8 @@ public record SeedProperties(
         name = text(name, "Ledgerline Demo");
         password = text(password, DEFAULT_PASSWORD);
         seed = seed == null ? DEFAULT_SEED : seed;
-        apiBaseUrl = text(apiBaseUrl, "http://localhost:8080");
-        sinkBaseUrl = text(sinkBaseUrl, "http://localhost:8090");
+        apiUrl = text(apiUrl, "http://localhost:8080");
+        sinkUrl = text(sinkUrl, "http://localhost:8090");
         webhookUrl = text(webhookUrl, "http://webhook-sink:8090/hooks");
         accountsPath = text(accountsPath, "/seed/accounts.csv");
         apiKeyPath = text(apiKeyPath, "/seed/api-key.txt");
