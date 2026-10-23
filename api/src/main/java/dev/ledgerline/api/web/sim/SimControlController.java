@@ -14,15 +14,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The simulator console's controls (FR-1.29, decisions K14/K25): advance the simulated clock,
- * run settlement reconciliation for a date, read and write the processor's fault injection.
+ * The simulator console's controls (FR-1.29, decisions K14/K25/K45): advance the simulated clock,
+ * read its current value, run settlement reconciliation for a date, read and write the processor's
+ * fault injection.
  *
  * <p>Demo mode only: the controller bean exists only while {@code LEDGERLINE_DEMO_MODE} is true,
- * so outside demo mode every path here is a {@code 404 not_found}. Sessions only (never bearer
- * keys), with the {@code X-CSRF-Token} header required on the mutating operations
- * ({@link SimControlSecurityConfiguration}); the two clocks move together through
- * {@link SimControlService}. Every response follows the committed contract: {@code SimClock},
- * {@code FaultInjection} (including {@code payout_failure_rate}, K25) and
+ * so outside demo mode every path here is a {@code 404 not_found}. The read of the clock accepts a
+ * dashboard session or a merchant API key (the smoke check reports the instant before and after an
+ * api restart); every other control is session-only, with the {@code X-CSRF-Token} header required
+ * on the mutating operations ({@link SimControlSecurityConfiguration}). The two clocks move
+ * together through {@link SimControlService}. Every response follows the committed contract:
+ * {@code SimClock}, {@code FaultInjection} (including {@code payout_failure_rate}, K25) and
  * {@code SimSettlementResult}.
  */
 @RestController
@@ -36,6 +38,12 @@ class SimControlController {
 
     SimControlController(SimControlService sim) {
         this.sim = sim;
+    }
+
+    /** {@code GET /sim-control/clock}: the current simulated instant (session or API key). */
+    @GetMapping("/clock")
+    ClockView clock() {
+        return sim.now();
     }
 
     /** {@code POST /sim-control/clock/advance}; the contract's {@code SimClock}. */
