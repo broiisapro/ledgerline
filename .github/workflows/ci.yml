@@ -90,9 +90,9 @@ jobs:
     # count as success for the required check).
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
     runs-on: [self-hosted, macOS, ARM64]
-    # One single-core runner shared with five agents can stretch a full check far beyond its quiet
-    # wall time; the timeout only stops a hang.
-    timeout-minutes: 60
+    # K33: a full check on the one single-core runner shared with five agents can stretch far beyond
+    # its quiet wall time; the timeout only stops a hang.
+    timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@v7
