@@ -896,26 +896,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sim-control/demo/reset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start a fresh demo merchant epoch
-         * @description Demo mode only (returns `404` otherwise). Creates a new demo merchant epoch and seeds it deterministically, then points the demo login (`demo@ledgerline.test`) at it. The journal is append-only, so the previous epochs are never deleted or updated: their merchants, payments and entries remain in the database and only the login moves. The current session switches to the new epoch. Session-authenticated and CSRF-protected like the other simulator controls.
-         */
-        post: operations["resetDemoData"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -955,7 +935,7 @@ export interface components {
          * @example unbalanced_entry
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict" | "rate_limited";
+        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "method_not_allowed" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict";
         /**
          * @description Prefixed, time-ordered account id.
          * @example acct_h1wb7znbys5bbagmw80mb05qmr
@@ -2284,29 +2264,6 @@ export interface components {
             /** @example 7 */
             records_written: number;
         };
-        /** @description The demo epoch that `POST /sim-control/demo/reset` created. The previous epoch (when there was one) stays in the database; `previous_merchant_id` is null on the first reset. */
-        DemoResetResult: {
-            /**
-             * @description The new demo merchant epoch.
-             * @example mch_7c0t1q2h9f4s6x8m3v5b7n1p2z
-             */
-            merchant_id: string;
-            /**
-             * @description The epoch the demo login pointed at before this reset.
-             * @example mch_v6ptrh4c51w9y14ybax0hxdgzg
-             */
-            previous_merchant_id?: string | null;
-            /**
-             * @description The email the demo login now resolves to.
-             * @example demo@ledgerline.test
-             */
-            email: string;
-            /**
-             * @description Payment intents seeded into the new epoch, with deterministic amounts and outcomes.
-             * @example 4
-             */
-            seeded_payment_intents: number;
-        };
         /** @description Deterministic fault injection for the simulated processor; the same settings and seed produce the same stream of outcomes. */
         FaultInjection: {
             /**
@@ -2427,16 +2384,6 @@ export interface components {
         /** @description The path is in the contract but no implementation serves it yet. Stub responses use this shape rather than a Tomcat error page; published for completeness while the surface is being filled in. */
         NotImplemented501: {
             headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description Demo mode only. The hosted demo accepts 10 mutating requests per minute per client IP so a public demo cannot be used to hammer the free-tier instance. `Retry-After` says how many seconds remain in the current window. Requests over a loopback address are exempt so the one-command compose demo and its scripts are not limited by themselves. */
-        RateLimited429: {
-            headers: {
-                "Retry-After": components["headers"]["RetryAfter"];
                 [name: string]: unknown;
             };
             content: {
@@ -2594,7 +2541,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     getLedgerAccount: {
@@ -2763,7 +2709,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            429: components["responses"]["RateLimited429"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -2845,7 +2790,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -2901,7 +2845,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            429: components["responses"]["RateLimited429"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -2990,7 +2933,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             422: components["responses"]["UnprocessableEntity422"];
-            429: components["responses"]["RateLimited429"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -3072,7 +3014,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     captureHold: {
@@ -3123,7 +3064,6 @@ export interface operations {
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
-            429: components["responses"]["RateLimited429"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -3267,7 +3207,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     createFxConversion: {
@@ -3315,7 +3254,6 @@ export interface operations {
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     listPaymentIntents: {
@@ -3411,7 +3349,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     getPaymentIntent: {
@@ -3500,7 +3437,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     cancelPaymentIntent: {
@@ -3550,7 +3486,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     getPaymentIntentTimeline: {
@@ -3690,7 +3625,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            429: components["responses"]["RateLimited429"];
         };
     };
     getRefund: {
@@ -3842,7 +3776,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             422: components["responses"]["UnprocessableEntity422"];
-            429: components["responses"]["RateLimited429"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -3946,7 +3879,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     listWebhookEndpoints: {
@@ -4029,7 +3961,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     getWebhookEndpoint: {
@@ -4109,7 +4040,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     listWebhookEndpointDeliveries: {
@@ -4198,7 +4128,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     listEvents: {
@@ -4363,7 +4292,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            429: components["responses"]["RateLimited429"];
         };
     };
     getReconciliationRun: {
@@ -4552,7 +4480,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     rollApiKey: {
@@ -4597,7 +4524,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     revokeApiKey: {
@@ -4642,7 +4568,6 @@ export interface operations {
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     login: {
@@ -4755,7 +4680,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     runSimSettlement: {
@@ -4790,7 +4714,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
-            429: components["responses"]["RateLimited429"];
         };
     };
     getSimFaults: {
@@ -4847,37 +4770,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
-            429: components["responses"]["RateLimited429"];
-        };
-    };
-    resetDemoData: {
-        parameters: {
-            query?: never;
-            header?: {
-                /**
-                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
-                 * @example csrf_9y2m4vq7xk1p
-                 */
-                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The new epoch and what was seeded into it. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DemoResetResult"];
-                };
-            };
-            401: components["responses"]["Unauthorized401"];
-            403: components["responses"]["Forbidden403"];
-            404: components["responses"]["NotFound404"];
-            429: components["responses"]["RateLimited429"];
         };
     };
 }
