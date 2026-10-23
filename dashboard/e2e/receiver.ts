@@ -10,7 +10,7 @@ import { expect, test as base } from "@playwright/test";
  *
  * It exists because the compose `webhook-sink` verifies Standard Webhooks signatures against a
  * secret fixed at container start, while the API mints a new endpoint secret per registration; the
- * sink's local-only secret registration arrives with the Wave 3 webhook work (#129). Until then
+ * sink's local-only secret registration arrives with the Wave 3 webhook work (#125). Until then
  * this receiver gives the suite a delivery that actually succeeds, which is what the resend
  * assertion needs: the API answers `409` when a delivery is still pending.
  *

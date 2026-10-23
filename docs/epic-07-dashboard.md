@@ -167,7 +167,7 @@ single-core (decision K27) it runs only when `docker/`, `compose.yaml`, `dashboa
 - The e2e fixture merchant is temporary; the seed service (#128) replaces it with the deterministic
   demo merchant.
 - The compose `webhook-sink` cannot verify the API's per-endpoint secret until the local secret
-  registration (#129) exists; the e2e webhook spec therefore uses the probe receiver described
+  registration (#125) exists; the e2e webhook spec therefore uses the probe receiver described
   above.
 - jsdom has no layout engine, so axe cannot check colour contrast in the component suite; the
   palette is reviewed against WCAG AA manually.
