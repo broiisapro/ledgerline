@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 
 import { api } from "../../api/client";
 import { CurrencyCodeValues, PaymentIntentStateValues } from "../../api/enums.generated";
+import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { IntentStateBadge } from "../../components/IntentStateBadge";
@@ -52,7 +53,7 @@ export function PaymentsPage() {
         },
       });
       if (error !== undefined || data === undefined) {
-        throw new Error(`GET /v1/payment_intents failed with ${response.status}`);
+        throw new Error(problemDetail(error, `GET /v1/payment_intents failed with ${response.status}`));
       }
       return data;
     },
