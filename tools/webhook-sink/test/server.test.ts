@@ -131,6 +131,14 @@ describe("webhook sink server", () => {
     });
     expect(unchanged.status).toBe(200);
     await expect(unchanged.json()).resolves.toMatchObject({ configured: true, changed: false });
+
+    // Leave the shared test server on its original secret so later tests are order-independent.
+    const restored = await fetch(`${baseUrl}/config/secret`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret: SECRET }),
+    });
+    expect(restored.status).toBe(200);
   });
 
   it("rejects a malformed secret registration with 400", async () => {
