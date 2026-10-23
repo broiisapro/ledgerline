@@ -41,9 +41,12 @@ public final class ContractValidation {
     private ContractValidation() {
     }
 
-    /** A matcher that fails the test when the request or the response violates the contract. */
+    /**
+     * A matcher that fails the test when the request or the response violates the contract, and
+     * records the matched operation for {@link ContractCoverage} once the exchange is valid.
+     */
     public static ResultMatcher valid() {
-        return OpenApiValidationMatchers.openApi().isValid(VALIDATOR);
+        return ContractCoverage.recording(OpenApiValidationMatchers.openApi().isValid(VALIDATOR));
     }
 
     /** The committed contract file, for tests that need the spec's own examples. */
