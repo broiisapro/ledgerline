@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { toLocalDateTimeInput, useApiNow } from "../../api/clock";
 import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
 import { AsOfPicker } from "../../components/AsOfPicker";
@@ -13,9 +14,17 @@ const CELL = "px-3 py-2 text-sm";
  * FR-1.29's balances page: pending, posted and available per currency from `GET /v1/balances`.
  * The as-of picker turns the chosen local instant into the RFC 3339 UTC `as_of` query parameter
  * and Clear returns to the current balances.
+ *
+ * In demo mode the picker's default is the API's simulated clock (decision K49), not the browser's
+ * wall clock: the seed can be weeks ahead, and a default taken from the browser would ask for
+ * balances as of a day that has not happened yet in the demo's world. The first read without an
+ * `as_of` is also the clock read, so the page does not wait on a second round trip.
  */
 export function BalancesPage() {
-  const [asOf, setAsOf] = useState("");
+  const clock = useApiNow();
+  const [asOfChoice, setAsOfChoice] = useState<string | null>(null);
+  const defaultAsOf = clock.now === null ? "" : toLocalDateTimeInput(clock.now, { seconds: true });
+  const asOf = asOfChoice ?? defaultAsOf;
   const asOfInstant = asOf === "" ? undefined : new Date(asOf).toISOString();
 
   const balances = useQuery({
@@ -43,7 +52,7 @@ export function BalancesPage() {
         </p>
       </div>
 
-      <AsOfPicker value={asOf} onChange={setAsOf} />
+      <AsOfPicker value={asOf} onChange={setAsOfChoice} />
 
       {balances.isPending ? (
         <p role="status" className="text-sm text-slate-500 dark:text-slate-400">

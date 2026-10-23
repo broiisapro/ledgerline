@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { api, newIdempotencyKey } from "../../api/client";
+import { apiClockQueryKey, useApiNow, utcDate } from "../../api/clock";
 import { CurrencyCodeValues } from "../../api/enums.generated";
 import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
@@ -70,6 +71,7 @@ export function SimulatorPage() {
 
 function DemoConsole() {
   const queryClient = useQueryClient();
+  const clock = useApiNow();
 
   const [amount, setAmount] = useState(1000);
   const [currency, setCurrency] = useState<Currency>("CAD");
@@ -79,7 +81,9 @@ function DemoConsole() {
   const [durationSeconds, setDurationSeconds] = useState(3600);
   const [clockResult, setClockResult] = useState<components["schemas"]["SimClock"] | null>(null);
 
-  const [settlementDate, setSettlementDate] = useState("2026-10-17");
+  const [settlementDateChoice, setSettlementDateChoice] = useState<string | null>(null);
+  const defaultSettlementDate = clock.now === null ? "" : utcDate(clock.now);
+  const settlementDate = settlementDateChoice ?? defaultSettlementDate;
   const [settlementResult, setSettlementResult] = useState<components["schemas"]["SimSettlementResult"] | null>(null);
   const [reconResult, setReconResult] = useState<components["schemas"]["ReconciliationRun"] | null>(null);
   const [resetResult, setResetResult] = useState<components["schemas"]["DemoResetResult"] | null>(null);
@@ -136,6 +140,11 @@ function DemoConsole() {
     },
     onSuccess: (clock) => {
       setClockResult(clock);
+      // The API is the clock's source of truth (decision K49): publish the new instant to every
+      // page's default dates and let the data that depends on time refetch.
+      queryClient.setQueryData(apiClockQueryKey, clock.now);
+      void queryClient.invalidateQueries({ queryKey: ["merchant-balances"] });
+      void queryClient.invalidateQueries({ queryKey: ["payment-intents"] });
     },
   });
 
@@ -202,6 +211,7 @@ function DemoConsole() {
           settlement_drop_rate: faultForm.settlement_drop_rate ?? 0,
           settlement_duplicate_rate: faultForm.settlement_duplicate_rate ?? 0,
           settlement_amount_skew_minor: faultForm.settlement_amount_skew_minor ?? 0,
+          settlement_phantom_count: faultForm.settlement_phantom_count ?? 0,
           payout_failure_rate: faultForm.payout_failure_rate ?? 0,
           seed: faultForm.seed ?? 0,
         },
@@ -319,6 +329,14 @@ function DemoConsole() {
         <h2 id="sim-clock-title" className="text-base font-semibold">
           Simulated clock
         </h2>
+        <p role="status" className="mt-2 text-sm text-slate-700 dark:text-slate-300">
+          Simulated now:{" "}
+          {clock.now === null ? (
+            "reading the API clock…"
+          ) : (
+            <Timestamp value={clock.now.toISOString()} className="font-medium" />
+          )}
+        </p>
         <form
           className="mt-3 flex flex-wrap items-end gap-3"
           onSubmit={(event) => {
@@ -377,7 +395,7 @@ function DemoConsole() {
               type="date"
               required
               value={settlementDate}
-              onChange={(event) => setSettlementDate(event.target.value)}
+              onChange={(event) => setSettlementDateChoice(event.target.value)}
               className={INPUT}
             />
           </div>
@@ -452,6 +470,7 @@ function DemoConsole() {
             <FaultField id="fault-drop" label="Settlement drop rate (0-1)" step="0.01" value={faultForm.settlement_drop_rate ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_drop_rate: value }))} />
             <FaultField id="fault-duplicate" label="Settlement duplicate rate (0-1)" step="0.01" value={faultForm.settlement_duplicate_rate ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_duplicate_rate: value }))} />
             <FaultField id="fault-skew" label="Settlement amount skew (minor units)" value={faultForm.settlement_amount_skew_minor ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_amount_skew_minor: value }))} />
+            <FaultField id="fault-phantom" label="Settlement phantom records" value={faultForm.settlement_phantom_count ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_phantom_count: value }))} />
             <FaultField id="fault-payout-failure" label="Payout failure rate (0-1)" step="0.01" value={faultForm.payout_failure_rate ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, payout_failure_rate: value }))} />
             <div className="sm:col-span-3">
               <button type="submit" className={PRIMARY_BUTTON} disabled={saveFaults.isPending}>
@@ -469,6 +488,7 @@ function DemoConsole() {
                     settlement_drop_rate: 0,
                     settlement_duplicate_rate: 0,
                     settlement_amount_skew_minor: 0,
+                    settlement_phantom_count: 0,
                     payout_failure_rate: 0,
                   }))
                 }

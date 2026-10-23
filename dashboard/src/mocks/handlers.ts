@@ -709,11 +709,12 @@ export const handlers = [
     return HttpResponse.json(balances);
   }),
 
-  /** Merchant balances per currency; an `as_of` request answers half of the current figures. */
+  /** Merchant balances per currency; an `as_of` request before the mock clock answers half. */
   http.get("/v1/balances", ({ request }) => {
     const asOf = new URL(request.url).searchParams.get("as_of");
-    if (asOf === null) {
-      return HttpResponse.json(MERCHANT_BALANCES);
+    const now = new Date(simClockMs);
+    if (asOf === null || Date.parse(asOf) >= now.getTime()) {
+      return HttpResponse.json({ ...MERCHANT_BALANCES, as_of: now.toISOString() });
     }
     return HttpResponse.json({
       as_of: asOf,

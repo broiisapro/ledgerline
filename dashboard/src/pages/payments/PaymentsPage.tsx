@@ -4,6 +4,7 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tan
 import { useMemo, useState } from "react";
 
 import { api } from "../../api/client";
+import { endOfUtcDay, toLocalDateTimeInput, useApiNow } from "../../api/clock";
 import { CurrencyCodeValues, PaymentIntentStateValues } from "../../api/enums.generated";
 import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
@@ -21,18 +22,26 @@ const CELL = "px-3 py-2 text-sm";
 /**
  * The payments list: the contract's `GET /v1/payment_intents` with status and currency filters
  * and cursor pagination. The table is TanStack Table; the page only ever echoes `next_cursor`.
+ *
+ * In demo mode the created-to filter defaults to the end of the API's current UTC business day
+ * (decision K49): the simulated clock is the demo's "now", and the upper bound is the day's end
+ * rather than the exact instant so a payment created moments later is never filtered out.
  */
 export function PaymentsPage() {
+  const clock = useApiNow();
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [status, setStatus] = useState<PaymentIntentState | "">("");
   const [currency, setCurrency] = useState<string>("");
   const [createdFrom, setCreatedFrom] = useState("");
-  const [createdTo, setCreatedTo] = useState("");
+  const [createdToChoice, setCreatedToChoice] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
 
   const cursor = cursorStack.at(-1);
   const createdFromInstant = createdFrom === "" ? undefined : new Date(createdFrom).toISOString();
+  const defaultCreatedTo =
+    clock.now === null ? "" : toLocalDateTimeInput(endOfUtcDay(clock.now), { seconds: false });
+  const createdTo = createdToChoice ?? defaultCreatedTo;
   const createdToInstant = createdTo === "" ? undefined : new Date(createdTo).toISOString();
 
   const intents = useQuery({
@@ -238,7 +247,7 @@ export function PaymentsPage() {
               id="created-to"
               type="datetime-local"
               value={createdTo}
-              onChange={(event) => applyFilter(() => setCreatedTo(event.target.value))}
+              onChange={(event) => applyFilter(() => setCreatedToChoice(event.target.value))}
               className="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-900"
             />
           </div>
