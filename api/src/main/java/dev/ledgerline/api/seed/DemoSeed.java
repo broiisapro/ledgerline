@@ -1,5 +1,6 @@
 package dev.ledgerline.api.seed;
 
+import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.USERS;
 
 import dev.ledgerline.api.auth.ApiKeyService;
@@ -22,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jooq.DSLContext;
+import org.jooq.Record;
 import org.jooq.impl.DSL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,15 +87,18 @@ final class DemoSeed {
      * the honest answer is to ask for {@code docker compose down -v} rather than silently no-op.
      */
     boolean alreadySeeded() {
-        boolean merchantExists = dsl.select(USERS.MERCHANT_ID).from(USERS)
+        Record user = dsl.select(USERS.MERCHANT_ID).from(USERS)
                 .where(USERS.EMAIL.eq(properties.email()))
-                .fetchOne() != null;
-        if (!merchantExists) {
+                .fetchOne();
+        if (user == null) {
             return false;
         }
+        String merchantId = user.get(USERS.MERCHANT_ID);
+        int payments = dsl.fetchCount(PAYMENT_INTENTS.where(PAYMENT_INTENTS.MERCHANT_ID.eq(merchantId)));
         int runs = dsl.fetchCount(DSL.table("recon_runs"));
-        if (runs < properties.days()) {
-            throw new SeedException("the demo merchant exists but only " + runs + " of "
+        if (payments < properties.paymentIntents() || runs < properties.days()) {
+            throw new SeedException("the demo merchant exists but only " + payments + " of "
+                    + properties.paymentIntents() + " payments and " + runs + " of "
                     + properties.days() + " reconciliation runs completed; the seed failed partway. "
                     + "Run `docker compose down -v` and seed again.");
         }
