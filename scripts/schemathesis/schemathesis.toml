@@ -1,0 +1,13 @@
+base-url = "${LEDGERLINE_SCHEMATHESIS_BASE_URL}"
+
+# Fresh Idempotency-Key on every mutating request (K32), and the seed merchant's bearer key.
+hooks = "schemathesis_hooks"
+headers = { Authorization = "Bearer ${LEDGERLINE_SCHEMATHESIS_API_KEY}" }
+
+[generation]
+# The spec and the hooks are mounted read-only; keep Hypothesis' example database in memory.
+database = ":memory:"
+allow-x00 = false
+
+[output]
+sanitization.enabled = true
