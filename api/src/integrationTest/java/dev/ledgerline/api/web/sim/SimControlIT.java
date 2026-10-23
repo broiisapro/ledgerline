@@ -4,6 +4,7 @@ import static dev.ledgerline.api.support.AuthTestSupport.withSession;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,6 +18,7 @@ import dev.ledgerline.api.ledger.Hold;
 import dev.ledgerline.api.ledger.HoldState;
 import dev.ledgerline.api.ledger.LedgerHolds;
 import dev.ledgerline.api.ledger.MerchantLedgers;
+import dev.ledgerline.api.processor.EmbeddedProcessorEngine;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.api.support.AuthTestSupport;
 import dev.ledgerline.api.support.ContractValidation;
@@ -83,6 +85,9 @@ class SimControlIT extends PostgresIT {
 
     @Autowired
     private ProcessorClient processorClient;
+
+    @Autowired
+    private EmbeddedProcessorEngine embedded;
 
     @Autowired
     private MerchantLedgers ledgers;
@@ -172,6 +177,7 @@ class SimControlIT extends PostgresIT {
 
     @Test
     void faultsRoundTripThroughTheEngineTheProcessorClientUses() throws Exception {
+        assertSame(clock, embedded.clock(), "the accessor carries the clock the engine was built with");
         mockMvc.perform(withSession(get("/sim-control/faults"), session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.decline_rate").value(0.0))
@@ -186,6 +192,8 @@ class SimControlIT extends PostgresIT {
                 .andExpect(jsonPath("$.decline_rate").value(1.0))
                 .andExpect(ContractValidation.valid());
 
+        assertEquals(1.0, embedded.engine().faults().declineProbability(),
+                "the console must write the accessor's engine, without reflection");
         ProcessorClient.ChargeOutcome outcome = processorClient.charge(new ProcessorClient.ChargeRequest(
                 "pi_simcontrol_1", 500, CurrencyCode.CAD, "pm_test_visa", "fault check", Map.of()),
                 "sim_control_test_1");
