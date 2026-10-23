@@ -955,7 +955,7 @@ export interface components {
          * @example unbalanced_entry
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict" | "rate_limited";
+        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "method_not_allowed" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict" | "rate_limited";
         /**
          * @description Prefixed, time-ordered account id.
          * @example acct_h1wb7znbys5bbagmw80mb05qmr

@@ -4,8 +4,10 @@ import dev.ledgerline.api.auth.CurrentMerchant;
 import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.idempotency.IdempotencyContext;
 import dev.ledgerline.api.idempotency.IdempotencyManaged;
+import dev.ledgerline.api.ledger.LedgerAccounts;
 import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.payments.PaymentConfirmations;
+import dev.ledgerline.api.payments.PaymentException;
 import dev.ledgerline.api.payments.PaymentIntent;
 import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.api.payments.PaymentTimeline;
@@ -54,17 +56,20 @@ public class PaymentIntentsController {
     private final PaymentConfirmations confirmations;
     private final PaymentTimeline timeline;
     private final MerchantLedgers ledgers;
+    private final LedgerAccounts accounts;
     private final IdempotencyContext idempotencyContext;
     private final PaymentResponseRenderer responses;
     private final CurrentMerchant currentMerchant;
 
     public PaymentIntentsController(PaymentIntents intents, PaymentConfirmations confirmations,
-            PaymentTimeline timeline, MerchantLedgers ledgers, IdempotencyContext idempotencyContext,
-            PaymentResponseRenderer responses, CurrentMerchant currentMerchant) {
+            PaymentTimeline timeline, MerchantLedgers ledgers, LedgerAccounts accounts,
+            IdempotencyContext idempotencyContext, PaymentResponseRenderer responses,
+            CurrentMerchant currentMerchant) {
         this.intents = intents;
         this.confirmations = confirmations;
         this.timeline = timeline;
         this.ledgers = ledgers;
+        this.accounts = accounts;
         this.idempotencyContext = idempotencyContext;
         this.responses = responses;
         this.currentMerchant = currentMerchant;
@@ -75,6 +80,12 @@ public class PaymentIntentsController {
     @ResponseStatus(HttpStatus.CREATED)
     public PaymentIntentResponse create(@Valid @RequestBody CreatePaymentIntentRequest request) {
         MerchantId merchant = currentMerchant.require();
+        // The chart of accounts exists only for the merchant's enabled currencies; an intent in any
+        // other currency could never be captured, and confirming it would fail deep in the ledger.
+        if (accounts.findByCode(merchant, "merchant_balance", request.currency()).isEmpty()) {
+            throw PaymentException.invalidRequest(
+                    "Currency " + request.currency() + " is not enabled for this merchant.");
+        }
         return PaymentIntentResponse.from(intents.create(merchant, request.amountMinor(), request.currency(),
                 request.description(), request.metadata()));
     }

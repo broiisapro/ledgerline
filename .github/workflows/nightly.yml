@@ -1,10 +1,11 @@
 name: nightly
 
 # The nightly tier (FR-1.25): the million-operation property suites, in-memory and Postgres, plus
-# the `@Tag("slow")` integration tests that stay out of the PR pipeline. It never runs on pull
-# requests: `workflow_dispatch` starts it on demand and a weekly schedule starts it at a quiet
-# hour (Sundays 03:17 UTC, when nobody is coding against the shared Mac). The single self-hosted
-# runner (decision K27) executes it one job at a time. Schemathesis joins this workflow in Wave 3.
+# the `@Tag("slow")` integration tests that stay out of the PR pipeline, and FR-1.27's Schemathesis
+# fuzz run against a freshly composed, seeded stack. It never runs on pull requests:
+# `workflow_dispatch` starts it on demand and a weekly schedule starts it at a quiet hour
+# (Sundays 03:17 UTC, when nobody is coding against the shared Mac). The single self-hosted runner
+# (decision K27) executes it one job at a time.
 
 on:
   workflow_dispatch:
@@ -47,3 +48,37 @@ jobs:
             ledger-core/build/reports/tests/
             ledger-core/build/test-results/
           if-no-files-found: ignore
+
+  schemathesis:
+    name: schemathesis
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    # A dedicated compose project and host ports: the nightly stack runs beside any developer stack
+    # on the shared Mac (decision K27).
+    env:
+      COMPOSE_PROJECT_NAME: ll-nightly-${{ github.run_id }}
+      LEDGERLINE_API_PORT: "18080"
+      LEDGERLINE_SIM_PORT: "18081"
+      LEDGERLINE_WEBHOOK_SINK_PORT: "18090"
+      LEDGERLINE_DB_PORT: "15432"
+      LEDGERLINE_SCHEMATHESIS_BASE_URL: http://host.docker.internal:18080
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Start the stack and seed it
+        shell: bash
+        run: docker compose up -d --build --wait
+      - name: Fuzz the contract
+        shell: bash
+        run: ./scripts/schemathesis.sh
+      - name: Upload the Schemathesis report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: schemathesis-${{ github.run_id }}
+          path: loadtest/build/reports/schemathesis/**
+          if-no-files-found: warn
+      - name: Stop the stack
+        if: always()
+        shell: bash
+        run: docker compose down -v --remove-orphans
