@@ -47,7 +47,7 @@ public final class DemoClockStore {
                 found.value1().toInstant(), Duration.ofNanos(found.value2() * 1_000L)));
     }
 
-    /** Records the post-advance clock state as the new restart floor. */
+    /** Records the clock state as the new restart floor, never moving the stored instant back. */
     public void save(Instant simulatedAt, Duration offset) {
         OffsetDateTime instant = OffsetDateTime.ofInstant(
                 simulatedAt.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
@@ -59,6 +59,9 @@ public final class DemoClockStore {
                 .doUpdate()
                 .set(DEMO_CLOCK.SIMULATED_AT, instant)
                 .set(DEMO_CLOCK.OFFSET_MICROS, offsetMicros)
+                // two concurrent advances can finish out of order; the later instant wins and the
+                // pair stays consistent instead of pairing a newer instant with an older offset
+                .where(DEMO_CLOCK.SIMULATED_AT.lt(instant))
                 .execute();
     }
 
