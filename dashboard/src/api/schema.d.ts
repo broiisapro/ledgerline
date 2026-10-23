@@ -418,7 +418,7 @@ export interface paths {
         put?: never;
         /**
          * Refund a payment intent
-         * @description Refunds the full remaining amount by default or a partial amount. The cumulative refunded amount can never exceed the captured amount. A refund requires the merchant's `available` balance to cover it, debits the merchant and credits `processor_receivable` in the PENDING layer until the refund's settlement record matches, and moves the intent to `partially_refunded` or `refunded` (platform fees are not returned).
+         * @description Refunds the full remaining amount by default or a partial amount. The cumulative refunded amount can never exceed the captured amount. A refund requires the merchant's `available` balance to cover it, debits the merchant and credits `processor_receivable` in the PENDING layer, and moves the intent to `partially_refunded` or `refunded` (platform fees are not returned). The refund is created `pending` while the processor's answer is unknown; an approval makes it `succeeded` and posts the PENDING entry, a decline makes it `failed` with a `failure_code` and releases the reservation. Reconciliation later moves the entry from PENDING to POSTED and never changes the refund's status.
          */
         post: operations["createRefund"];
         delete?: never;
@@ -535,7 +535,7 @@ export interface paths {
         put?: never;
         /**
          * Register a webhook endpoint
-         * @description Registers an HTTPS endpoint for a set of event types. The `whsec_` signing secret is returned in this response only; store it and verify deliveries against it.
+         * @description Registers an endpoint for a set of event types. The URL must be HTTPS; a deployment that explicitly allows insecure URLs (the local compose stack, the demo and the tests do) also accepts `http://`, which is what lets the compose `webhook-sink` receive deliveries. The `whsec_` signing secret is returned in this response only; store it and verify deliveries against it.
          */
         post: operations["createWebhookEndpoint"];
         delete?: never;
@@ -1431,7 +1431,7 @@ export interface components {
             quote_id: components["schemas"]["FxQuoteId"];
         };
         /**
-         * @description State machine: `requires_payment_method -> processing -> succeeded | failed`; `requires_payment_method -> canceled`; `succeeded -> partially_refunded -> refunded`; `succeeded | partially_refunded -> disputed`; `disputed -> succeeded | partially_refunded` (dispute won) or `disputed -> dispute_lost`.
+         * @description State machine: `requires_payment_method -> processing -> succeeded | failed`; `requires_payment_method -> canceled`; `succeeded | partially_refunded -> partially_refunded` (partial refund) or `refunded` (full refund); `succeeded | partially_refunded -> disputed`; `disputed -> succeeded | partially_refunded` (dispute won) or `disputed -> dispute_lost`.
          * @example succeeded
          * @enum {string}
          */
@@ -1591,6 +1591,7 @@ export interface components {
             next_cursor?: string;
         };
         /**
+         * @description `succeeded` when the processor approved the refund, `failed` when it declined (with a `failure_code`), and `pending` while the outcome is unknown; a pending refund keeps its reservation. Reconciliation moves the refund's entry from PENDING to POSTED and never changes this status.
          * @example pending
          * @enum {string}
          */
@@ -1608,7 +1609,10 @@ export interface components {
             /** @example requested_by_customer */
             reason?: string;
             entry_id?: components["schemas"]["EntryId"];
-            /** @example processor_declined */
+            /**
+             * @description Present when the status is `failed`; the processor's decline code.
+             * @example processor_declined
+             */
             failure_code?: string;
             /**
              * Format: date-time
@@ -1766,7 +1770,7 @@ export interface components {
             api_version: string;
             status: components["schemas"]["WebhookEndpointStatus"];
             /**
-             * @description The `whsec_` signing secret. Present only in the create and roll responses; never returned again.
+             * @description The `whsec_` signing secret. Present only in the create response; never returned again.
              * @example whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw
              */
             secret?: string;
@@ -1944,7 +1948,7 @@ export interface components {
                 object: components["schemas"]["Refund"];
             };
         };
-        /** @description Delivered as `refund.succeeded`; `data.object` is the settled refund. */
+        /** @description Delivered as `refund.succeeded`; `data.object` is the refund after the processor approved it. Its ledger entry is still PENDING until reconciliation matches the settlement record; the refund's status does not change then. */
         RefundSucceededEvent: {
             id: components["schemas"]["EventId"];
             /** @enum {string} */
@@ -2430,7 +2434,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The path is in the contract but no implementation serves it yet. Stub responses use this shape rather than a Tomcat error page; published for completeness while the surface is being filled in. */
+        /** @description Fallback for a `/v1` or `/auth` path that no operation in this contract serves, such as a typo or a path reserved for a later phase. The request never reaches a handler, and this problem document keeps the RFC 9457 shape instead of a servlet error page. Every operation documented here is implemented; a method the path does not declare answers `405` `method_not_allowed` instead. */
         NotImplemented501: {
             headers: {
                 [name: string]: unknown;
@@ -3672,7 +3676,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The refund. Its `status` is `pending` until the settlement record matches. */
+            /** @description The refund. `succeeded` when the processor approved it (`entry_id` is the PENDING entry that reconciliation later moves to POSTED), `failed` when the processor declined it (`failure_code` says why, and the reservation is released), `pending` while the outcome is unknown (the reservation is kept, because the refund may exist at the rail). */
             201: {
                 headers: {
                     "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
