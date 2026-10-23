@@ -52,6 +52,6 @@ test.describe("API keys", () => {
     const revoke = page.getByRole("dialog", { name: "Revoke API key" });
     await revoke.getByRole("button", { name: "Revoke key" }).click();
     await expect(page.getByText(/revoked\./)).toBeVisible();
-    await expect(page.getByRole("row", { name: new RegExp(keyName) }).getByText("revoked")).toBeVisible();
+    await expect(page.getByRole("row", { name: new RegExp(keyName) }).getByText("revoked", { exact: true })).toBeVisible();
   });
 });
