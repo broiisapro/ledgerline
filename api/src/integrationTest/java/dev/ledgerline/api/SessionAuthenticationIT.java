@@ -70,6 +70,21 @@ class SessionAuthenticationIT extends PostgresIT {
                 .andExpect(jsonPath("$.user.role").value("owner"))
                 .andExpect(jsonPath("$.merchant.id").value(merchant.merchantId().value()))
                 .andExpect(jsonPath("$.merchant.default_api_version").value("2027-02-01"))
+                // K26: the declared Session fields the dashboard reads
+                .andExpect(jsonPath("$.csrf_token").value(session.csrfToken()))
+                .andExpect(jsonPath("$.demo_mode").value(false))
+                .andExpect(ContractValidation.valid());
+    }
+
+    @Test
+    void loginReturnsTheSameDeclaredSessionFields() throws Exception {
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + merchant.email() + "\",\"password\":\""
+                                + merchant.password() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.csrf_token").isNotEmpty())
+                .andExpect(jsonPath("$.demo_mode").value(false))
                 .andExpect(ContractValidation.valid());
     }
 

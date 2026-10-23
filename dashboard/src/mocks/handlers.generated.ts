@@ -961,7 +961,9 @@ export const specExamples: Record<string, unknown> = {
       "fixed_fee_minor": 30,
       "default_api_version": "2027-02-01",
       "created_at": "2026-10-01T09:00:00Z"
-    }
+    },
+    "csrf_token": "4xC7qJ2mNp9sTzV1",
+    "demo_mode": false
   },
   "getCurrentSession": {
     "user": {
@@ -978,7 +980,9 @@ export const specExamples: Record<string, unknown> = {
       "fixed_fee_minor": 30,
       "default_api_version": "2027-02-01",
       "created_at": "2026-10-01T09:00:00Z"
-    }
+    },
+    "csrf_token": "4xC7qJ2mNp9sTzV1",
+    "demo_mode": false
   },
   "advanceSimClock": {
     "now": "2026-10-18T14:03:21Z",
@@ -998,6 +1002,7 @@ export const specExamples: Record<string, unknown> = {
     "settlement_drop_rate": 0,
     "settlement_duplicate_rate": 0,
     "settlement_amount_skew_minor": 0,
+    "payout_failure_rate": 0,
     "seed": 20261017
   },
   "updateSimFaults": {
@@ -1009,6 +1014,7 @@ export const specExamples: Record<string, unknown> = {
     "settlement_drop_rate": 0,
     "settlement_duplicate_rate": 0,
     "settlement_amount_skew_minor": 0,
+    "payout_failure_rate": 0,
     "seed": 20261017
   }
 };

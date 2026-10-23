@@ -2170,10 +2170,7 @@ export interface components {
         };
         User: {
             id: components["schemas"]["UserId"];
-            /**
-             * Format: email
-             * @example demo@ledgerline.test
-             */
+            /** @example demo@ledgerline.test */
             email: string;
             /** @example Demo Merchant */
             name: string;
@@ -2213,12 +2210,19 @@ export interface components {
         Session: {
             user: components["schemas"]["User"];
             merchant: components["schemas"]["Merchant"];
+            /**
+             * @description CSRF token a dashboard session must send in `X-CSRF-Token` on mutating requests. Also delivered as the `ll_csrf` cookie.
+             * @example 4xC7qJ2mNp9sTzV1
+             */
+            csrf_token: string;
+            /**
+             * @description Whether the API runs in demo mode (`LEDGERLINE_DEMO_MODE`).
+             * @example false
+             */
+            demo_mode: boolean;
         };
         LoginRequest: {
-            /**
-             * Format: email
-             * @example demo@ledgerline.test
-             */
+            /** @example demo@ledgerline.test */
             email: string;
             /**
              * Format: password
@@ -2281,6 +2285,12 @@ export interface components {
             latency_p50_ms: number;
             /** @example 900 */
             latency_p99_ms: number;
+            /**
+             * Format: double
+             * @description Fraction of submissions the simulated bank rail fails (0 when omitted).
+             * @example 0.1
+             */
+            payout_failure_rate?: number;
             /**
              * Format: double
              * @description Fraction of settlement records dropped from the CSV.
