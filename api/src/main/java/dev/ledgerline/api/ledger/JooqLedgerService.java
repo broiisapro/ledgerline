@@ -307,11 +307,15 @@ public class JooqLedgerService implements LedgerService {
                 touched.stream().map(account -> states.get(account).lastEffectiveAt).toList());
         List<AccountId> overdrawn = overdrawnAccounts(req.postings(), states);
         boolean forced = req.type().forced();
-        if (checkFunds && !forced && !overdrawn.isEmpty()) {
-            AccountState account = states.get(overdrawn.getFirst());
-            return rejected(RejectionCode.INSUFFICIENT_FUNDS, "posting would take account " + overdrawn.getFirst()
-                    + " (" + account.code() + ") below its overdraft limit of " + account.overdraftLimitMinor()
-                    + " " + account.currency());
+        if (checkFunds && !forced) {
+            Optional<AccountId> breach = fundsGuardBreach(req.postings(), states);
+            if (breach.isPresent()) {
+                AccountId accountId = breach.get();
+                AccountState account = states.get(accountId);
+                return rejected(RejectionCode.INSUFFICIENT_FUNDS, "posting would take account " + accountId
+                        + " (" + account.code() + ") below its overdraft limit of " + account.overdraftLimitMinor()
+                        + " " + account.currency());
+            }
         }
 
         EntryId entryId = ids.entryId();
@@ -440,12 +444,34 @@ public class JooqLedgerService implements LedgerService {
             AccountState state = states.get(accountId);
             long postedAfter = Math.addExact(state.posted, delta[Layer.POSTED.ordinal()]);
             long encumberedAfter = Math.addExact(state.encumbered, delta[Layer.ENCUMBERED.ordinal()]);
-            if (BalanceMath.presentedAvailable(state.type.normalSide(), postedAfter, encumberedAfter)
-                    < -state.overdraftLimitMinor) {
+            if (BalanceMath.belowOverdraftLimit(state.type.normalSide(), postedAfter, encumberedAfter,
+                    state.overdraftLimitMinor)) {
                 overdrawn.add(accountId);
             }
         });
         return overdrawn;
+    }
+
+    /**
+     * The first account, in posting order, that the funds guard rejects: the entry lowers its
+     * available balance and leaves it below {@code -overdraft_limit_minor} (decision K37). An
+     * already-negative account accepts an entry that raises or does not change its available
+     * balance, which is what lets a capture debit a receivable a dispute made negative.
+     */
+    private static Optional<AccountId> fundsGuardBreach(List<PostingRequest> postings,
+                                                        Map<AccountId, AccountState> states) {
+        Map<AccountId, long[]> deltas = deltasByAccount(postings);
+        for (Map.Entry<AccountId, long[]> entry : deltas.entrySet()) {
+            AccountState state = states.get(entry.getKey());
+            long[] delta = entry.getValue();
+            long postedAfter = Math.addExact(state.posted, delta[Layer.POSTED.ordinal()]);
+            long encumberedAfter = Math.addExact(state.encumbered, delta[Layer.ENCUMBERED.ordinal()]);
+            if (BalanceMath.breachesFundsGuard(state.type.normalSide(), state.posted, state.encumbered,
+                    postedAfter, encumberedAfter, state.overdraftLimitMinor)) {
+                return Optional.of(entry.getKey());
+            }
+        }
+        return Optional.empty();
     }
 
     /**

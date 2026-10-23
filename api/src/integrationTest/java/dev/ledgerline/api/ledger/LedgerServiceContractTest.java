@@ -193,6 +193,39 @@ interface LedgerServiceContractTest {
     }
 
     @Test
+    default void theFundsGuardAcceptsEntriesThatDoNotLowerAnAlreadyNegativeAccount() {
+        Account asset = account("asset", AccountType.ASSET);
+        Account sink = account("sink", AccountType.ASSET);
+        // a forced entry is the only way to take the account below its floor (FR-1.6)
+        PostResult.Posted forced = assertInstanceOf(PostResult.Posted.class,
+                ledger().post(new EntryRequest(EntryType.PROCESSOR_ADJUSTMENT, "forced debit", List.of(
+                        new PostingRequest(asset.id(), -1500, CAD, Layer.POSTED),
+                        new PostingRequest(sink.id(), 1500, CAD, Layer.POSTED)))));
+        assertTrue(forced.overdrawnByForcedEntry());
+        assertEquals(-1500L, ledger().balances(asset.id()).available());
+        long versionBefore = ledger().balances(asset.id()).version();
+
+        // an entry that does not change the available balance (PENDING only) is accepted (K37)
+        posted(ledger().post(new EntryRequest(EntryType.PAYMENT_CAPTURE, "pending capture", List.of(
+                new PostingRequest(sink.id(), 200, CAD, Layer.PENDING),
+                new PostingRequest(asset.id(), -200, CAD, Layer.PENDING)))));
+        assertEquals(-1500L, ledger().balances(asset.id()).available(), "PENDING funds never change availability");
+        assertEquals(versionBefore + 1, ledger().balances(asset.id()).version());
+
+        // an entry that raises the available balance is accepted too
+        posted(ledger().post(new EntryRequest(EntryType.TRANSFER, "pay the receivable down", List.of(
+                new PostingRequest(asset.id(), 500, CAD, Layer.POSTED),
+                new PostingRequest(sink.id(), -500, CAD, Layer.POSTED)))));
+        assertEquals(-1000L, ledger().balances(asset.id()).available());
+
+        // but one that lowers it further is still rejected
+        assertEquals(RejectionCode.INSUFFICIENT_FUNDS,
+                rejected(ledger().post(transfer(asset.id(), sink.id(), 100))));
+        assertEquals(-1000L, ledger().balances(asset.id()).available(), "a rejected entry changes nothing");
+        assertEquals(versionBefore + 2, ledger().balances(asset.id()).version());
+    }
+
+    @Test
     default void reverseNegatesTheEntryAndLinksBothWays() {
         Account source = account("source", AccountType.ASSET);
         Account sink = account("sink", AccountType.ASSET);
