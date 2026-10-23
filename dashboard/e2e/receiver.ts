@@ -26,7 +26,9 @@ export interface WebhookReceiver {
 
 /* eslint-disable react-hooks/rules-of-hooks -- Playwright's fixture teardown callback is named `use`; it is not a React hook. */
 export const test = base.extend<{ receiver: WebhookReceiver }>({
-  receiver: async (_fixtures, use) => {
+  // Playwright parses the fixture signature and requires an object destructuring pattern here.
+  // eslint-disable-next-line no-empty-pattern
+  receiver: async ({}, use) => {
     const received: Array<{ webhookId: string; body: string }> = [];
     const server = http.createServer((request, response) => {
       let body = "";
