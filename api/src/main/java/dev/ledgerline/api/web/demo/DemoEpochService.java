@@ -32,10 +32,12 @@ import org.slf4j.LoggerFactory;
  * Login resolves by email, so no auth code changes.
  *
  * <p>Rotation runs in one transaction under a Postgres advisory lock, so two concurrent resets
- * cannot both claim the canonical email. Seeding runs after that transaction commits because the
- * confirm flow calls the processor outside a transaction (decision A6); if a seed call fails the
- * epoch exists but is visibly incomplete, and a retry creates another epoch rather than leaving a
- * half-written one silently marked ready.
+ * cannot both claim the canonical email. The epoch also registers its embedded webhook sink
+ * endpoint in that transaction (issue #158), so the hosted demo shows signed deliveries with no
+ * setup. Seeding runs after that transaction commits because the confirm flow calls the processor
+ * outside a transaction (decision A6); if a seed call fails the epoch exists but is visibly
+ * incomplete, and a retry creates another epoch rather than leaving a half-written one silently
+ * marked ready.
  */
 public class DemoEpochService {
 
@@ -66,10 +68,11 @@ public class DemoEpochService {
     private final MerchantLedgers ledgers;
     private final TransactionHelper transactions;
     private final DemoProperties properties;
+    private final DemoWebhookRegistrar webhooks;
 
     DemoEpochService(DSLContext dsl, MerchantProvisioner provisioner, AccountDirectory directory,
             PaymentIntents intents, PaymentConfirmations confirmations, MerchantLedgers ledgers,
-            TransactionHelper transactions, DemoProperties properties) {
+            TransactionHelper transactions, DemoProperties properties, DemoWebhookRegistrar webhooks) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.provisioner = Objects.requireNonNull(provisioner, "provisioner");
         this.directory = Objects.requireNonNull(directory, "directory");
@@ -78,6 +81,7 @@ public class DemoEpochService {
         this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.properties = Objects.requireNonNull(properties, "properties");
+        this.webhooks = Objects.requireNonNull(webhooks, "webhooks");
     }
 
     /** Creates one epoch and seeds it; the answer points at the new merchant and user. */
@@ -118,6 +122,9 @@ public class DemoEpochService {
                 List.of(CurrencyCode.CAD, CurrencyCode.USD, CurrencyCode.EUR));
         UserAccount user = directory.findByEmail(properties.email())
                 .orElseThrow(() -> new IllegalStateException("the demo merchant was provisioned without its user"));
+        // the epoch's embedded sink endpoint commits with the epoch (issue #158): a failed rotation
+        // leaves neither half behind, and the seeded payments below already have somewhere to land
+        webhooks.register(merchant);
         return new Epoch(merchant, previousMerchant, user.id());
     }
 
