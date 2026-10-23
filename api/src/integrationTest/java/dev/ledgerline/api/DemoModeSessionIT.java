@@ -17,9 +17,14 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * Decision K26: {@code demo_mode} on the contract's {@code Session} reflects the API's demo-mode
  * flag ({@code LEDGERLINE_DEMO_MODE}, bound as {@code ledgerline.sim.enabled}). The default-false
- * case is asserted by {@link SessionAuthenticationIT}; this class turns the flag on.
+ * case is asserted by {@link SessionAuthenticationIT}; this class turns the flag on. The property
+ * source matches {@code DemoModeIT} so the demo suites share one cached context (decision K28), and
+ * allows HTTP webhook URLs because a demo epoch registers its embedded sink locally (issue #158).
  */
-@TestPropertySource(properties = "ledgerline.sim.enabled=true")
+@TestPropertySource(properties = {
+        "ledgerline.sim.enabled=true",
+        "ledgerline.webhooks.allow-insecure-urls=true"
+})
 @AutoConfigureMockMvc
 class DemoModeSessionIT extends PostgresIT {
 

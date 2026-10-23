@@ -51,6 +51,7 @@ class DemoWebhookSinkIT extends DemoModeIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deliveries[0].webhook_id").value("evt_sink_test_1"))
                 .andExpect(jsonPath("$.deliveries[0].signature_present").value(true))
+                .andExpect(jsonPath("$.deliveries[0].verified").value(false))
                 .andExpect(jsonPath("$.deliveries[0].body").value(
                         "{\"id\":\"evt_sink_test_1\",\"type\":\"payment_intent.succeeded\"}"));
     }
