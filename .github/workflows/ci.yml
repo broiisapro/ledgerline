@@ -248,6 +248,10 @@ jobs:
     name: e2e
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 60
+    env:
+      # The compose seed uses this for the demo login; Playwright signs in with the same value.
+      LEDGERLINE_DEMO_PASSWORD: ${{ vars.LEDGERLINE_DEMO_PASSWORD || 'demo-password' }}
+      LEDGERLINE_E2E_PASSWORD: ${{ vars.LEDGERLINE_DEMO_PASSWORD || 'demo-password' }}
     steps:
       - name: Check out with the base branch history
         uses: actions/checkout@v7
@@ -284,14 +288,31 @@ jobs:
           export LEDGERLINE_API_PORT="${base}"
           export LEDGERLINE_SIM_PORT=$(( base + 2 ))
           export LEDGERLINE_WEBHOOK_SINK_PORT=$(( base + 3 ))
-          # The demo-only rate limiter (10 mutating requests per minute per IP, #133) throttles the
-          # suite's twelve mutations in one minute, and the containerised browser reaches the API
-          # from the Docker gateway rather than loopback, so the loopback exemption cannot apply.
-          # This suite exercises the merchant pages, not the demo-only simulator controls, so the
-          # stack runs with demo mode off; the hosted demo keeps it on.
-          export LEDGERLINE_DEMO_MODE=false
+          # Demo mode stays on: the seed and the smoke check drive the simulated clock and the
+          # settlement faults through /sim-control, which exists only in demo mode. The compose api
+          # raises the demo rate limit for the local stack (issue #126), so the suite is not
+          # throttled from the Docker gateway.
           docker compose -p "${PROJECT}" up -d --build --wait
           echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_E2E_SINK_URL=http://localhost:$(( base + 3 ))" >> "${GITHUB_ENV}"
+          # the smoke's `docker compose run seed` reads the same overrides
+          echo "LEDGERLINE_DB_PORT=${LEDGERLINE_DB_PORT}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_API_PORT=${LEDGERLINE_API_PORT}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_SIM_PORT=${LEDGERLINE_SIM_PORT}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_WEBHOOK_SINK_PORT=${LEDGERLINE_WEBHOOK_SINK_PORT}" >> "${GITHUB_ENV}"
+      - name: Run the smoke check
+        if: steps.scope.outputs.run == 'true'
+        shell: bash
+        env:
+          LEDGERLINE_BASE_URL: ${{ env.LEDGERLINE_E2E_BASE_URL }}
+          LEDGERLINE_WEBHOOK_SINK_URL: ${{ env.LEDGERLINE_E2E_SINK_URL }}
+          LEDGERLINE_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          eval "$(fnm env)"
+          fnm use
+          ./scripts/smoke.sh
+          ./scripts/smoke.sh --inject-breaks
       - name: Run Playwright against the stack
         if: steps.scope.outputs.run == 'true'
         shell: bash

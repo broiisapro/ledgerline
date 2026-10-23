@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 
-/** The merchant `e2e/fixtures/demo-merchant.sql` provisions; the Wave 3 seed replaces it. */
+/** The demo merchant the compose `seed` service creates (FR-1.31, issue #126). */
 export const DEMO_EMAIL = "demo@ledgerline.test";
-export const DEMO_PASSWORD = process.env.LEDGERLINE_E2E_PASSWORD ?? "demo-password";
+export const DEMO_PASSWORD = process.env.LEDGERLINE_E2E_PASSWORD || "demo-password";
 
 export const FOOTER_TEXT = "Simulation only. No real card data. Not PCI scope.";
 export const API_VERSION = "2027-02-01";
@@ -51,4 +51,65 @@ export async function confirmPayment(page: Page, amountMinor: number, currency =
   });
   await apiPost(page, `/v1/payment_intents/${intent.id}/confirm`, { payment_method: "pm_test_visa" });
   return intent.id;
+}
+
+/** A session-authenticated read through the browser context, for finding seeded data. */
+export async function apiGet<T>(page: Page, path: string): Promise<T> {
+  const response = await page.context().request.get(path, {
+    headers: { Accept: "application/json", "Ledgerline-Version": API_VERSION },
+  });
+  if (!response.ok()) {
+    throw new Error(`GET ${path} answered ${response.status()}: ${await response.text()}`);
+  }
+  return (await response.json()) as T;
+}
+
+interface SeededIntent {
+  id: string;
+  description?: string;
+  state: string;
+  refunds?: { total_minor: number; count: number };
+}
+
+interface SeededTimelineItem {
+  type: string;
+  summary: string;
+  entry_id?: string;
+}
+
+/**
+ * A seeded payment that has both a PENDING capture and its POSTED settlement: its description
+ * starts with "Demo order" and its timeline carries two ledger entries. The newest seeded days are
+ * already reconciled, so the first such intent is the one the timeline test opens.
+ */
+export async function seededSettledPaymentId(page: Page): Promise<string> {
+  const page_ = await apiGet<{ data: SeededIntent[] }>(
+    page,
+    "/v1/payment_intents?status=succeeded&limit=100",
+  );
+  const candidates = page_.data.filter((intent) => intent.description?.startsWith("Demo order"));
+  for (const candidate of candidates) {
+    const timeline = await apiGet<{ data: SeededTimelineItem[] }>(
+      page,
+      `/v1/payment_intents/${candidate.id}/timeline`,
+    );
+    const entries = timeline.data.filter((item) => item.type === "ledger_entry");
+    if (entries.length >= 2) {
+      return candidate.id;
+    }
+  }
+  throw new Error("the seed has no settled payment (two ledger entries) to open");
+}
+
+/** The reconciliation run with exactly three breaks, the seeded corrupted day. */
+export async function seededBreakRunId(page: Page): Promise<string> {
+  const runs = await apiGet<{ data: Array<{ id: string; breaks_count: number; settlement_date: string }> }>(
+    page,
+    "/v1/reconciliation/runs?limit=100",
+  );
+  const broken = runs.data.find((run) => run.breaks_count === 3);
+  if (broken === undefined) {
+    throw new Error("the seed has no reconciliation run with three breaks");
+  }
+  return broken.id;
 }

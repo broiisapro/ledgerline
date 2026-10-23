@@ -56,4 +56,20 @@ test.describe("webhook endpoints and deliveries", () => {
     await delivery.getByRole("button", { name: "Resend" }).click();
     await expect(page.getByText(/queued for another attempt/)).toBeVisible();
   });
+  test("the seeded endpoint shows a delivered payment_intent.succeeded", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Webhooks" }).click();
+    await expect(page.getByRole("heading", { name: "Webhooks" })).toBeVisible();
+
+    // The seed registered this endpoint before the first charge and registered its whsec_ with
+    // the compose sink, so at least one signed delivery succeeded.
+    const endpoints = page.getByRole("list", { name: "Webhook endpoints" });
+    const seeded = endpoints.getByRole("listitem").filter({ hasText: "http://webhook-sink:8090/hooks" });
+    await expect(seeded.first()).toBeVisible();
+    await seeded.first().getByRole("button", { name: "View deliveries" }).click();
+
+    const deliveries = page.getByRole("list", { name: "Webhook deliveries" });
+    await expect(deliveries).toContainText("payment_intent.succeeded");
+    await expect(deliveries.getByText("succeeded", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  });
 });
