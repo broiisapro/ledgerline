@@ -2,10 +2,11 @@
 #
 # Everything here is free tier. Render's free web service builds docker/Dockerfile.api, which
 # bundles the dashboard into the API jar, and runs the simulator in embedded mode, so one service
-# hosts the API, the dashboard and the processor. The embedded demo webhook sink is at
-# /demo/webhook-sink: register a webhook endpoint pointing at
-# https://<service-name>.onrender.com/demo/webhook-sink and deliveries are accepted without a
-# session (the read side, /demo/webhook-sink/received, needs the dashboard session).
+# hosts the API, the dashboard and the processor. Every demo epoch registers a webhook endpoint at
+# <LEDGERLINE_PUBLIC_BASE_URL>/demo/webhook-sink (issue #158), so the dashboard's webhook page shows
+# signed deliveries without setup; deliveries are accepted without a session (the read side,
+# /demo/webhook-sink/received, needs the dashboard session), and each delivery's signature is
+# verified against the endpoint's stored secret on the demo clock.
 #
 # Neon setup (one-time, before the first deploy):
 #
@@ -69,6 +70,10 @@ services:
         value: "true"
       # Demo login password (at least the demo merchant's own password, never a real credential).
       - key: LEDGERLINE_DEMO_PASSWORD
+        sync: false
+      # The service's own public origin, e.g. https://ledgerline-demo.onrender.com. A demo epoch
+      # registers its embedded webhook sink endpoint at <origin>/demo/webhook-sink (issue #158).
+      - key: LEDGERLINE_PUBLIC_BASE_URL
         sync: false
 
       # Neon Postgres 17. Host is the direct (unpooled) endpoint; see the setup notes above.
