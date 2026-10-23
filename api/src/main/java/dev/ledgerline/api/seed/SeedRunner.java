@@ -1,5 +1,6 @@
 package dev.ledgerline.api.seed;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -28,7 +29,7 @@ final class SeedRunner {
 
     int run() {
         try {
-            return switch (properties.mode()) {
+            int exitCode = switch (properties.mode()) {
                 case "full" -> {
                     demo.clearDoneMarker();
                     if (demo.alreadySeeded()) {
@@ -57,6 +58,13 @@ final class SeedRunner {
                     yield 2;
                 }
             };
+            if (exitCode == 0 && "full".equals(properties.mode())) {
+                // The compose healthcheck watches /seed/seed.done. Stay alive long enough for one
+                // check (interval 2s) so `docker compose up --wait` observes the completed seed
+                // instead of racing the exit.
+                SeedApi.sleep(Duration.ofSeconds(5));
+            }
+            return exitCode;
         } catch (SeedException failure) {
             LOG.error("demo seed failed: {}", failure.getMessage());
             System.err.println("SEED ERROR: " + failure.getMessage());
