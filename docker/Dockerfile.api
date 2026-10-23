@@ -45,7 +45,9 @@ COPY --from=api-build /workspace/api/build/libs/api.jar /app/app.jar
 COPY docker/healthcheck.sh /usr/local/bin/healthcheck
 RUN chmod +x /usr/local/bin/healthcheck
 
-# Compose caps the container at 768m (PRD section 8); leave room for metaspace and thread stacks
-# outside the heap.
+# Compose caps the container at 768m (PRD section 8); the hosted demo runs on Render's 512 MB free
+# service (PRD section 14). The JVM flags are the documented free-tier set: a 70% heap ceiling
+# leaves room for metaspace and thread stacks, the serial collector has no per-core overhead on a
+# one-core box, and the smaller stack keeps virtual-thread carriers cheap.
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-XX:+UseSerialGC", "-Xss512k", "-jar", "/app/app.jar"]

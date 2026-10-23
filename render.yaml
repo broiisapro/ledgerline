@@ -1,0 +1,99 @@
+# Ledgerline hosted demo: Render free web service + Neon Free Postgres 17 (PRD section 14).
+#
+# Everything here is free tier. Render's free web service builds docker/Dockerfile.api, which
+# bundles the dashboard into the API jar, and runs the simulator in embedded mode, so one service
+# hosts the API, the dashboard and the processor. The embedded demo webhook sink is at
+# /demo/webhook-sink: register a webhook endpoint pointing at
+# https://<service-name>.onrender.com/demo/webhook-sink and deliveries are accepted without a
+# session (the read side, /demo/webhook-sink/received, needs the dashboard session).
+#
+# Neon setup (one-time, before the first deploy):
+#
+#   1. Create a Neon project on Postgres 17 in the region nearest the Render service.
+#      Keep the free plan; no paid tier is used anywhere in this project.
+#   2. Open the Neon SQL editor and create the two roles and the database. Neon does not allow
+#      superusers, but these statements need only the project owner's normal privileges:
+#
+#        CREATE ROLE ledgerline_owner LOGIN PASSWORD '<owner-password>';
+#        CREATE ROLE ledgerline_app   LOGIN PASSWORD '<app-password>';
+#        CREATE DATABASE ledgerline OWNER ledgerline_owner;
+#        GRANT CONNECT ON DATABASE ledgerline TO ledgerline_owner, ledgerline_app;
+#
+#      The database owner can create in `public` on Postgres 15+, which is what Flyway needs.
+#      The application role gets only the grants the migrations write (SELECT/INSERT on the
+#      journal tables, DML on the rest); the append-only triggers apply to every role.
+#   3. Copy the project's **direct** (unpooled) host from the Neon dashboard's connection
+#      details, e.g. `ep-cool-name-123456.us-east-2.aws.neon.tech`, and the passwords chosen
+#      above into the Render environment variables marked `sync: false` below. Use the direct
+#      host rather than the `-pooler` host: Flyway runs in the same process and a transaction
+#      pooler can move its session state between statements. To try the pooled host later,
+#      change only LEDGERLINE_DB_HOST and watch the first deploy's migration log.
+#   4. Neon's TLS is negotiated by the JDBC driver's default `sslmode=prefer`; no extra flag is
+#      needed. The free project scales to zero after 5 minutes, which is why demo mode allows
+#      10 mutating requests per minute per IP and the dashboard shows a wake-up banner.
+#
+# Single-role fallback (PRD section 17): if Neon blocks CREATEROLE or the owner/app split, use
+# the project's own `neondb_owner` role for both LEDGERLINE_DB_OWNER_USER and
+# LEDGERLINE_DB_APP_USER (and its password for both passwords), and create the `ledgerline`
+# database owned by it. The migrations then run as that role too. The demo still cannot mutate
+# the journal: the forbid_mutation triggers are unconditional and apply to the owner as well.
+# The only loss is the least-privilege grant split, which is documented in the PR and in
+# docs/architecture.md's data model.
+#
+# Redeploys: the service is ephemeral and the database is not. Demo resets create a new merchant
+# epoch (POST /sim-control/demo/reset) instead of deleting journal rows; the first epoch is seeded
+# on startup by LEDGERLINE_DEMO_AUTO_SEED, which does nothing once a demo login exists.
+
+services:
+  - type: web
+    name: ledgerline-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./docker/Dockerfile.api
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    # The dashboard calls the same origin (decision K6), so no CORS or second service is needed.
+    envVars:
+      # Single-service demo: the simulator and the sink live in this process (PRD section 14).
+      - key: LEDGERLINE_PROCESSOR_MODE
+        value: embedded
+      - key: LEDGERLINE_DEMO_MODE
+        value: "true"
+      # Seed the first demo epoch on startup; compose leaves this off because scripts/seed owns
+      # the first epoch there. A reset (dashboard: Simulator console -> Reset demo data) rotates it.
+      - key: LEDGERLINE_DEMO_AUTO_SEED
+        value: "true"
+      # Render's edge sets X-Forwarded-For with the client address; trusting it is what makes the
+      # 10 requests/minute budget per visitor instead of per proxy.
+      - key: LEDGERLINE_DEMO_TRUST_FORWARDED_FOR
+        value: "true"
+      # Demo login password (at least the demo merchant's own password, never a real credential).
+      - key: LEDGERLINE_DEMO_PASSWORD
+        sync: false
+
+      # Neon Postgres 17. Host is the direct (unpooled) endpoint; see the setup notes above.
+      - key: LEDGERLINE_DB_HOST
+        sync: false
+      - key: LEDGERLINE_DB_PORT
+        value: "5432"
+      - key: LEDGERLINE_DB_NAME
+        value: ledgerline
+      - key: LEDGERLINE_DB_OWNER_USER
+        value: ledgerline_owner
+      - key: LEDGERLINE_DB_OWNER_PASSWORD
+        sync: false
+      - key: LEDGERLINE_DB_APP_USER
+        value: ledgerline_app
+      - key: LEDGERLINE_DB_APP_PASSWORD
+        sync: false
+
+      # Secrets generated once with `openssl rand -base64 32` (the pepper is any long random
+      # string). Never reuse the local defaults on a public host.
+      - key: LEDGERLINE_API_KEY_PEPPER
+        sync: false
+      - key: LEDGERLINE_SECRETS_KEY
+        sync: false
+      # The public service is HTTPS, so the session cookie must be Secure and webhook endpoint
+      # URLs must be HTTPS (the default; no compose-style override is set).
+      - key: LEDGERLINE_SECURE_COOKIES
+        value: "true"
