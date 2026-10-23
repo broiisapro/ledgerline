@@ -33,10 +33,13 @@ response excerpt, and resends a delivery. API keys creates, rolls and revokes ke
 secret exactly once. Reconciliation lists runs with break counts by type, filters and pages the
 breaks, links them to ledger entries and downloads the CSV. The simulator console is reachable only
 when the session says the API is in demo mode; it creates a test payment with any documented test
-token, advances the simulated clock, writes a settlement file, runs reconciliation and edits the
-processor fault injection. `LoginScreen` is the auth shell rather than a routed page: a 401 from
-`GET /auth/me` renders it instead of the navigation, and the home route redirects to the payments
-list.
+token, advances the simulated clock, writes a settlement file, runs reconciliation, edits the
+processor fault injection and starts a fresh demo merchant epoch without deleting or editing the
+older epochs in the append-only journal. `LoginScreen` is the auth shell rather than a routed page:
+a 401 from `GET /auth/me` renders it instead of the navigation, and the home route redirects to the
+payments list. On a cold hosted demo the shell shows a non-blocking "Waking up the server (free
+tier)…" status after three seconds of an unanswered `/actuator/health` probe; a warm stack answers
+in milliseconds, so the banner stays invisible.
 
 **Routing through per-page route modules.** A page never edits a shared route table. Each
 `pages/<page>/route.ts` exports `meta` (path, label, order, `nav`, `demoOnly`) and `route` (a
@@ -149,8 +152,8 @@ single-core (decision K27) it runs only when `docker/`, `compose.yaml`, `dashboa
 
 ## Verification
 
-- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 78 component
-  tests in 11 files, webhook-sink 21 tests in 2 files.
+- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 82 component
+  tests in 12 files, webhook-sink 21 tests in 2 files.
 - `pnpm -C dashboard test:e2e` against `docker compose -p ll-agent-d up -d --build --wait` on a
   fresh volume — 11 Playwright tests pass.
 - `pnpm openapi:lint` reports zero errors; `pnpm openapi:types && git diff --exit-code
