@@ -116,7 +116,9 @@ external: `globalSetup` provisions a fixed demo merchant by piping a SQL fixture
 Postgres until the Wave 3 seed replaces it. CI's `e2e` job starts its own compose project with
 per-run host ports, runs the suite, and always tears the stack down; because the runner is
 single-core (decision K27) it runs only when `docker/`, `compose.yaml`, `dashboard/e2e/` or
-`.github/` changed, or when the PR carries the `run-e2e` label.
+`.github/` changed, or when the PR carries the `run-e2e` label. The CI stack runs with demo mode
+off because the suite does not exercise the demo-only simulator controls and the demo rate limiter
+would otherwise throttle its mutations; the compose demo and the hosted demo keep demo mode on.
 
 ## Key decisions and reasoning
 
@@ -167,7 +169,7 @@ single-core (decision K27) it runs only when `docker/`, `compose.yaml`, `dashboa
 - The e2e fixture merchant is temporary; the seed service (#128) replaces it with the deterministic
   demo merchant.
 - The compose `webhook-sink` cannot verify the API's per-endpoint secret until the local secret
-  registration (#129) exists; the e2e webhook spec therefore uses the probe receiver described
+  registration (#125) exists; the e2e webhook spec therefore uses the probe receiver described
   above.
 - jsdom has no layout engine, so axe cannot check colour contrast in the component suite; the
   palette is reviewed against WCAG AA manually.

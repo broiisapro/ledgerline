@@ -284,6 +284,12 @@ jobs:
           export LEDGERLINE_API_PORT="${base}"
           export LEDGERLINE_SIM_PORT=$(( base + 2 ))
           export LEDGERLINE_WEBHOOK_SINK_PORT=$(( base + 3 ))
+          # The demo-only rate limiter (10 mutating requests per minute per IP, #133) throttles the
+          # suite's twelve mutations in one minute, and the containerised browser reaches the API
+          # from the Docker gateway rather than loopback, so the loopback exemption cannot apply.
+          # This suite exercises the merchant pages, not the demo-only simulator controls, so the
+          # stack runs with demo mode off; the hosted demo keeps it on.
+          export LEDGERLINE_DEMO_MODE=false
           docker compose -p "${PROJECT}" up -d --build --wait
           echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}" >> "${GITHUB_ENV}"
       - name: Run Playwright against the stack
