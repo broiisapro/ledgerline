@@ -54,7 +54,7 @@ public class TransferSimulation extends Simulation {
                             {"from_account":"%s","to_account":"%s","amount_minor":%s,"currency":"CAD"}"""
                             .formatted(session.getString("from_account"), session.getString("to_account"),
                                     session.get("amount_minor"))))
-                    .check(status().saveAs("transfer_status")))
+                    .check(status().is(201), status().saveAs("transfer_status")))
             .exec(session -> {
                 LoadCounters.record(session.getString("transfer_status"));
                 return session;
