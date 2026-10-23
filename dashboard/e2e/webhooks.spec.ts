@@ -27,34 +27,32 @@ test.describe("webhook endpoints and deliveries", () => {
     // accepts or rejects it, and either way the attempt is logged
     await confirmPayment(page, 7_500);
 
-    // the outbox relay and the dispatcher run in the background; the delivery log is fetched when
-    // the endpoint is opened, so reload until the fan-out row appears (the payment itself already
-    // succeeded through the API)
+    // the receiver really got the signed payload: the outbox relay, the dispatcher and the HTTP
+    // attempt all ran, and the Standard Webhooks id identifies the event
+    await expect.poll(() => receiver.received().length, { timeout: 60_000 }).toBeGreaterThan(0);
+    expect(receiver.received()[0]?.webhookId).toMatch(/^evt_/);
+    expect(receiver.received()[0]?.body).toContain("payment_intent.succeeded");
+
+    // the delivery log is fetched when the endpoint is opened, so reload until the card shows the
+    // delivered state; the retry API refuses a delivery that is still pending
     await expect(async () => {
       await page.reload();
       const endpoints = page.getByRole("list", { name: "Webhook endpoints" });
       await expect(endpoints.getByText(endpointUrl)).toBeVisible();
       await endpoints.getByRole("button", { name: "View deliveries" }).first().click();
-      await expect(page.getByRole("list", { name: "Webhook deliveries" })).toContainText(
-        "payment_intent.succeeded",
-        { timeout: 5_000 },
-      );
+      const delivery = page
+        .getByRole("list", { name: "Webhook deliveries" })
+        .getByRole("listitem")
+        .filter({ hasText: "payment_intent.succeeded" })
+        .first();
+      await expect(delivery.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 60_000, intervals: [2_000] });
-
-    // the receiver really got the signed payload: the outbox relay, the dispatcher and the HTTP
-    // attempt all ran, and the Standard Webhooks id identifies the event
-    await expect.poll(() => receiver.received().length, { timeout: 30_000 }).toBeGreaterThan(0);
-    expect(receiver.received()[0]?.webhookId).toMatch(/^evt_/);
-    expect(receiver.received()[0]?.body).toContain("payment_intent.succeeded");
 
     const delivery = page
       .getByRole("list", { name: "Webhook deliveries" })
       .getByRole("listitem")
       .filter({ hasText: "payment_intent.succeeded" })
       .first();
-    // the dispatcher records the attempt after the receiver answers; the retry API refuses a
-    // delivery that is still pending, so wait for the delivered state first
-    await expect(delivery.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 30_000 });
     await delivery.getByRole("button", { name: "Resend" }).click();
     await expect(page.getByText(/queued for another attempt/)).toBeVisible();
   });
