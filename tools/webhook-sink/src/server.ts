@@ -64,6 +64,11 @@ function sendNoContent(res: ServerResponse): void {
  *   production API: compose and CI use it so a freshly created webhook endpoint's `whsec_` value
  *   (returned once by the merchant API) can be handed to the sink without restarting it. The
  *   request body is `{"secret": "whsec_..."}`; the secret is never echoed back.
+ * - `PUT /config/clock` moves the time the signature's five-minute tolerance is checked against.
+ *   The demo runs on a simulated clock that is ahead of wall time, so its signed deliveries are
+ *   "too new" for the reference verifier; the seed and the smoke set the sink's clock to the API's
+ *   current simulated time after each advance. This is test tooling too; the verifier itself, the
+ *   HMAC and the tolerance are the reference library's.
  * - `GET /received` lists the recorded deliveries.
  * - `GET /health` answers 200 for compose health checks.
  */
@@ -73,6 +78,8 @@ export function createSinkServer(options: SinkOptions): Server {
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
   // Mutable because PUT /config/secret replaces it; verification always reads the current value.
   let secret = options.secret;
+  // The offset between the demo's simulated clock and wall time, for PUT /config/clock.
+  let clockOffsetMs = 0;
 
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
@@ -143,6 +150,42 @@ export function createSinkServer(options: SinkOptions): Server {
       return;
     }
 
+    if (path === "/config/clock") {
+      if (req.method !== "PUT") {
+        sendJson(res, 405, { error: "method_not_allowed" });
+        return;
+      }
+      let rawBody: Buffer;
+      try {
+        rawBody = await readBody(req, maxBodyBytes);
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) {
+          sendJson(res, 413, { error: "payload_too_large", detail: error.message });
+          return;
+        }
+        throw error;
+      }
+      let next: unknown;
+      try {
+        next = JSON.parse(rawBody.toString("utf8"));
+      } catch {
+        sendJson(res, 400, { error: "invalid_request", detail: "the body must be JSON" });
+        return;
+      }
+      const value = (next as { now?: unknown } | null)?.now;
+      const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
+      if (Number.isNaN(parsed)) {
+        sendJson(res, 400, {
+          error: "invalid_clock",
+          detail: 'the body must be {"now": "<RFC 3339 instant>"}',
+        });
+        return;
+      }
+      clockOffsetMs = parsed - Date.now();
+      sendJson(res, 200, { configured: true, offset_ms: clockOffsetMs });
+      return;
+    }
+
     if (path === "/hooks") {
       if (req.method !== "POST") {
         sendJson(res, 405, { error: "method_not_allowed" });
@@ -162,7 +205,16 @@ export function createSinkServer(options: SinkOptions): Server {
       let event: unknown;
       try {
         // The signature covers the raw bytes, so the verification and the parse both use them.
-        event = verifyWebhookDelivery(rawBody, req.headers, secret);
+        // The reference verifier reads Date.now() for its five-minute tolerance; the demo's
+        // simulated clock is ahead of wall time, so the sink's configured clock offset is applied
+        // only around this call and restored immediately.
+        const realNow = Date.now;
+        Date.now = () => realNow() + clockOffsetMs;
+        try {
+          event = verifyWebhookDelivery(rawBody, req.headers, secret);
+        } finally {
+          Date.now = realNow;
+        }
       } catch (error) {
         const detail = error instanceof Error ? error.message : "verification failed";
         const code = error instanceof WebhookVerificationError ? "invalid_signature" : "invalid_request";
@@ -218,7 +270,8 @@ if (wasStartedDirectly()) {
   const server = createSinkServer({ secret });
   server.listen(port, () => {
     console.log(
-      `[webhook-sink] listening on http://localhost:${port} (POST /hooks, GET /received, PUT /config/secret, GET /health)`,
+      `[webhook-sink] listening on http://localhost:${port} `
+        + "(POST /hooks, GET /received, PUT /config/secret, PUT /config/clock, GET /health)",
     );
   });
 }

@@ -152,6 +152,54 @@ describe("webhook sink server", () => {
     }
     expect((await fetch(`${baseUrl}/config/secret`)).status).toBe(405);
   });
+
+  it("moves the signature-tolerance clock for the simulated demo", async () => {
+    const simulated = new Date("2026-11-22T06:00:00Z");
+    const body = JSON.stringify({ id: "evt_clock", type: "payment_intent.succeeded" });
+    const headers = {
+      "content-type": "application/json",
+      "webhook-id": "evt_clock",
+      "webhook-timestamp": String(Math.floor(simulated.getTime() / 1000)),
+      "webhook-signature": signer.sign("evt_clock", simulated, body),
+    };
+
+    // The reference verifier's five-minute tolerance sees this as far in the future.
+    const before = await fetch(`${baseUrl}/hooks`, { method: "POST", headers, body });
+    expect(before.status).toBe(400);
+    await expect(before.json()).resolves.toMatchObject({ error: "invalid_signature" });
+
+    const configured = await fetch(`${baseUrl}/config/clock`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ now: simulated.toISOString() }),
+    });
+    expect(configured.status).toBe(200);
+    await expect(configured.json()).resolves.toMatchObject({ configured: true });
+
+    // With the sink's clock at the simulated instant the same delivery verifies.
+    const after = await fetch(`${baseUrl}/hooks`, { method: "POST", headers, body });
+    expect(after.status).toBe(204);
+
+    // Put the clock back for the tests and processes that share this server.
+    const restored = await fetch(`${baseUrl}/config/clock`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ now: new Date().toISOString() }),
+    });
+    expect(restored.status).toBe(200);
+  });
+
+  it("rejects a malformed clock with 400 and a wrong method with 405", async () => {
+    for (const payload of ["{}", '{"now": "not-a-time"}', "not json"]) {
+      const response = await fetch(`${baseUrl}/config/clock`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: payload,
+      });
+      expect(response.status).toBe(400);
+    }
+    expect((await fetch(`${baseUrl}/config/clock`)).status).toBe(405);
+  });
 });
 
 describe("sinkConfigFromEnv", () => {
