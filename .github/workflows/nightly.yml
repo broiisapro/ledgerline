@@ -1,0 +1,49 @@
+name: nightly
+
+# The nightly tier (FR-1.25): the million-operation property suites, in-memory and Postgres, plus
+# the `@Tag("slow")` integration tests that stay out of the PR pipeline. It never runs on pull
+# requests: `workflow_dispatch` starts it on demand and a weekly schedule starts it at a quiet
+# hour (Sundays 03:17 UTC, when nobody is coding against the shared Mac). The single self-hosted
+# runner (decision K27) executes it one job at a time. Schemathesis joins this workflow in Wave 3.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 0'
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1
+
+jobs:
+  nightly:
+    name: nightly
+    runs-on: [self-hosted, macOS, ARM64]
+    # The million-operation Postgres tier is the long pole; the timeout only stops a hang.
+    timeout-minutes: 720
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: One million property operations and the slow integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :api:propertyTestNightly :api:slowTest \
+            -Pledgerline.prop.ops=1000000 --no-daemon --max-workers=1
+      - name: Upload the test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-test-reports
+          path: |
+            api/build/reports/tests/
+            api/build/test-results/
+            ledger-core/build/reports/tests/
+            ledger-core/build/test-results/
+          if-no-files-found: ignore
