@@ -1,5 +1,6 @@
 package dev.ledgerline.api.web;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -14,7 +15,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MultipartException;
 
 /**
  * The framework's client-error paths through {@link GlobalExceptionHandler}: a request the API cannot
@@ -45,15 +48,14 @@ class ClientErrorMappingIT extends PostgresIT {
     void aMalformedMultipartRequestMapsTo400() {
         // The servlet container parses multipart before Spring's handler mapping, so MockMvc never
         // throws here; the fuzzer hits it on the real stack. This asserts the advice's mapping.
-        org.springframework.mock.web.MockHttpServletRequest request =
-                new org.springframework.mock.web.MockHttpServletRequest();
+        MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(ApiProblem.REQUEST_ID_ATTRIBUTE, "req_malformed_multipart");
 
         var problem = new GlobalExceptionHandler().malformedMultipart(
-                new org.springframework.web.multipart.MultipartException("no multipart boundary"), request);
+                new MultipartException("no multipart boundary"), request);
 
-        org.junit.jupiter.api.Assertions.assertEquals(400, problem.getStatus());
-        org.junit.jupiter.api.Assertions.assertEquals("invalid_request", problem.getProperties().get("code"));
+        assertEquals(400, problem.getStatus());
+        assertEquals("invalid_request", problem.getProperties().get("code"));
     }
 
     @Test
