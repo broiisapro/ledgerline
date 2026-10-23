@@ -1,8 +1,10 @@
 name: load
 
-# FR-1.28: the Gatling transfer load test against the composed, seeded stack (decision K27's
-# single-core runner: this is dispatch-only and never runs on pull requests). The published
-# numbers come from an idle-machine run of this workflow; the orchestrator records them.
+# FR-1.28: the Gatling transfer load test against the composed, seeded stack. It never runs on
+# pull requests: `workflow_dispatch` runs the chosen profile and a weekly schedule records one
+# automatically. The published numbers come from an idle M5 laptop run recorded in
+# `loadtest/build/reports/summary.json`; a run on a hosted runner is a pipeline check, not a
+# measurement. Prepared for GitHub-hosted runners (decision K52).
 
 on:
   workflow_dispatch:
@@ -12,6 +14,10 @@ on:
         type: choice
         options: [full, short]
         default: full
+  schedule:
+    # Weekly, Sunday 04:17 UTC: a quiet slot on the hosted runners; the nightly property run has
+    # its own slot later the same day.
+    - cron: '17 4 * * 0'
 
 concurrency:
   group: load
@@ -21,8 +27,7 @@ permissions:
   contents: read
 
 env:
-  # The load stack runs beside the developer's own stack: a dedicated project name, and host
-  # ports away from the compose defaults (tests themselves never bind fixed ports, decision G8).
+  # A dedicated project name and host ports keep the stack reproducible on an ephemeral runner.
   COMPOSE_PROJECT_NAME: ll-load-${{ github.run_id }}
   LEDGERLINE_API_PORT: "18080"
   LEDGERLINE_SIM_PORT: "18081"
@@ -33,7 +38,7 @@ env:
 jobs:
   load:
     name: load
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Check out
@@ -68,10 +73,13 @@ jobs:
 
       - name: Run Gatling
         shell: bash
+        # A scheduled run has no inputs, so it uses the full FR-1.28 profile.
+        env:
+          DURATION: ${{ inputs.duration || 'full' }}
         run: |
           set -euo pipefail
           ./gradlew :loadtest:gatlingRun --simulation=dev.ledgerline.load.TransferSimulation \
-            "-Dledgerline.load.duration=${{ inputs.duration }}" --no-daemon
+            "-Dledgerline.load.duration=${DURATION}" --no-daemon
 
       - name: Upload the summary and the HTML report
         if: always()

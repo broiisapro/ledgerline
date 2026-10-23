@@ -4,12 +4,11 @@ name: nightly
 # the `@Tag("slow")` integration tests that stay out of the PR pipeline, and FR-1.27's Schemathesis
 # fuzz run against a freshly composed, seeded stack. It never runs on pull requests:
 # `workflow_dispatch` starts it on demand and a weekly schedule starts it on Sunday morning
-# (13:17 UTC, 08:17/09:17 America/Toronto depending on DST), while the Mac that hosts the single
-# self-hosted runner is awake. The former 03:17 UTC slot fired while the Mac was asleep: the
-# 2026-10-25 scheduled run never reached a runner (both jobs were cancelled while queued, with no
-# step logs), so a missed nightly was indistinguishable from a failed one. The single runner
-# (decision K27) executes the two jobs one at a time; a manual dispatch is the recovery path for a
-# week when the machine was off.
+# (13:17 UTC, 08:17/09:17 America/Toronto depending on DST). Prepared for GitHub-hosted runners
+# (decision K52): the two jobs run in parallel on separate ephemeral VMs, so the schedule no
+# longer depends on the single self-hosted Mac being awake. The former 03:17 UTC slot fired while
+# that Mac was asleep (the 2026-10-25 run never reached a runner, so both jobs were cancelled while
+# queued with no step logs); a manual dispatch stays the recovery path for a missed week.
 
 on:
   workflow_dispatch:
@@ -23,13 +22,10 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1
-
 jobs:
   nightly:
     name: nightly
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     # The million-operation Postgres tier is the long pole; the timeout only stops a hang.
     timeout-minutes: 720
     steps:
@@ -40,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :api:propertyTestNightly :api:slowTest \
-            -Pledgerline.prop.ops=1000000 --no-daemon --max-workers=1
+            -Pledgerline.prop.ops=1000000 --no-daemon
       - name: Upload the test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -55,10 +51,10 @@ jobs:
 
   schemathesis:
     name: schemathesis
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    # A dedicated compose project and host ports: the nightly stack runs beside any developer stack
-    # on the shared Mac (decision K27).
+    # A dedicated compose project and host ports keep the stack reproducible on an ephemeral
+    # runner; nothing else runs on the VM, so fixed ports are safe here.
     env:
       COMPOSE_PROJECT_NAME: ll-nightly-${{ github.run_id }}
       LEDGERLINE_API_PORT: "18080"

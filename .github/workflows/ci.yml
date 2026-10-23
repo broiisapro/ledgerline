@@ -1,10 +1,11 @@
 name: ci
 
-# Pull-request pipeline. CI runs on one single-core self-hosted runner (decision K27), one job at
-# a time, so every job first asks the `changes` job whether its area was touched at all: a job
-# whose area did not change is *skipped*, and a skipped job concludes successfully, which keeps
-# the required checks (`java`, `attribution`, `openapi`, `dashboard`) reporting so a PR that
-# contains no code change stays mergeable.
+# Pull-request pipeline, prepared for the public repository's GitHub-hosted runners (decision K52:
+# this file lands as a draft and merges only after the repository is public and the self-hosted
+# runners are removed). Every job still asks the `changes` job whether its area was touched at
+# all: a job whose area did not change is *skipped*, and a skipped job concludes successfully,
+# which keeps the required checks (`java`, `attribution`, `openapi`, `dashboard`, `secrets`)
+# reporting so a PR that contains no code change stays mergeable.
 #
 # Path filters (the first job computes them from `git diff --name-only origin/$BASE...HEAD`, no
 # third-party action). When in doubt a job runs: the filters are deliberately generous.
@@ -17,10 +18,11 @@ name: ci
 #   attribution always runs.
 #   secrets   always runs (no path filter); it scans the PR's commits with gitleaks.
 #
-# Single-core settings (K27): JAVA_TOOL_OPTIONS caps the JVM, Gradle runs with one worker,
-# Vitest with one worker (the CI worker setting in each package's config), and Testcontainers
-# Postgres starts with one CPU and a `ledgerline.ci.run=${GITHUB_RUN_ID}` label when the
-# workflow environment provides it.
+# Hosted runners: Docker is available for Testcontainers, compose and Playwright, and Node is
+# installed per job from `.node-version` with actions/setup-node. The private build's single-core
+# settings (decision K27) are gone: Gradle uses its default worker count and Testcontainers the
+# runner's own Docker. Vitest still runs one worker, because that setting lives in
+# dashboard/vite.config.ts and is harmless here.
 
 on:
   pull_request:
@@ -33,14 +35,10 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1
-  LEDGERLINE_CI_CPUS: "1"
-
 jobs:
   changes:
     name: changes
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       java: ${{ steps.filter.outputs.java }}
@@ -90,33 +88,18 @@ jobs:
     # Skip only when the filter says so; if `changes` itself failed, run (a skipped job would
     # count as success for the required check).
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
-    runs-on: [self-hosted, macOS, ARM64]
-    # K33: a full check on the one single-core runner shared with five agents can stretch far beyond
-    # its quiet wall time; the timeout only stops a hang.
+    runs-on: ubuntu-latest
+    # A full check on a hosted runner is well inside this; the timeout only stops a hang.
     timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@v7
       - name: Build and test
-        run: ./gradlew check --no-daemon --max-workers=1
-      - name: Remove containers left behind by this run
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Only containers this run started carry the run label (Testcontainers sets it from
-          # GITHUB_RUN_ID); every other container on the shared Docker daemon belongs to another
-          # agent or job and must survive.
-          docker ps -aq --filter "label=ledgerline.ci.run=${GITHUB_RUN_ID}" > "${RUNNER_TEMP}/ledgerline-containers.txt" || true
-          while read -r container; do
-            if [ -n "${container}" ]; then
-              docker rm -f "${container}" >/dev/null
-            fi
-          done < "${RUNNER_TEMP}/ledgerline-containers.txt"
+        run: ./gradlew check --no-daemon
 
   attribution:
     name: attribution
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check out the full history
@@ -185,32 +168,58 @@ jobs:
           echo "attribution scan passed"
 
   # Secret scanning (PRD section 7, decision K52). gitleaks runs on every PR over the commits the
-  # PR adds, with the repository's .gitleaks.toml. The version is pinned: the runner installs the
-  # Homebrew formula once (decision K51), and a formula update must not silently change what the
-  # gate scans for. The full-history scan (`--log-opts="--all"`) is part of the definition of done
-  # and stays clean; this job is the per-PR version of it.
+  # PR adds, with the repository's .gitleaks.toml. GitHub-hosted runners do not ship it, so the
+  # pinned release binary is downloaded and checked against its published SHA-256 before use; a
+  # different gitleaks version must never silently change what the gate scans for. The checksums
+  # are the published v8.30.1 ones for both Linux architectures, so moving this job to
+  # ubuntu-24.04-arm only changes `runs-on`. The full-history scan (`--log-opts="--all"`) is part
+  # of the definition of done and stays clean; this job is the per-PR version of it.
   secrets:
     name: secrets
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check out with the base branch history
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Install the pinned gitleaks binary
+        shell: bash
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64)
+              asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+              expected="${GITLEAKS_SHA256_X64}"
+              ;;
+            aarch64|arm64)
+              asset="gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
+              expected="${GITLEAKS_SHA256_ARM64}"
+              ;;
+            *)
+              echo "unsupported architecture $(uname -m) for the gitleaks binary" >&2
+              exit 1
+              ;;
+          esac
+          archive="${RUNNER_TEMP}/${asset}"
+          curl -fsSL -o "${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${asset}"
+          printf '%s  %s\n' "${expected}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gitleaks
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
       - name: Scan the PR's commits with gitleaks
         shell: bash
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          if ! command -v gitleaks >/dev/null 2>&1; then
-            echo "gitleaks is not installed on the runner (brew install gitleaks)" >&2
-            exit 1
-          fi
           installed="$(gitleaks version)"
           if [ "${installed}" != "8.30.1" ]; then
-            echo "gitleaks ${installed} is installed; this job pins 8.30.1 (brew install gitleaks)" >&2
+            echo "gitleaks ${installed} is installed; this job pins 8.30.1" >&2
             exit 1
           fi
           # The range is the commits the PR adds, not the whole history: a leak that predates the
@@ -222,20 +231,23 @@ jobs:
     name: openapi
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.openapi == 'true') }}
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     # pnpm plus (when db/ or build-logic/ changed) the jOOQ codegen, which starts a container;
     # the quiet-machine time is minutes, this only stops a hang.
     timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: Install the project's Node version
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm from packageManager
+        run: corepack enable
       - name: Lint the contract and check the generated types and mocks for drift
         shell: bash
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
-          corepack enable
           pnpm install --frozen-lockfile
           pnpm openapi:lint
           pnpm openapi:types
@@ -250,7 +262,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew :db:jooqCodegen --no-daemon --max-workers=1
+          ./gradlew :db:jooqCodegen --no-daemon
           if [ -n "$(git status --porcelain db/)" ]; then
             echo "db/ changed after :db:jooqCodegen; commit the regenerated classes" >&2
             git status --porcelain db/
@@ -261,32 +273,35 @@ jobs:
     name: dashboard
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dashboard == 'true') }}
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: Install the project's Node version
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm from packageManager
+        run: corepack enable
       - name: Lint, typecheck, test and build the workspace
         shell: bash
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
-          corepack enable
           pnpm install --frozen-lockfile
           pnpm -r lint
           pnpm -r typecheck
           pnpm -r test
           pnpm -r build
 
-  # End-to-end tests against the compose stack (Epic 08, #102). The stack is heavy and CI runs on
-  # one single-core runner (decision K27), so the job starts only when the PR has the `run-e2e`
-  # label or touched docker/, compose.yaml, dashboard/e2e/ or .github/; otherwise every heavy step
-  # is skipped and the job concludes successfully. It is not a required check yet (H1): the `e2e`
-  # name is added to the ruleset only after it has reported on a later PR.
+  # End-to-end tests against the compose stack (Epic 08, #102). The stack is heavy, so the job
+  # starts only when the PR has the `run-e2e` label or touched docker/, compose.yaml,
+  # dashboard/e2e/ or .github/; otherwise every heavy step is skipped and the job concludes
+  # successfully. It is not a required check yet (H1): the `e2e` name is added to the ruleset only
+  # after it has reported on a later PR.
   e2e:
     name: e2e
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       # The compose seed uses this for the demo login; Playwright signs in with the same value.
@@ -347,6 +362,14 @@ jobs:
           echo "LEDGERLINE_API_PORT=${LEDGERLINE_API_PORT}" >> "${GITHUB_ENV}"
           echo "LEDGERLINE_SIM_PORT=${LEDGERLINE_SIM_PORT}" >> "${GITHUB_ENV}"
           echo "LEDGERLINE_WEBHOOK_SINK_PORT=${LEDGERLINE_WEBHOOK_SINK_PORT}" >> "${GITHUB_ENV}"
+      - name: Install the project's Node version
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm from packageManager
+        if: steps.scope.outputs.run == 'true'
+        run: corepack enable
       - name: Run the smoke check
         if: steps.scope.outputs.run == 'true'
         shell: bash
@@ -356,8 +379,6 @@ jobs:
           LEDGERLINE_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
           ./scripts/smoke.sh
           ./scripts/smoke.sh --inject-breaks
       - name: Run Playwright against the stack
@@ -367,11 +388,8 @@ jobs:
           LEDGERLINE_E2E_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
-          corepack enable
           pnpm install --frozen-lockfile
-          pnpm -C dashboard exec playwright install chromium
+          pnpm -C dashboard exec playwright install --with-deps chromium
           pnpm -C dashboard test:e2e
       - name: Tear the compose stack down
         if: always() && steps.scope.outputs.run == 'true'
