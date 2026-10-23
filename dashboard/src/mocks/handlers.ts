@@ -572,6 +572,8 @@ const reconciliationBreaks: ReconciliationBreak[] = [
 ];
 
 export const handlers = [
+  // The free-tier wake-up probe; same origin, outside /v1 and outside the contract.
+  http.get("/actuator/health", () => HttpResponse.json({ status: "OK" })),
   http.post("/auth/login", async ({ request }) => {
     const body = (await request.json()) as { email?: string; password?: string };
     if (body.email !== DEMO_EMAIL || body.password !== DEMO_PASSWORD) {

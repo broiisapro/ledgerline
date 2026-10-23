@@ -1016,6 +1016,12 @@ export const specExamples: Record<string, unknown> = {
     "settlement_amount_skew_minor": 0,
     "payout_failure_rate": 0,
     "seed": 20261017
+  },
+  "resetDemoData": {
+    "merchant_id": "mch_7c0t1q2h9f4s6x8m3v5b7n1p2z",
+    "previous_merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
+    "email": "demo@ledgerline.test",
+    "seeded_payment_intents": 4
   }
 };
 
@@ -1088,4 +1094,5 @@ export const specHandlers: HttpHandler[] = [
   http.post("/sim-control/settlement/run", () => json(specExamples.runSimSettlement)),
   http.get("/sim-control/faults", () => json(specExamples.getSimFaults)),
   http.put("/sim-control/faults", () => json(specExamples.updateSimFaults)),
+  http.post("/sim-control/demo/reset", () => json(specExamples.resetDemoData)),
 ];

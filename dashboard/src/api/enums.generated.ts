@@ -72,6 +72,7 @@ export const ProblemCodeValues = [
   "quote_expired",
   "idempotency_key_reused",
   "concurrency_conflict",
+  "rate_limited",
 ] as const;
 
 export const HoldStateValues = [

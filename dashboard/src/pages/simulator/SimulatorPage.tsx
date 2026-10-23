@@ -7,7 +7,7 @@ import { CurrencyCodeValues } from "../../api/enums.generated";
 import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
-import { isDemoMode, useSession } from "../../auth/session";
+import { isDemoMode, sessionQueryKey, useSession } from "../../auth/session";
 import { Timestamp } from "../../components/Timestamp";
 
 type Currency = components["schemas"]["CurrencyCode"];
@@ -82,6 +82,7 @@ function DemoConsole() {
   const [settlementDate, setSettlementDate] = useState("2026-10-17");
   const [settlementResult, setSettlementResult] = useState<components["schemas"]["SimSettlementResult"] | null>(null);
   const [reconResult, setReconResult] = useState<components["schemas"]["ReconciliationRun"] | null>(null);
+  const [resetResult, setResetResult] = useState<components["schemas"]["DemoResetResult"] | null>(null);
 
   const faults = useQuery({
     queryKey: ["sim-faults"],
@@ -170,6 +171,22 @@ function DemoConsole() {
     },
   });
 
+  const resetDemo = useMutation({
+    mutationFn: async () => {
+      const { data, error, response } = await api.POST("/sim-control/demo/reset");
+      if (data === undefined) {
+        throw new Error(problemDetail(error, `POST /sim-control/demo/reset failed with ${response.status}`));
+      }
+      return data;
+    },
+    onSuccess: async (result) => {
+      setResetResult(result);
+      await queryClient.invalidateQueries({ queryKey: ["payment-intents"] });
+      await queryClient.invalidateQueries({ queryKey: ["trial-balance"] });
+      await queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+    },
+  });
+
   const saveFaults = useMutation({
     mutationFn: async () => {
       if (faultForm === undefined) {
@@ -185,6 +202,7 @@ function DemoConsole() {
           settlement_drop_rate: faultForm.settlement_drop_rate ?? 0,
           settlement_duplicate_rate: faultForm.settlement_duplicate_rate ?? 0,
           settlement_amount_skew_minor: faultForm.settlement_amount_skew_minor ?? 0,
+          payout_failure_rate: faultForm.payout_failure_rate ?? 0,
           seed: faultForm.seed ?? 0,
         },
       });
@@ -434,6 +452,7 @@ function DemoConsole() {
             <FaultField id="fault-drop" label="Settlement drop rate (0-1)" step="0.01" value={faultForm.settlement_drop_rate ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_drop_rate: value }))} />
             <FaultField id="fault-duplicate" label="Settlement duplicate rate (0-1)" step="0.01" value={faultForm.settlement_duplicate_rate ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_duplicate_rate: value }))} />
             <FaultField id="fault-skew" label="Settlement amount skew (minor units)" value={faultForm.settlement_amount_skew_minor ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, settlement_amount_skew_minor: value }))} />
+            <FaultField id="fault-payout-failure" label="Payout failure rate (0-1)" step="0.01" value={faultForm.payout_failure_rate ?? 0} onChange={(value) => setFaultEdits((edits) => ({ ...edits, payout_failure_rate: value }))} />
             <div className="sm:col-span-3">
               <button type="submit" className={PRIMARY_BUTTON} disabled={saveFaults.isPending}>
                 {saveFaults.isPending ? "Saving…" : "Save fault settings"}
@@ -450,6 +469,7 @@ function DemoConsole() {
                     settlement_drop_rate: 0,
                     settlement_duplicate_rate: 0,
                     settlement_amount_skew_minor: 0,
+                    payout_failure_rate: 0,
                   }))
                 }
               >
@@ -466,6 +486,39 @@ function DemoConsole() {
         {saveFaults.isSuccess && (
           <p role="status" className="mt-3 text-sm text-emerald-800 dark:text-emerald-200">
             Fault settings saved; the same seed reproduces the same outcomes.
+          </p>
+        )}
+      </section>
+
+      <section aria-labelledby="sim-reset-title" className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <h2 id="sim-reset-title" className="text-base font-semibold">
+          Demo data
+        </h2>
+        <p className="mt-1 max-w-3xl text-sm text-slate-600 dark:text-slate-400">
+          Starts a fresh demo merchant epoch and seeds it deterministically. The journal is
+          append-only, so older epochs stay in the database and are never edited; the demo login
+          moves to the new one.
+        </p>
+        <button
+          type="button"
+          className={`${PRIMARY_BUTTON} mt-3`}
+          disabled={resetDemo.isPending}
+          onClick={() => resetDemo.mutate()}
+        >
+          {resetDemo.isPending ? "Resetting…" : "Reset demo data"}
+        </button>
+        {resetDemo.isError && (
+          <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+            {resetDemo.error instanceof Error ? resetDemo.error.message : "The demo data could not be reset."}
+          </p>
+        )}
+        {resetResult !== null && (
+          <p role="status" className="mt-3 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+            New demo epoch <code className="font-mono text-xs">{resetResult.merchant_id}</code> with{" "}
+            {resetResult.seeded_payment_intents} seeded payments; the previous epoch is kept
+            {resetResult.previous_merchant_id === null || resetResult.previous_merchant_id === undefined
+              ? "."
+              : ` (${resetResult.previous_merchant_id}).`}
           </p>
         )}
       </section>

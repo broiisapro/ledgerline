@@ -144,4 +144,15 @@ describe("simulator console", () => {
       settlement_amount_skew_minor: 0,
     });
   });
+
+  it("starts a fresh demo epoch from the Reset demo data button", async () => {
+    await renderSimulator();
+    const user = setupUser();
+
+    await user.click(screen.getByRole("button", { name: "Reset demo data" }));
+
+    const status = await screen.findByText(/^New demo epoch/, undefined, FIND_TIMEOUT);
+    expect(status).toHaveTextContent("mch_7c0t1q2h9f4s6x8m3v5b7n1p2z");
+    expect(status).toHaveTextContent("4 seeded payments");
+  });
 });
