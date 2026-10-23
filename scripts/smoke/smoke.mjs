@@ -184,7 +184,15 @@ async function advanceSeconds(sessionState, seconds) {
   const response = await session(sessionState, "POST", "/sim-control/clock/advance", {
     duration_seconds: seconds,
   });
-  return new Date(response.body.now);
+  const now = new Date(response.body.now);
+  // The demo's clock is ahead of wall time; the sink's reference verifier needs the same time for
+  // its five-minute tolerance.
+  expect(
+    await request("PUT", `${SINK_URL}/config/clock`, { body: { now: now.toISOString() } }),
+    [200],
+    "PUT /config/clock",
+  );
+  return now;
 }
 
 /** The next UTC midnight plus six hours, the demo's fixed daily start. */
