@@ -11,8 +11,9 @@ simulation boundary is visible to a user: the footer always reads "Simulation on
 data. Not PCI scope."
 
 The epic has three layers of evidence. Component tests run every page against MSW handlers built
-from the contract's examples. Accessibility tests run axe-core over every page and its dialogs and
-exercise the focus trap. Playwright runs the real flows against the compose stack — login, a
+from the contract's examples. Accessibility tests run axe-core over every page, an open create-key
+dialog and the payout drawer, and exercise the focus trap. Playwright runs the real flows against
+the compose stack — login, a
 confirmed payment and its timeline, balances as of a past instant, the ledger explorer's all-zero
 trial balance, a webhook endpoint's delivery and resend, and an API key's reveal-once dialog — with
 the same session cookie and CSRF header a merchant's browser uses.
