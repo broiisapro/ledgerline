@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +57,13 @@ class PhantomSettlementIT extends PostgresIT {
         processor.clearScriptedSettlement();
         processor.faults(FaultInjection.clean(20261017));
         clock.set(ReconTestConfiguration.DEFAULT_NOW);
+    }
+
+    @AfterEach
+    void restoreCleanFaults() {
+        // the processor client bean is shared by every reconciliation test context, so a phantom
+        // left behind would corrupt the next class's file
+        processor.faults(FaultInjection.clean(20261017));
     }
 
     @Test
