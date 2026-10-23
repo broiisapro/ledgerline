@@ -122,7 +122,8 @@ class ReconciliationHttpIT extends PostgresIT {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.parseMediaType("text/csv")))
                 .andExpect(content().string(containsString("break_type,settlement_date,record_type,processor_ref,"
                         + "idempotency_key,ledgerline_object_id,currency,gross_minor,processor_fee_minor,"
-                        + "net_minor,occurred_at")));
+                        + "net_minor,occurred_at")))
+                .andExpect(ContractValidation.valid());
     }
 
     @Test

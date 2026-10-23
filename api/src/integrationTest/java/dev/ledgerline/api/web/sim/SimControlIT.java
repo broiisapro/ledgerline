@@ -172,20 +172,19 @@ class SimControlIT extends PostgresIT {
 
     @Test
     void faultsRoundTripThroughTheEngineTheProcessorClientUses() throws Exception {
-        // The exchange is asserted field by field rather than through the contract validator until
-        // openapi/ledgerline.yaml gains payout_failure_rate (K25, agent-e's #82); the field-by-field
-        // shape is the schema's plus that one approved addition.
         mockMvc.perform(withSession(get("/sim-control/faults"), session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.decline_rate").value(0.0))
                 .andExpect(jsonPath("$.payout_failure_rate").value(0.0))
-                .andExpect(jsonPath("$.seed").value(20261017));
+                .andExpect(jsonPath("$.seed").value(20261017))
+                .andExpect(ContractValidation.valid());
 
         mockMvc.perform(withSession(put("/sim-control/faults"), session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CLEAN_FAULTS.replace("\"decline_rate\":0", "\"decline_rate\":1")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.decline_rate").value(1.0));
+                .andExpect(jsonPath("$.decline_rate").value(1.0))
+                .andExpect(ContractValidation.valid());
 
         ProcessorClient.ChargeOutcome outcome = processorClient.charge(new ProcessorClient.ChargeRequest(
                 "pi_simcontrol_1", 500, CurrencyCode.CAD, "pm_test_visa", "fault check", Map.of()),
