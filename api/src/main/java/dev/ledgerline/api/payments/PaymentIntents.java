@@ -57,7 +57,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>Three actions deliberately publish nothing: {@code confirm}, {@code refund_partial} and
  * {@code refund_full} have no contract event type ({@code EventType} has no
  * {@code payment_intent.processing} or refund transition on the intent), and a refund publishes its
- * own {@code refund.created} with the refund object. Publishing an unlisted type would make the
+ * own {@code refund.created} (at creation) and {@code refund.succeeded} (when the processor
+ * approves it) with the refund object. Publishing an unlisted type would make the
  * {@code /v1/events} responses fail their own contract validation.
  *
  * <p>Every write either joins the caller's transaction or owns one with the shared

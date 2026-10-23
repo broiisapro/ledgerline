@@ -6,10 +6,11 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * One refund row (FR-1.15). {@code status} is {@code pending} from creation until the refund's
- * settlement record matches (reconciliation moves it to {@code succeeded}), or {@code failed} when
- * the processor declines it; {@code entryId} is the PENDING refund entry and {@code failureCode}
- * says why a declined refund failed.
+ * One refund row (FR-1.15, decision K38). {@code status} is {@code pending} from creation until
+ * the processor answers: an approval moves it to {@code succeeded} with its PENDING entry (which
+ * reconciliation later moves to POSTED without touching the status), a decline moves it to
+ * {@code failed} with a {@code failure_code}, and an unknown outcome leaves it {@code pending}
+ * until it is resolved. {@code entryId} is the PENDING refund entry.
  */
 public record Refund(String id, MerchantId merchantId, String paymentIntentId, long amountMinor,
                      CurrencyCode currency, String reason, String status, String processorRef, String entryId,
