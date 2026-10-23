@@ -283,10 +283,23 @@ public class PaymentConfirmations {
 
     private static JournalEntry posted(PostResult result) {
         if (result instanceof PostResult.Rejected rejected) {
-            throw new IllegalStateException(
-                    "the capture entry was rejected with " + rejected.code() + ": " + rejected.detail());
+            throw ledgerRejection(rejected);
         }
         return ((PostResult.Posted) result).entry();
+    }
+
+    /**
+     * A capture must never surface an unexpected ledger rejection as a 500: the funds guard is the
+     * contract's {@code 422 insufficient_funds}, and any other rule is a {@code 400 invalid_request}
+     * naming the rejection. The guard fix (K37) makes the funds case unreachable from the capture
+     * path, but a future entry-shape change must still fail as a problem response.
+     */
+    static PaymentException ledgerRejection(PostResult.Rejected rejected) {
+        return switch (rejected.code()) {
+            case INSUFFICIENT_FUNDS -> PaymentException.insufficientFunds();
+            default -> PaymentException.invalidRequest("The capture entry was rejected with "
+                    + rejected.code() + ": " + rejected.detail());
+        };
     }
 
     private Instant truncatedNow() {
