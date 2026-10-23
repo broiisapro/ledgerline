@@ -184,11 +184,14 @@ measurement.
 
 **Workflows.** The PR pipeline's `java` job runs `./gradlew check`: unit tests, the integration suite
 (Testcontainers PostgreSQL, contract validation, race suites) and the property PR tier, printing its
-`PROPERTY RUN` lines. The `slow`-tagged tests are excluded from the PR tier and run in the nightly
-`slowTest` task. `nightly.yml` (schedule plus dispatch) runs the 1,000,000-operation property tiers and
-the Schemathesis fuzz run. `load.yml` (dispatch only) runs the Gatling profile against a seeded
-compose stack. All three use the self-hosted macOS ARM64 runner with its one-job-at-a-time policy
-(decision K27), a per-run compose project name and the same pinned images as the rest of the project.
+`PROPERTY RUN` lines. The `slow`-tagged tests are excluded from `integrationTest` and run in the
+`slowTest` task. `nightly.yml` (weekly schedule plus dispatch) runs
+`./gradlew :api:propertyTestNightly :api:slowTest -Pledgerline.prop.ops=1000000`, which prints both
+the in-memory and Postgres `PROPERTY RUN` lines, and a `schemathesis` job that brings its own compose
+stack up, seeds it, runs the fuzz script, uploads the reports and tears the stack down.
+`load.yml` (dispatch only) runs the Gatling profile against a seeded compose stack. All three use the
+self-hosted macOS ARM64 runner with its one-job-at-a-time policy (decision K27), a per-run compose
+project name and the same pinned images as the rest of the project.
 
 ## Key decisions and reasoning
 
@@ -250,10 +253,6 @@ compose stack. All three use the self-hosted macOS ARM64 runner with its one-job
 
 ## Known limitations and deferred items
 
-- **The nightly workflow's property job depends on issue #85.** The tiers themselves are merged and
-  run in the PR pipeline (in-memory and Postgres); the scheduled workflow that runs the million-
-  operation budget is agent-e's #85, which lands in the same `nightly.yml` as the Schemathesis job.
-  Until it merges, the nightly command is available on the command line but not on a schedule.
 - **Schemathesis runs in the nightly and dispatch tiers, not on every PR.** The single-core runner
   (K27) makes a full fuzz run on the PR path compete with every other job; the PR tier keeps contract
   validation and the coverage check, which are deterministic and cheap.
