@@ -36,6 +36,57 @@ dependencies {
     integrationTestImplementation(libs.spring.boot.starter.flyway.test)
     integrationTestImplementation(libs.awaitility)
     integrationTestImplementation(libs.openapi.request.validator.mockmvc)
+    // The Postgres tier of the FR-1.25 property suite runs from the integrationTest source set and
+    // reuses ledger-core's generators, commands and harness; the fixtures export jetCheck (#84).
+    integrationTestImplementation(testFixtures(project(":ledger-core")))
+}
+
+// The Postgres tier of the property suite needs Testcontainers, so its tests live in the
+// integrationTest source set (tagged `property`). The two property tasks therefore run that source
+// set's classes as well, with the same database environment the integrationTest task gets from
+// ll.integration-test, and the integrationTest task skips the tag to avoid running them twice.
+val integrationTestSourceSet = sourceSets.named("integrationTest")
+
+tasks.named<Test>("integrationTest") {
+    useJUnitPlatform {
+        excludeTags("property")
+    }
+    // Hikari's minimumIdle defaults to maximumPoolSize, so every cached Spring context would hold
+    // four idle connections for the whole suite. The suite's contexts now sit right at Postgres's
+    // 100-slot budget and a loaded run exhausted it (`remaining connection slots are reserved`);
+    // idle contexts keep none, so the peak follows actual concurrency instead of context count.
+    systemProperty("spring.datasource.hikari.minimum-idle", "0")
+}
+
+tasks.withType<Test>().matching { it.name == "propertyTest" || it.name == "propertyTestNightly" }
+    .configureEach {
+    testClassesDirs = testClassesDirs + integrationTestSourceSet.get().output.classesDirs
+    classpath = classpath + integrationTestSourceSet.get().runtimeClasspath
+    // the same pinned image and roles script ll.integration-test sets, because PostgresIT starts
+    // the container from these system properties
+    systemProperty("ledgerline.postgres.image",
+        "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24")
+    systemProperty("ledgerline.roles.script",
+        rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql").asFile.absolutePath)
+}
+
+// The nightly command is `./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000`: it
+// runs the Postgres tier here and delegates to ledger-core for the in-memory tier, so one command
+// covers both (FR-1.25).
+tasks.named<Test>("propertyTestNightly") {
+    dependsOn(":ledger-core:propertyTestNightly")
+}
+
+// The Postgres tier gets its own budget: `ll.property-test` sets `ledgerline.prop.ops` to the
+// tier's in-memory default (100,000 in the PR pipeline), and a Postgres operation is a round trip,
+// so FR-1.25's Postgres budgets are 10,000 in the PR tier and 1,000,000 nightly. An explicit
+// `-Pledgerline.prop.ops` still wins in both tiers.
+val propertyOperations = providers.gradleProperty("ledgerline.prop.ops")
+tasks.named<Test>("propertyTest") {
+    systemProperty("ledgerline.prop.postgres.ops", propertyOperations.getOrElse("10000"))
+}
+tasks.named<Test>("propertyTestNightly") {
+    systemProperty("ledgerline.prop.postgres.ops", propertyOperations.getOrElse("1000000"))
 }
 
 // The design-first contract is packaged from the repository's single copy at build time: no copy

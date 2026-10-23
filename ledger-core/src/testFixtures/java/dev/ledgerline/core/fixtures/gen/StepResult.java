@@ -68,7 +68,7 @@ public record StepResult(LedgerOp op, PostResult result, RejectionCode expectedC
             }
             for (Map.Entry<AccountId, Balances> before : balances.entrySet()) {
                 Balances now = ledger.balances(before.getKey());
-                if (!before.getValue().equals(now)) {
+                if (!sameBalances(before.getValue(), now)) {
                     throw new AssertionError("a rejected " + op + " changed the balances of " + before.getKey()
                             + ": " + before.getValue() + " became " + now);
                 }
@@ -76,6 +76,18 @@ public record StepResult(LedgerOp op, PostResult result, RejectionCode expectedC
             if (reversedCount != session.reversedEntryCount()) {
                 throw new AssertionError("a rejected " + op + " changed the reversal bookkeeping");
             }
+        }
+
+        /**
+         * Balances are equal when the amounts and the projection version are equal; {@code asOf} is
+         * the instant the read was observed at (the system clock in the Postgres tier), not account
+         * state, so comparing it would fail on every rejected operation there.
+         */
+        private static boolean sameBalances(Balances before, Balances now) {
+            return before.posted() == now.posted()
+                    && before.pending() == now.pending()
+                    && before.available() == now.available()
+                    && before.version() == now.version();
         }
     }
 }

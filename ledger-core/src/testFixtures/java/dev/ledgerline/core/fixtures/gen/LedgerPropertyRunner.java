@@ -29,11 +29,21 @@ public final class LedgerPropertyRunner {
     }
 
     public static void run(long operationsTarget, long seed, Supplier<LedgerUnderTest> underTestFactory) {
+        run(operationsTarget, seed, SEQUENCES_PER_BATCH, underTestFactory);
+    }
+
+    /**
+     * The same run with an explicit batch size. The Postgres tier uses smaller batches because the
+     * loop stops only at a batch boundary: a smaller batch keeps the overshoot above the requested
+     * budget, and therefore the wall time, proportional (FR-1.25's PR tier is time-boxed).
+     */
+    public static void run(long operationsTarget, long seed, int sequencesPerBatch,
+            Supplier<LedgerUnderTest> underTestFactory) {
         AtomicLong operations = new AtomicLong();
         long sequences = 0;
         for (long batch = 0; operations.get() < operationsTarget; batch++) {
             try {
-                checkBatch(seed + batch * SEED_STRIDE, underTestFactory, operations);
+                checkBatch(seed + batch * SEED_STRIDE, sequencesPerBatch, underTestFactory, operations);
             } catch (PropertyFalsified falsified) {
                 throw new AssertionError("ledger property violated after " + operations.get() + " operations in "
                         + sequences + " completed sequences (seed=" + seed + ", violations=1)\n" + falsified.getMessage(),
@@ -42,17 +52,18 @@ public final class LedgerPropertyRunner {
                 throw new AssertionError("the property run failed after " + operations.get() + " operations in "
                         + sequences + " sequences (seed=" + seed + "): " + failure, failure);
             }
-            sequences += SEQUENCES_PER_BATCH;
+            sequences += sequencesPerBatch;
         }
         System.out.println("PROPERTY RUN: " + operations.get() + " operations, " + sequences + " sequences, seed="
                 + seed + ", violations=0");
     }
 
     @SuppressWarnings("deprecation") // withSeed is how -Pledgerline.prop.seed reproduces a run (FR-1.25)
-    private static void checkBatch(long batchSeed, Supplier<LedgerUnderTest> underTestFactory, AtomicLong operations) {
+    private static void checkBatch(long batchSeed, int sequencesPerBatch,
+            Supplier<LedgerUnderTest> underTestFactory, AtomicLong operations) {
         PropertyChecker.customized()
                 .withSeed(batchSeed)
-                .withIterationCount(SEQUENCES_PER_BATCH)
+                .withIterationCount(sequencesPerBatch)
                 .silent()
                 .checkScenarios(() -> LedgerCommands.scenario(underTestFactory, increment -> operations.addAndGet(increment)));
     }
