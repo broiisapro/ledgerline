@@ -248,6 +248,10 @@ jobs:
     name: e2e
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 60
+    env:
+      # The compose seed uses this for the demo login; Playwright signs in with the same value.
+      LEDGERLINE_DEMO_PASSWORD: ${{ vars.LEDGERLINE_DEMO_PASSWORD || 'demo-password' }}
+      LEDGERLINE_E2E_PASSWORD: ${{ vars.LEDGERLINE_DEMO_PASSWORD || 'demo-password' }}
     steps:
       - name: Check out with the base branch history
         uses: actions/checkout@v7
@@ -292,6 +296,25 @@ jobs:
           export LEDGERLINE_DEMO_MODE=false
           docker compose -p "${PROJECT}" up -d --build --wait
           echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_E2E_SINK_URL=http://localhost:$(( base + 3 ))" >> "${GITHUB_ENV}"
+          # the smoke's `docker compose run seed` reads the same overrides
+          echo "LEDGERLINE_DB_PORT=${LEDGERLINE_DB_PORT}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_API_PORT=${LEDGERLINE_API_PORT}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_SIM_PORT=${LEDGERLINE_SIM_PORT}" >> "${GITHUB_ENV}"
+          echo "LEDGERLINE_WEBHOOK_SINK_PORT=${LEDGERLINE_WEBHOOK_SINK_PORT}" >> "${GITHUB_ENV}"
+      - name: Run the smoke check
+        if: steps.scope.outputs.run == 'true'
+        shell: bash
+        env:
+          LEDGERLINE_BASE_URL: ${{ env.LEDGERLINE_E2E_BASE_URL }}
+          LEDGERLINE_WEBHOOK_SINK_URL: ${{ env.LEDGERLINE_E2E_SINK_URL }}
+          LEDGERLINE_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          eval "$(fnm env)"
+          fnm use
+          ./scripts/smoke.sh
+          ./scripts/smoke.sh --inject-breaks
       - name: Run Playwright against the stack
         if: steps.scope.outputs.run == 'true'
         shell: bash

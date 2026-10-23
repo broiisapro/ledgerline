@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { confirmPayment, signIn } from "./support";
+import { confirmPayment, seededSettledPaymentId, signIn } from "./support";
 
 test.describe("payments against the compose stack", () => {
   test("a confirmed payment appears in the list and its detail timeline", async ({ page }) => {
@@ -38,5 +38,21 @@ test.describe("payments against the compose stack", () => {
 
     await page.getByLabel("Currency").selectOption("CAD");
     await expect(row).toHaveCount(0);
+  });
+
+  test("a seeded payment shows its PENDING capture, POSTED settlement and delivered webhook", async ({ page }) => {
+    await signIn(page);
+    const seededId = await seededSettledPaymentId(page);
+
+    await page.goto(`/payments/${seededId}`);
+    await expect(page.getByRole("heading", { name: new RegExp(seededId) })).toBeVisible();
+
+    // The capture posted a PENDING entry and reconciliation posted the matching settlement entry;
+    // the seed's endpoint was subscribed before the charge, so the delivery item is present too.
+    const timeline = page.getByRole("list", { name: "Payment timeline" });
+    await expect(timeline.getByText("PENDING capture entry posted")).toBeVisible();
+    await expect(timeline.getByText("settlement entry posted")).toBeVisible();
+    await expect(timeline.getByText("Webhook delivery").first()).toBeVisible();
+    await expect(timeline.getByText("payment_intent.succeeded delivered").first()).toBeVisible();
   });
 });

@@ -5,7 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * The stack is external: start it with `docker compose up -d --build --wait` (or let CI's `e2e`
  * job manage it) and point `LEDGERLINE_E2E_BASE_URL` at the api's host port. The suite never
- * starts or stops compose itself; `e2e/global-setup.ts` only provisions the demo merchant.
+ * starts or stops compose itself; the compose `seed` service creates the demo merchant and the
+ * full demo data, and `e2e/global-setup.ts` only checks that its login works.
  *
  * One worker: the tests share one merchant and one database, books interactions are ordered, and
  * CI runs on a single core (decision K27).

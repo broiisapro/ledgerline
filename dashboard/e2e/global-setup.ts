@@ -1,42 +1,25 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { DEMO_EMAIL, DEMO_PASSWORD } from "./support";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const BASE_URL = (process.env.LEDGERLINE_E2E_BASE_URL ?? "http://localhost:8080").replace(/\/+$/, "");
 
 /**
- * Provisions the test-only demo merchant before the suite runs (#102).
- *
- * The Wave 3 seed service replaces this: until it exists, the suite pipes
- * `e2e/fixtures/demo-merchant.sql` into the compose Postgres, so a fresh stack can sign in. The
- * compose project defaults to `ledgerline` (the name in compose.yaml); CI passes its per-run
- * project name through `LEDGERLINE_E2E_COMPOSE_PROJECT`. Set `LEDGERLINE_E2E_SKIP_PROVISION=1`
- * when the stack was provisioned already.
+ * The seed service owns the demo merchant (FR-1.31), so the suite no longer provisions one with
+ * SQL. This setup only proves the seeded login is usable before the expensive browser tests start:
+ * a stack whose seed has not finished would fail every test at the login screen, and that is worth
+ * one clear error here.
  */
 export default async function globalSetup(): Promise<void> {
-  if (process.env.LEDGERLINE_E2E_SKIP_PROVISION === "1") {
-    console.log("[e2e] LEDGERLINE_E2E_SKIP_PROVISION=1: assuming the demo merchant already exists");
-    return;
-  }
-
-  const project = process.env.LEDGERLINE_E2E_COMPOSE_PROJECT ?? "ledgerline";
-  const database = process.env.LEDGERLINE_DB_NAME ?? "ledgerline";
-  const sql = readFileSync(resolve(repoRoot, "dashboard/e2e/fixtures/demo-merchant.sql"), "utf8");
-
-  try {
-    execFileSync(
-      "docker",
-      ["compose", "-p", project, "exec", "-T", "postgres", "psql", "-U", "postgres", "-d", database,
-        "-v", "ON_ERROR_STOP=1", "-q"],
-      { cwd: repoRoot, input: sql, stdio: ["pipe", "inherit", "inherit"] },
-    );
-    console.log(`[e2e] provisioned the demo merchant in compose project "${project}"`);
-  } catch (error) {
+  const response = await fetch(`${BASE_URL}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ email: DEMO_EMAIL, password: DEMO_PASSWORD }),
+  });
+  if (!response.ok) {
     throw new Error(
-      `cannot provision the demo merchant: is the compose stack (project "${project}") up? ` +
-        "LEDGERLINE_E2E_COMPOSE_PROJECT overrides the project name.",
-      { cause: error },
+      `the seeded demo merchant ${DEMO_EMAIL} cannot sign in (${response.status}). ` +
+        "Start the compose stack with `docker compose up -d --build --wait` and wait for the seed " +
+        "service to finish; LEDGERLINE_E2E_PASSWORD must match the seed's LEDGERLINE_DEMO_PASSWORD.",
     );
   }
+  console.log(`[e2e] the seeded demo merchant ${DEMO_EMAIL} signs in`);
 }
