@@ -97,7 +97,7 @@ public final class ContractCoverage {
         return missing;
     }
 
-    private static boolean matches(String template, String requestPath) {
+    static boolean matches(String template, String requestPath) {
         String[] templateSegments = template.split("/", -1);
         String[] requestSegments = requestPath.split("/", -1);
         if (templateSegments.length != requestSegments.length) {
