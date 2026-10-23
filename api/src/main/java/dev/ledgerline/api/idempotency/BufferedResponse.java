@@ -78,6 +78,14 @@ final class BufferedResponse extends HttpServletResponseWrapper {
 
     @Override
     public void setHeader(String name, String value) {
+        if (value == null) {
+            // Servlet semantics: a null value clears the header. DispatcherServlet relies on this
+            // before resolving an exception (it sets Content-Type and Content-Disposition to null),
+            // and storing a null in the header list would blow up when the filter copies the
+            // allowlisted headers into the stored response.
+            headers.remove(name);
+            return;
+        }
         List<String> values = new ArrayList<>();
         values.add(value);
         headers.put(name, values);
@@ -85,6 +93,10 @@ final class BufferedResponse extends HttpServletResponseWrapper {
 
     @Override
     public void addHeader(String name, String value) {
+        if (value == null) {
+            // as with setHeader: a null value never becomes a stored header
+            return;
+        }
         headers.computeIfAbsent(name, key -> new ArrayList<>()).add(value);
     }
 
