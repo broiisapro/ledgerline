@@ -140,7 +140,7 @@ port). It authenticates with the seed merchant's bearer key, resolved from
 and passes the committed spec and a `schemathesis.toml` into the container read-only. The checks are
 exactly `not_a_server_error` and `response_schema_conformance`: any 5xx fails, and any response body
 that does not match the operation's documented schema fails. A hook in
-`scripts/schemathesis/hooks.py` runs `before_call` and attaches a fresh `ik_<32 hex>` idempotency key
+`scripts/schemathesis/schemathesis_hooks.py` runs `before_call` and attaches a fresh `ik_<32 hex>` idempotency key
 to every mutating request (K32); reusing one key across generated bodies would turn the run into a
 tour of `422 idempotency_key_reused` instead of exercising the handlers. The run writes a JSON and a
 JUnit report under `loadtest/build/reports/schemathesis/` and exits non-zero on any failure.
@@ -231,7 +231,7 @@ project name and the same pinned images as the rest of the project.
 - **`ContractValidation.valid()`** is the one matcher every controller IT uses. New endpoints get
   request and response validation by adding the matcher; `ContractCoverage` records them automatically,
   so the coverage check covers new operations without an edit.
-- **`scripts/schemathesis/hooks.py`** is the place for per-request generated parameters (keys, version
+- **`scripts/schemathesis/schemathesis_hooks.py`** is the place for per-request generated parameters (keys, version
   headers) as the contract grows; the TOML config is the place for headers and generation settings.
 - **`LoadAccounts` / `LoadProfile`** keep the seed's data contract and the run profile out of the
   simulations; a new scenario reads the same feeder and key resolution.
