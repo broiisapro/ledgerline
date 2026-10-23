@@ -105,10 +105,10 @@ class EpicFourFlowIT extends PostgresIT {
         assertEquals("succeeded", intentState(intentId));
         assertBalanced("after the confirm");
 
-        // a partial refund: PENDING ledger entry, intent partially_refunded
+        // a partial refund: PENDING ledger entry, intent partially_refunded, refund succeeded (K38)
         postRefund(intentId, 2_000)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("pending"))
+                .andExpect(jsonPath("$.status").value("succeeded"))
                 .andExpect(jsonPath("$.amount_minor").value(2_000));
         assertEquals("partially_refunded", intentState(intentId));
         assertBalanced("after the partial refund");

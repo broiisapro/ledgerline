@@ -5,6 +5,7 @@ import static dev.ledgerline.db.jooq.Tables.PROCESSOR_ATTEMPTS;
 import static dev.ledgerline.db.jooq.Tables.REFUNDS;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,7 +60,7 @@ class RefundsIT extends RefundTestBase {
                 .andExpect(status().isCreated())
                 .andExpect(ContractValidation.valid())
                 .andExpect(jsonPath("$.amount_minor").value(2500))
-                .andExpect(jsonPath("$.status").value("pending"))
+                .andExpect(jsonPath("$.status").value("succeeded"))
                 .andExpect(jsonPath("$.reason").value("requested_by_customer"))
                 .andExpect(jsonPath("$.entry_id").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
@@ -105,7 +106,8 @@ class RefundsIT extends RefundTestBase {
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization())
                         .param("status", "succeeded"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(0)));
+                .andExpect(ContractValidation.valid())
+                .andExpect(jsonPath("$.data", hasSize(3)));
     }
 
     @Test
@@ -247,7 +249,7 @@ class RefundsIT extends RefundTestBase {
     }
 
     @Test
-    void aSuccessfulRefundPublishesRefundCreated() throws Exception {
+    void aSuccessfulRefundPublishesRefundCreatedAndRefundSucceeded() throws Exception {
         AuthTestSupport.NewMerchant merchant = AuthTestSupport.from(context).newMerchant();
         String intentId = confirmedIntent(merchant, 10_000, CurrencyCode.CAD);
         seedAvailableFunds(merchant, CurrencyCode.CAD, 1_000_000);
@@ -257,15 +259,24 @@ class RefundsIT extends RefundTestBase {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.id");
 
-        Record event = dsl.selectFrom(OUTBOX_EVENTS)
+        Record created = dsl.selectFrom(OUTBOX_EVENTS)
                 .where(OUTBOX_EVENTS.TYPE.eq("refund.created").and(OUTBOX_EVENTS.AGGREGATE_ID.eq(refundId)))
                 .fetchOne();
-        assertNotNull(event, "a successful refund publishes refund.created in the same transaction");
-        String canonical = event.get(OUTBOX_EVENTS.API_OBJECT).data();
-        assertEquals("pending", JsonPath.read(canonical, "$.status"));
-        assertEquals(2500, (int) JsonPath.read(canonical, "$.amount_minor"));
-        assertEquals(intentId, JsonPath.read(canonical, "$.payment_intent"));
-        assertTrue(canonical.contains("\"entry_id\""));
+        assertNotNull(created, "a refund publishes refund.created with its row in the first transaction");
+        String createdObject = created.get(OUTBOX_EVENTS.API_OBJECT).data();
+        assertEquals("pending", JsonPath.read(createdObject, "$.status"));
+        assertEquals(2500, (int) JsonPath.read(createdObject, "$.amount_minor"));
+        assertEquals(intentId, JsonPath.read(createdObject, "$.payment_intent"));
+        assertFalse(createdObject.contains("\"entry_id\""), "the pending refund has no entry yet");
+
+        Record succeeded = dsl.selectFrom(OUTBOX_EVENTS)
+                .where(OUTBOX_EVENTS.TYPE.eq("refund.succeeded").and(OUTBOX_EVENTS.AGGREGATE_ID.eq(refundId)))
+                .fetchOne();
+        assertNotNull(succeeded, "an approved refund publishes refund.succeeded in the final transaction");
+        String succeededObject = succeeded.get(OUTBOX_EVENTS.API_OBJECT).data();
+        assertEquals("succeeded", JsonPath.read(succeededObject, "$.status"));
+        assertEquals(2500, (int) JsonPath.read(succeededObject, "$.amount_minor"));
+        assertTrue(succeededObject.contains("\"entry_id\""));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder createRefund(

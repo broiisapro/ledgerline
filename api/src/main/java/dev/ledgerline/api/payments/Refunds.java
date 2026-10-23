@@ -49,17 +49,22 @@ import org.springframework.transaction.annotation.Transactional;
  * Refunds (FR-1.15), the managed-idempotency flow of decision K12: {@link #prepare} validates the
  * state, the cumulative limit and the funds guard and <em>reserves</em> the amount under the
  * intent's optimistic version — so two concurrent refunds can never both pass the limit check —
- * then writes the refund row and its processor attempt in the same transaction; {@link #submit}
- * calls the processor outside any transaction with the deterministic key
+ * then writes the refund row (status {@code pending}) and its processor attempt in the same
+ * transaction, publishing {@code refund.created} with that pending object; {@link #submit} calls
+ * the processor outside any transaction with the deterministic key
  * {@code <re_id>:attempt_<n>}; {@link #finish} posts the PENDING refund entry (Dr
  * {@code merchant_balance} / Cr {@code processor_receivable}, decision K31), moves the intent to
- * {@code partially_refunded} or {@code refunded}, publishes {@code refund.created} and records the
- * attempt outcome — one transaction the caller also stores the idempotency response in.
+ * {@code partially_refunded} or {@code refunded}, moves the refund to {@code succeeded} and
+ * publishes {@code refund.succeeded} — one transaction the caller also stores the idempotency
+ * response in.
  *
  * <p>A declined processor refund releases the reservation and marks the refund {@code failed} with
- * its {@code failure_code}. An unknown outcome keeps the reservation (conservative: the refund may
- * exist at the rail) and leaves the refund {@code pending}; the frozen {@code ProcessorClient.lookup}
- * answers charges only, so Phase 1 does not auto-resolve unknown refunds — a documented gap.
+ * its {@code failure_code}; the contract has no {@code refund.failed} event type, so the decline
+ * updates the row and the {@code refund.created} event that already went out stands. An unknown
+ * outcome keeps the reservation (conservative: the refund may exist at the rail) and leaves the
+ * refund {@code pending}; the frozen {@code ProcessorClient.lookup} answers charges only, so Phase 1
+ * does not auto-resolve unknown refunds — a documented gap. Reconciliation only moves the refund's
+ * entry from PENDING to POSTED; it never changes the status (decision K38).
  */
 @Component
 public class Refunds {
@@ -161,6 +166,9 @@ public class Refunds {
         String chargeRef = intents.processorRef(paymentIntentId)
                 .orElseThrow(() -> new IllegalStateException(
                         "succeeded intent " + paymentIntentId + " has no approved charge to refund"));
+        Refund created = require(merchant, refundId);
+        publisher.publish(new DomainEvent("refund.created", "refund", created.id(), merchant,
+                canonicalObject(created), now));
         return new RefundPreparation(refundId, merchant, paymentIntentId, intent.currency(), requested, chargeRef,
                 attemptId, processorKey);
     }
@@ -211,6 +219,7 @@ public class Refunds {
         dsl.update(REFUNDS)
                 .set(REFUNDS.PROCESSOR_REF, processorRef)
                 .set(REFUNDS.ENTRY_ID, posted.id().value())
+                .set(REFUNDS.STATUS, "succeeded")
                 .where(REFUNDS.ID.eq(preparation.refundId()))
                 .execute();
 
@@ -220,7 +229,7 @@ public class Refunds {
                 action == PiAction.REFUND_FULL ? "Refunded in full" : "Partially refunded");
 
         Refund refund = require(preparation.merchant(), preparation.refundId());
-        publisher.publish(new DomainEvent("refund.created", "refund", refund.id(), preparation.merchant(),
+        publisher.publish(new DomainEvent("refund.succeeded", "refund", refund.id(), preparation.merchant(),
                 canonicalObject(refund), truncatedNow()));
         return refund;
     }
