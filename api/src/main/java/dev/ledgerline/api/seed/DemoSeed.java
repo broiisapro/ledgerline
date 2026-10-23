@@ -145,8 +145,11 @@ final class DemoSeed {
         String webhookSecret = createWebhookEndpoint(authorization);
         registerSinkSecret(webhookSecret);
         fundOpeningCapital(authorization);
-        List<String> loadAccounts = createLoadAccounts(authorization);
-        writeLoadAccountFiles(loadAccounts, authorization);
+        // The 1,000 transfer accounts belong to their own merchant so the demo merchant's ledger
+        // explorer stays a readable chart of accounts and the load test has its own bearer key.
+        String loadAuthorization = provisionLoadMerchant();
+        List<String> loadAccounts = createLoadAccounts(loadAuthorization);
+        writeLoadAccountFiles(loadAccounts, loadAuthorization);
 
         List<SeedPlan.PlannedPayment> plan = SeedPlan.build(properties.seed(),
                 properties.paymentIntents(), properties.days());
@@ -214,6 +217,16 @@ final class DemoSeed {
     String provisionDemoMerchant() {
         Provisioned provisioned = provision();
         return provisioned.authorization();
+    }
+
+    /** The load test's own merchant, its chart of accounts and one bearer key. */
+    private String provisionLoadMerchant() {
+        MerchantId merchantId = provisioner.create("Ledgerline Load Test", "loadtest@ledgerline.test",
+                properties.password(), List.of(DEMO_CURRENCIES));
+        IssuedApiKey key = apiKeys.issue(merchantId, "load test key");
+        LOG.info("provisioned the load-test merchant {} with API key {}", merchantId.value(),
+                key.displayPrefix());
+        return "Bearer " + key.secret();
     }
 
     private void seedDisputes(List<SeedPlan.PlannedPayment> todays, String authorization) {
