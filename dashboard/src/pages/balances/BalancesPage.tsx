@@ -17,8 +17,8 @@ const CELL = "px-3 py-2 text-sm";
  *
  * In demo mode the picker's default is the API's simulated clock (decision K49), not the browser's
  * wall clock: the seed can be weeks ahead, and a default taken from the browser would ask for
- * balances as of a day that has not happened yet in the demo's world. The first read without an
- * `as_of` is also the clock read, so the page does not wait on a second round trip.
+ * balances as of a day that has not happened yet in the demo's world. The clock read is one
+ * session-cached request; the picker then sends that instant as the page's `as_of`.
  */
 export function BalancesPage() {
   const clock = useApiNow();
