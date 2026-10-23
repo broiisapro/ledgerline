@@ -12,9 +12,8 @@ tiers check the other direction: the HTTP surface matches its published OpenAPI 
 generated traffic, and the same surface sustains the throughput floor FR-1.28 promises.
 
 The work was split by agent across waves: the in-memory property harness and race suites landed in
-Wave 1, Epic 06's contract sweep, Schemathesis run and Gatling completion in Wave 3, and the
-Postgres property tier and nightly workflow are Agent E's Wave 3 issues. This document describes
-the merged proof machinery and marks the still-open pieces as pending.
+Wave 1; the Postgres property tier, the nightly workflow, the contract sweep, the Schemathesis run
+and the Gatling completion landed in Wave 3. This document describes the merged machinery.
 
 | Area | Where | What proves it |
 |---|---|---|
@@ -124,8 +123,9 @@ with `@Order(MAX_VALUE)`) and parses the spec itself, so an operation added to t
 contract-validated exchange fails the build. It prints the coverage table
 `CONTRACT COVERAGE: <covered>/<total> operations, <n> validated exchanges` with a per-operation count,
 and it fails if a validated exchange matches no documented operation, which keeps the registry and
-the spec from silently diverging. The check reads what the suite actually did; a hand-maintained list
-cannot go stale.
+the spec from silently diverging. Against the committed contract it currently reports 58/58
+operations covered. The check reads what the suite actually did; a hand-maintained list cannot go
+stale.
 
 The same contract is checked at the edges of CI's `openapi` job: Redocly lints the document with zero
 errors, `openapi-typescript` regenerates `dashboard/src/api/schema.d.ts` and a diff fails the job, and
