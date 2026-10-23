@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -19,6 +20,10 @@ import org.springframework.test.web.servlet.MockMvc;
  * demo tooling, so it lives outside {@code /v1} and outside the committed contract.
  */
 @AutoConfigureMockMvc
+// Last demo-mode class in the suite: close the shared demo context here so its pool is released
+// before the remaining contexts are created (the suite caches many contexts on one Testcontainers
+// database, decision K28). No later test reuses it.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class DemoWebhookSinkIT extends DemoModeIT {
 
     @Autowired
