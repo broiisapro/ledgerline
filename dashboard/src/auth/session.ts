@@ -14,7 +14,7 @@ export const sessionQueryKey = ["session"] as const;
  * carry it, and every mutating session request sends it back as `X-CSRF-Token`. The client stores
  * it from the session response so no request has to invent one.
  */
-export function csrfTokenOf(session: Session): string {
+function csrfTokenOf(session: Session): string {
   return session.csrf_token;
 }
 
