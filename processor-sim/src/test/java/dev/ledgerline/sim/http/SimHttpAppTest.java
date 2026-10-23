@@ -312,6 +312,21 @@ class SimHttpAppTest {
     }
 
     @Test
+    void theClockIsReadableWithoutMovingIt() throws Exception {
+        JsonNode before = json(get("/sim/v1/clock"));
+        assertThat(before.get("now").asString()).endsWith("Z");
+
+        JsonNode advanced = json(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 60}"));
+        JsonNode after = json(get("/sim/v1/clock"));
+
+        assertThat(after.get("now").asString()).endsWith("Z");
+        assertThat(java.time.Instant.parse(after.get("now").asString()))
+                .isAfterOrEqualTo(java.time.Instant.parse(advanced.get("now").asString()));
+        assertThat(java.time.Instant.parse(before.get("now").asString()))
+                .isBefore(java.time.Instant.parse(advanced.get("now").asString()));
+    }
+
+    @Test
     void clockAdvancesAreValidated() throws Exception {
         assertThat(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 0}").status()).isEqualTo(400);
         assertThat(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 40000000}").status()).isEqualTo(400);

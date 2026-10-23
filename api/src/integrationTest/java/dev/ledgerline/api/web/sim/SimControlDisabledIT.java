@@ -26,6 +26,10 @@ class SimControlDisabledIT extends PostgresIT {
 
     @Test
     void everySimulatorControlPathIs404() throws Exception {
+        mockMvc.perform(get("/sim-control/clock"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("not_found"));
+
         mockMvc.perform(get("/sim-control/faults"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("not_found"));
