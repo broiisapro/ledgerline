@@ -28,6 +28,11 @@ import org.testcontainers.utility.MountableFile;
         "ledgerline.webhooks.dispatcher.enabled=false",
         "ledgerline.payments.recovery.enabled=false",
         "ledgerline.recon.scheduler.enabled=false",
+        // The payout scheduler is a background writer too: tests drive PayoutScheduler.runDue
+        // directly. A tick while a recon test has moved the simulated clock creates a payout whose
+        // bank reference reaches that test's settlement file before the ledger sees it, which is a
+        // MISSING_IN_LEDGER break nobody asked for.
+        "ledgerline.payouts.scheduler.enabled=false",
         // Decision K28: every cached test context holds its own pool and the one container's
         // connection budget is finite, so integration pools are capped instead of defaulting to 10.
         "spring.datasource.hikari.maximum-pool-size=4",
@@ -55,9 +60,28 @@ public abstract class PostgresIT {
                 .withEnv("LEDGERLINE_DB_APP_PASSWORD", APP_PASSWORD)
                 .withCopyFileToContainer(MountableFile.forHostPath(Path.of(rolesScript)),
                         "/docker-entrypoint-initdb.d/01-roles.sql");
+        applyCiLimits(container);
         container.start();
         Runtime.getRuntime().addShutdownHook(new Thread(container::stop));
         return container;
+    }
+
+    /**
+     * CI resource policy (decision K27): when {@code LEDGERLINE_CI_CPUS} is set the container is
+     * capped to that many CPUs, and when {@code GITHUB_RUN_ID} is set it carries the
+     * {@code ledgerline.ci.run} label so the workflow's cleanup step removes only the containers a
+     * single CI run started (this Docker daemon is shared by every agent and job on the machine).
+     */
+    private static void applyCiLimits(PostgreSQLContainer container) {
+        String cpus = System.getenv("LEDGERLINE_CI_CPUS");
+        String runId = System.getenv("GITHUB_RUN_ID");
+        if (cpus != null) {
+            long nanoCpus = Long.parseLong(cpus) * 1_000_000_000L;
+            container.withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withNanoCPUs(nanoCpus));
+        }
+        if (runId != null) {
+            container.withLabel("ledgerline.ci.run", runId);
+        }
     }
 
     @DynamicPropertySource
