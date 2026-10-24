@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { toLocalDateTimeInput } from "../../api/clock";
 import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
+import { isDemoMode, useSession } from "../../auth/session";
 import { AsOfPicker } from "../../components/AsOfPicker";
 import { Timestamp } from "../../components/Timestamp";
 
@@ -13,10 +15,18 @@ const CELL = "px-3 py-2 text-sm";
  * FR-1.29's balances page: pending, posted and available per currency from `GET /v1/balances`.
  * The as-of picker turns the chosen local instant into the RFC 3339 UTC `as_of` query parameter
  * and Clear returns to the current balances.
+ *
+ * In demo mode the picker's default is the API's simulated clock (decision K49), read from the
+ * response's own `as_of`: the page's current-balances request is the clock read, so no second
+ * request and no separate clock state is involved. The seed can be weeks ahead, and a default
+ * taken from the browser would name a day that has not happened yet in the demo's world. Until the
+ * user picks an instant the request stays "current"; the picker then sends that instant as `as_of`.
  */
 export function BalancesPage() {
-  const [asOf, setAsOf] = useState("");
-  const asOfInstant = asOf === "" ? undefined : new Date(asOf).toISOString();
+  const session = useSession();
+  const demoMode = isDemoMode(session.data);
+  const [asOfChoice, setAsOfChoice] = useState<string | null>(null);
+  const asOfInstant = asOfChoice === null || asOfChoice === "" ? undefined : new Date(asOfChoice).toISOString();
 
   const balances = useQuery({
     queryKey: ["merchant-balances", asOfInstant ?? "current"],
@@ -31,6 +41,12 @@ export function BalancesPage() {
     },
   });
 
+  // The untouched picker shows the instant the page's own response names (the API clock in demo
+  // mode); an explicit choice, including Clear, always wins.
+  const defaultAsOf =
+    demoMode && balances.data !== undefined ? toLocalDateTimeInput(new Date(balances.data.as_of), { seconds: true }) : "";
+  const asOf = asOfChoice ?? defaultAsOf;
+
   return (
     <section aria-labelledby="balances-title" className="space-y-4">
       <div>
@@ -43,7 +59,7 @@ export function BalancesPage() {
         </p>
       </div>
 
-      <AsOfPicker value={asOf} onChange={setAsOf} />
+      <AsOfPicker value={asOf} onChange={setAsOfChoice} />
 
       {balances.isPending ? (
         <p role="status" className="text-sm text-slate-500 dark:text-slate-400">

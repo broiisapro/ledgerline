@@ -1,12 +1,20 @@
 import { http, HttpResponse } from "msw";
-import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PaymentIntent } from "../../mocks/handlers";
 import { specExamples } from "../../mocks/handlers.generated";
 import { server } from "../../mocks/node";
 import { renderApp, signIn } from "../../test/app";
 import { FIND_TIMEOUT, setupUser } from "../../test/user";
+
+/** A browser clock 30 days behind the mock API's simulated clock (2026-10-17T14:03:21Z). */
+const BROWSER_NOW = new Date("2026-09-17T10:00:00Z");
+const API_NOW = new Date("2026-10-17T14:03:21Z");
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function renderSimulator() {
   renderApp("/simulator");
@@ -98,6 +106,31 @@ describe("simulator console", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the API's simulated time and defaults the settlement date to its business date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(BROWSER_NOW);
+
+    await renderSimulator();
+
+    const now = await screen.findByText(/Simulated now:/);
+    const time = now.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(API_NOW.toISOString());
+    expect(time?.getAttribute("title")).toContain("14:03:21 UTC");
+    expect(screen.getByLabelText("Settlement date (UTC)")).toHaveValue("2026-10-17");
+  });
+
+  it("shows the simulated time after an advance without reloading the page", async () => {
+    await renderSimulator();
+    const user = setupUser();
+
+    fireEvent.change(screen.getByLabelText("Advance by (seconds)"), { target: { value: "86400" } });
+    await user.click(screen.getByRole("button", { name: "Advance clock" }));
+
+    await screen.findByText(/Clock advanced by 86400 s/, undefined, FIND_TIMEOUT);
+    const now = screen.getByText(/Simulated now:/);
+    await waitFor(() => expect(now.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-18T14:03:21.000Z"));
+  });
+
   it("edits and saves the processor fault injection", async () => {
     let putBody: unknown = null;
     server.use(
@@ -112,10 +145,12 @@ describe("simulator console", () => {
 
     const decline = await screen.findByLabelText("Decline rate (0-1)", undefined, FIND_TIMEOUT);
     fireEvent.change(decline, { target: { value: "0.2" } });
+    const phantom = screen.getByLabelText("Settlement phantom records");
+    fireEvent.change(phantom, { target: { value: "2" } });
     await user.click(screen.getByRole("button", { name: "Save fault settings" }));
 
     expect(await screen.findByText(/Fault settings saved/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
-    expect(putBody).toMatchObject({ decline_rate: 0.2, seed: 20261017 });
+    expect(putBody).toMatchObject({ decline_rate: 0.2, settlement_phantom_count: 2, seed: 20261017 });
   });
 
   it("can disable the failure injection in one click", async () => {
@@ -142,6 +177,7 @@ describe("simulator console", () => {
       settlement_drop_rate: 0,
       settlement_duplicate_rate: 0,
       settlement_amount_skew_minor: 0,
+      settlement_phantom_count: 0,
     });
   });
 

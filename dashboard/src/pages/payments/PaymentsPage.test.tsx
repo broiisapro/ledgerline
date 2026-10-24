@@ -1,10 +1,21 @@
+import { http, HttpResponse } from "msw";
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { endOfUtcDay, toLocalDateTimeInput } from "../../api/clock";
 import { FOOTER_TEXT } from "../../components/AppLayout";
+import { server } from "../../mocks/node";
 import { navItems, pages } from "../../router/pages";
 import { renderApp, signIn } from "../../test/app";
 import { FIND_TIMEOUT, setupUser } from "../../test/user";
+
+/** A browser clock 30 days behind the mock API's simulated clock (2026-10-17T14:03:21Z). */
+const BROWSER_NOW = new Date("2026-09-17T10:00:00Z");
+const API_NOW = new Date("2026-10-17T14:03:21Z");
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("AppLayout and routing", () => {
   it("registers every page through the route glob", () => {
@@ -154,5 +165,28 @@ describe("payments list", () => {
     await user.type(screen.getByLabelText("Created from"), "2030-01-01T00:00");
     expect(await screen.findByText("No payment intents match these filters.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+  });
+
+  it("defaults the created-to filter to the end of the API's simulated business day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(BROWSER_NOW);
+    const createdTo: (string | null)[] = [];
+    server.use(
+      http.get("/v1/payment_intents", ({ request }) => {
+        createdTo.push(new URL(request.url).searchParams.get("created_to"));
+        return HttpResponse.json({ data: [], next_cursor: null });
+      }),
+    );
+
+    renderApp("/payments");
+    await signIn();
+
+    const input = screen.getByLabelText("Created to");
+    await waitFor(
+      () => expect(input).toHaveValue(toLocalDateTimeInput(endOfUtcDay(API_NOW), { seconds: false })),
+      FIND_TIMEOUT,
+    );
+    expect(input).not.toHaveValue(toLocalDateTimeInput(endOfUtcDay(BROWSER_NOW), { seconds: false }));
+    await waitFor(() => expect(createdTo).toContain(endOfUtcDay(API_NOW).toISOString()), FIND_TIMEOUT);
   });
 });

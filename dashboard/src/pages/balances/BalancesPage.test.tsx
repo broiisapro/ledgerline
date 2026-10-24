@@ -1,11 +1,20 @@
 import { http, HttpResponse } from "msw";
-import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { toLocalDateTimeInput } from "../../api/clock";
 import { problem } from "../../mocks/handlers";
 import { server } from "../../mocks/node";
 import { renderApp, signIn } from "../../test/app";
 import { FIND_TIMEOUT, setupUser } from "../../test/user";
+
+/** A browser clock 30 days behind the mock API's simulated clock (2026-10-17T14:03:21Z). */
+const BROWSER_NOW = new Date("2026-09-17T10:00:00Z");
+const API_NOW = new Date("2026-10-17T14:03:21Z");
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function renderBalances() {
   renderApp("/balances");
@@ -25,6 +34,31 @@ describe("balances page", () => {
     expect(within(usd).getAllByText("US$71.32")).toHaveLength(3);
   });
 
+  it("defaults the as-of picker to the API clock in demo mode, not the browser clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(BROWSER_NOW);
+    const captured: (string | null)[] = [];
+    server.use(
+      http.get("/v1/balances", ({ request }) => {
+        const asOf = new URL(request.url).searchParams.get("as_of");
+        captured.push(asOf);
+        return HttpResponse.json({
+          as_of: asOf ?? API_NOW.toISOString(),
+          data: [{ currency: "CAD", pending_minor: 142500, posted_minor: 125000, available_minor: 125000 }],
+        });
+      }),
+    );
+
+    await renderBalances();
+
+    const input = screen.getByLabelText("As of");
+    await waitFor(() => expect(input).toHaveValue(toLocalDateTimeInput(API_NOW, { seconds: true })), FIND_TIMEOUT);
+    expect(input).not.toHaveValue(toLocalDateTimeInput(BROWSER_NOW, { seconds: true }));
+    // The default is a display of the API's answer: until the merchant picks an instant the page
+    // keeps asking for current balances, so no `as_of` was sent.
+    expect(captured).toEqual([null]);
+  });
+
   it("refetches with an RFC 3339 UTC as_of and clears back to current", async () => {
     const captured: (string | null)[] = [];
     const historical = (asOf: string) => ({
@@ -39,7 +73,8 @@ describe("balances page", () => {
       http.get("/v1/balances", ({ request }) => {
         const asOf = new URL(request.url).searchParams.get("as_of");
         captured.push(asOf);
-        return HttpResponse.json(asOf === null ? current : historical(asOf));
+        // The picker's default is the API's current instant, which is the same as "current".
+        return HttpResponse.json(asOf === null || Date.parse(asOf) >= Date.parse(current.as_of) ? current : historical(asOf));
       }),
     );
 
@@ -56,6 +91,7 @@ describe("balances page", () => {
     await setupUser().click(screen.getByRole("button", { name: "Clear" }));
     expect(await screen.findByText("$1,425.00", undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(captured.at(-1)).toBeNull();
+    expect(screen.getByLabelText("As of")).toHaveValue("");
   });
 
   it("renders JPY without decimals", async () => {

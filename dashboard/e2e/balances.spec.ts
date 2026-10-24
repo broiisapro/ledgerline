@@ -27,11 +27,18 @@ test.describe("merchant balances against the seeded demo", () => {
     expect(cadBalance?.available_minor ?? 0).toBeGreaterThan(0);
     await expect(cad.getByText(/\$[\d,]+\.\d{2}/).first()).toBeVisible();
 
+    // In demo mode the picker's default is the API's simulated clock (decision K49), which the
+    // seed moved about a month ahead of the browser's clock.
+    const asOfInput = page.getByLabel("As of");
+    await expect(asOfInput).not.toHaveValue("");
+    const defaultInstant = Date.parse(await asOfInput.inputValue());
+    const apiNow = Date.parse(balances.as_of);
+    expect(Math.abs(defaultInstant - apiNow)).toBeLessThan(10_000);
+    expect(Math.abs(defaultInstant - Date.now())).toBeGreaterThan(24 * 60 * 60 * 1000);
+
     // The picker sends an instant inside the seeded window to GET /v1/balances (FR-1.7) and
     // Clear returns to the current balances.
-    const asOf = new Date(Date.parse(balances.as_of) - 10 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 16);
+    const asOf = new Date(apiNow - 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
     await page.getByLabel("As of").fill(asOf);
     await expect(page.getByRole("button", { name: "Clear" })).toBeVisible();
     await page.getByRole("button", { name: "Clear" }).click();
