@@ -176,11 +176,12 @@ response at all, `<status>/no_code` when the body carried none), writes the coun
 422/insufficient_funds=12 503/concurrency_conflict=2` line directly after `LOAD RESULT`
 (`LOAD ERRORS: none` on a clean run). A bare percentage cannot tell a product failure from a
 scenario that ran out of headroom or a request that never got a response; the classification is what
-turns a floor failure into a cause. Three deliberate short runs prove the line: a wrong key
+turns a floor failure into a cause. Three deliberate short runs proved the line: a wrong key
 produced `LOAD ERRORS: 401/unauthenticated=29855` (100.00 %), a feeder with ten unknown ids produced
 `LOAD ERRORS: 404/not_found=188` (1.81 %), and a stack whose accounts were driven to their overdraft
 limit produced `LOAD ERRORS: 422/insufficient_funds=9` (0.49 %); the totals equalled Gatling's own
-KO counts for the runs.
+KO counts for the runs. The wrong-key run predates the funding step; `LEDGERLINE_LOAD_FUNDING=off`
+reproduces it now, because funding cannot succeed without a valid key.
 
 The Wave 3 audit's 1.26 % was the third class, and it was a test-side problem. The seeded load
 accounts start at zero with a 1e9 overdraft, and `POST /v1/ledger/transfers` credits the
@@ -209,7 +210,10 @@ for the informational `RETRY RATE` line of the hot-account run.
 The tail is a pool problem before it is a CPU problem. A transfer takes four Hikari acquisitions —
 the API-key lookup, its `last_used_at` update, the idempotency claim in its own transaction (K3) and
 the business transaction — so at 64 users the default pool of 10 was 90-100 % busy and queued 22-46 ms
-per acquisition, with a maximum of 4.1 s; the 24-connection pool measured 15-30 ms. Compose sets
+per acquisition, with a maximum of 4.1 s; the 24-connection pool measured 15-30 ms. The retry
+backoff is not the tail: the server counter recorded 3.7-11.2 retries/s (roughly 2-3 % of requests
+taking one retry) with zero client-visible 409/503, so the 5 ms-200 ms, 8-attempt policy already
+absorbs the account conflicts and is unchanged. Compose sets
 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 24` and gives the api two cores and a 1g memory limit.
 The api ran at 80-107 % of its one-core quota; the 768m ceiling reached 767 MiB RSS and produced
 0.36-0.69 s full GCs inside measured runs (1.37 s over a longer process lifetime), while the same
