@@ -115,7 +115,8 @@ final class LoadAccounts {
         return "synthetic ids (" + ACCOUNT_COUNT + " accounts)";
     }
 
-    private static List<String> accountIds(long seed) {
+    /** The ids the feeder uses: the seeded file when present, otherwise shape-valid synthetic ids. */
+    static List<String> accountIds(long seed) {
         for (Path accountsFile : candidates("build/seed/accounts.csv")) {
             List<String> ids = readOrEmpty(accountsFile).stream()
                     .flatMap(line -> ACCOUNT.matcher(line).results())
@@ -127,6 +128,24 @@ final class LoadAccounts {
             }
         }
         return syntheticIds(seed);
+    }
+
+    /** True when the feeder will use real seeded ids rather than the synthetic fallback. */
+    static boolean usesSeededAccounts() {
+        for (Path accountsFile : candidates("build/seed/accounts.csv")) {
+            if (Files.isRegularFile(accountsFile) && !accountIdsFrom(accountsFile).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> accountIdsFrom(Path accountsFile) {
+        return readOrEmpty(accountsFile).stream()
+                .flatMap(line -> ACCOUNT.matcher(line).results())
+                .map(MatchResult::group)
+                .distinct()
+                .toList();
     }
 
     /**

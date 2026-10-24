@@ -40,4 +40,15 @@ public class SmokeSimulation extends Simulation {
                 .protocols(protocol)
                 .assertions(global().failedRequests().count().is(0L));
     }
+
+    /** A smoke run clears the previous run's reports so its summary never reuses stale numbers. */
+    @Override
+    public void before() {
+        LoadCounters.reset();
+    }
+
+    @Override
+    public void after() {
+        LoadCounters.writeAndReport();
+    }
 }

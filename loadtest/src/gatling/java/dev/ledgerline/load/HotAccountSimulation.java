@@ -1,6 +1,7 @@
 package dev.ledgerline.load;
 
 import static io.gatling.javaapi.core.CoreDsl.StringBody;
+import static io.gatling.javaapi.core.CoreDsl.bodyString;
 import static io.gatling.javaapi.core.CoreDsl.constantConcurrentUsers;
 import static io.gatling.javaapi.core.CoreDsl.scenario;
 import static io.gatling.javaapi.http.HttpDsl.http;
@@ -42,9 +43,13 @@ public class HotAccountSimulation extends Simulation {
                             {"from_account":"%s","to_account":"%s","amount_minor":%s,"currency":"CAD"}"""
                             .formatted(session.getString("from_account"), session.getString("to_account"),
                                     session.get("amount_minor"))))
-                    .check(status().is(201), status().saveAs("transfer_status")))
+                    .check(status().saveAs("transfer_status"))
+                    .check(bodyString().optional().saveAs("transfer_body"))
+                    .check(status().is(201)))
             .exec(session -> {
-                LoadCounters.record(session.getString("transfer_status"));
+                LoadCounters.record(
+                        session.contains("transfer_status") ? session.getString("transfer_status") : null,
+                        session.contains("transfer_body") ? session.getString("transfer_body") : null);
                 return session;
             });
 
@@ -52,6 +57,15 @@ public class HotAccountSimulation extends Simulation {
         System.out.printf(Locale.ROOT, "LOAD ACCOUNTS: %s%n", LoadAccounts.describeAccountsSource(SEED));
         setUp(hotAccount.injectClosed(constantConcurrentUsers(USERS).during(SHORT ? 20 : 60)))
                 .protocols(protocol);
+    }
+
+    @Override
+    public void before() {
+        if (LoadProfile.fundingEnabled() && LoadAccounts.usesSeededAccounts()) {
+            LoadFunding.topUp(BASE_URL, LoadAccounts.requireApiKey(), LoadAccounts.accountIds(SEED),
+                    LoadFunding.DEFAULT_TOP_UP_MINOR);
+        }
+        LoadCounters.startRun(BASE_URL);
     }
 
     @Override

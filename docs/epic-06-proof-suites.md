@@ -21,7 +21,7 @@ and the Gatling completion landed in Wave 3. This document describes the merged 
 | Race suites (FR-1.26) | `api/src/integrationTest/**/**RaceIT`, `IdempotencyAtomicityIT`, `HoldExpiryConcurrencyIT` | no lost update, no double spend, one effect per key, one payout per day |
 | Contract validation (FR-1.27) | `api/src/integrationTest/**/support/ContractValidation`, `ContractCoverage`, controller ITs | request and response match `openapi/ledgerline.yaml`; every operation is exercised |
 | Schemathesis (FR-1.27) | `scripts/schemathesis.sh`, `scripts/schemathesis/**`, `nightly.yml` | generated traffic finds no 5xx and no schema violation |
-| Load test (FR-1.28) | `loadtest/**`, `load.yml` | 64 concurrent users sustain the throughput, p99 and error-rate floors |
+| Load test (FR-1.28) | `loadtest/**`, `load.yml`, `compose.yaml` (api resources and Hikari) | 64 concurrent users sustain the throughput, p99 and error-rate floors; every failure is classified by status and problem code |
 | Workflows | `.github/workflows/ci.yml`, `nightly.yml`, `load.yml` | the tiers run where they belong: PR, nightly and dispatch |
 
 ## How it works
@@ -161,26 +161,78 @@ and the seed merchant's bearer key (`LEDGERLINE_LOAD_API_KEY`, then `loadtest/bu
 `sk_test_` value in the accounts file). The Gatling assertions are the FR-1.28 floors: failed
 requests below 0.5 %, p99 below 250 ms, throughput at least 300 transfers/s.
 
-`writeLoadSummary` is a finalizer of `gatlingRun`, so the numbers are recorded even when an assertion
-fails. It reads the newest run's `simulation.log` through Gatling's own `LogFileReader` and writes
-`loadtest/build/reports/summary.json` with the nine FR-1.28 fields —
-`transfers_per_sec`, `p50_ms`, `p95_ms`, `p99_ms`, `error_rate`, `conflict_retries_per_sec`, `jvm`,
-`cpu`, `git_sha` — and prints `LOAD RESULT: transfers/s=<x> p99_ms=<y> errors=<z>%`. Because the
-summary comes from the same log the HTML report and the assertions use, the published numbers cannot
-disagree with the run that decided the build. `-Dledgerline.load.duration=short` (forwarded by
-`loadtest/build.gradle.kts` to the simulation JVM) runs a 20-second, 8-user development profile
-without the floors.
+Every run now leaves three artefacts instead of one number. `writeLoadSummary` is a finalizer of
+`gatlingRun`, so the numbers are recorded even when an assertion fails. It reads the newest run's
+`simulation.log` through Gatling's own `LogFileReader` and writes `loadtest/build/reports/summary.json`
+with the nine FR-1.28 fields — `transfers_per_sec`, `p50_ms`, `p95_ms`, `p99_ms`, `error_rate`,
+`conflict_retries_per_sec`, `jvm`, `cpu`, `git_sha` — and prints `LOAD RESULT: transfers/s=<x>
+p99_ms=<y> errors=<z>%`. Because the summary comes from the same log the HTML report and the
+assertions use, the published numbers cannot disagree with the run that decided the build.
+
+The failures are classified, not merely counted. `LoadErrors` keys every non-201 response by HTTP
+status and the RFC 9457 problem `code` from the body (`000/no_response` when the exchange produced no
+response at all, `<status>/no_code` when the body carried none), writes the counts to
+`loadtest/build/reports/errors.json`, and the writer prints the single `LOAD ERRORS:
+422/insufficient_funds=12 503/concurrency_conflict=2` line directly after `LOAD RESULT`
+(`LOAD ERRORS: none` on a clean run). A bare percentage cannot tell a product failure from a
+scenario that ran out of headroom or a request that never got a response; the classification is what
+turns a floor failure into a cause. Three deliberate short runs proved the line: a wrong key
+produced `LOAD ERRORS: 401/unauthenticated=29855` (100.00 %), a feeder with ten unknown ids produced
+`LOAD ERRORS: 404/not_found=188` (1.81 %), and a stack whose accounts were driven to their overdraft
+limit produced `LOAD ERRORS: 422/insufficient_funds=9` (0.49 %); the totals equalled Gatling's own
+KO counts for the runs. The wrong-key run predates the funding step; `LEDGERLINE_LOAD_FUNDING=off`
+reproduces it now, because funding cannot succeed without a valid key.
+
+The Wave 3 audit's 1.26 % was the third class, and it was a test-side problem. The seeded load
+accounts start at zero with a 1e9 overdraft, and `POST /v1/ledger/transfers` credits the
+`to_account`, so a profile that starts after Schemathesis has driven accounts to their limit (the
+fuzz script resolves the same `loadtest/build/seed/api-key.txt`) rejects every transfer into a
+drained account with `422 insufficient_funds`. Reproducing that state with thirteen drained accounts
+made the short profile print the 422 class above; the same missing headroom is what the audit
+measured. `TransferSimulation` and `HotAccountSimulation` now top up every seeded account through
+balanced `OPENING` entries in `before()` — one entry per 99 accounts plus the merchant's
+`merchant_balance` liability, which keeps every entry within the 100-posting limit and the trial
+balance at zero — outside the injection window. The measured profile therefore cannot be turned into
+a tour of the funds guard by an earlier run. `LEDGERLINE_LOAD_FUNDING=off` keeps the old behaviour for
+a deliberate error-path test. The fuzz script should still use a merchant of its own; that belongs to
+the script's owner and is recorded as a follow-up.
+
+`conflict_retries_per_sec` is now the API's number, not the client's. The filter retries conflicts
+server-side (K12), so counting 409/503 answers measures exhausted retries, not retries — the Wave 3
+summary reported `0.0000` while the hot-account run reported 3.55 % client-visible conflicts.
+`LoadRetries` scrapes `ledgerline_concurrency_retries_total` from `/actuator/prometheus` in the
+simulation's `before()` and `after()` hooks (retrying a refused scrape), and `LoadSummary` divides
+the delta by the measured window, prints `LOAD RETRIES: ledgerline_concurrency_retries_total +N over
+Xs = Y/s`, and writes the rate into `conflict_retries_per_sec`. An unavailable scrape is `-1` and the
+line says so; it is never rounded to zero. `LoadCounters` keeps the client-visible 409/503 count only
+for the informational `RETRY RATE` line of the hot-account run.
+
+The tail is a pool problem before it is a CPU problem. A transfer takes four Hikari acquisitions —
+the API-key lookup, its `last_used_at` update, the idempotency claim in its own transaction (K3) and
+the business transaction — so at 64 users the default pool of 10 was 90-100 % busy and queued 22-46 ms
+per acquisition, with a maximum of 4.1 s; the 24-connection pool measured 15-30 ms. The retry
+backoff is not the tail: the server counter recorded 3.7-11.2 retries/s (roughly 2-3 % of requests
+taking one retry) with zero client-visible 409/503, so the 5 ms-200 ms, 8-attempt policy already
+absorbs the account conflicts and is unchanged. Compose sets
+`SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 24` and gives the api two cores and a 1g memory limit.
+The api ran at 80-107 % of its one-core quota; the 768m ceiling reached 767 MiB RSS and produced
+0.36-0.69 s full GCs inside measured runs (1.37 s over a longer process lifetime), while the same
+profile at 1g showed none. The Postgres container keeps its one core and 512m; it was already at
+100 % of that quota, so widening it is a larger change than this issue's scope. The measurements were
+taken while several agents were building (load average 5-35), so they decide the configuration, not
+the published figures; the orchestrator's idle run is what the README records.
+`-Dledgerline.load.duration=short` (forwarded by `loadtest/build.gradle.kts` to the simulation JVM)
+runs a 20-second, 8-user development profile without the floors.
 
 `HotAccountSimulation` sends every transfer between the same two seeded accounts at 16 users for a
 minute to measure optimistic-concurrency retry pressure. It has no throughput floor; `after()` prints
 `RETRY RATE: conflicts=<n> responses=<n> retry_rate=<p>%` from the simulation's own response counters
 (the idempotency filter retries conflicts server-side, so only client-visible 409/503 answers are
 counted), and its summary goes to `summary-hot-account.json` so an informational run never overwrites
-the published transfer numbers. `load.yml` is dispatch-only: compose up with a dedicated project name
-and host ports, seed, resolve the key, run the chosen profile, upload `summary.json` and the HTML
-report, and always tear the stack down. The published numbers come from an idle-machine run recorded
-by the orchestrator; a run taken while several agents are building is a pipeline check, not a
-measurement.
+the published transfer numbers. Both summaries carry the server-side `conflict_retries_per_sec`, so
+the hot run's client-visible rate cannot be mistaken for the retry rate. `load.yml` is dispatch-only:
+compose up with a dedicated project name and host ports, seed, resolve the key, run the chosen
+profile, upload `summary.json` and the HTML report, and always tear the stack down.
 
 **Workflows.** The PR pipeline's `java` job runs `./gradlew check`: unit tests, the integration suite
 (Testcontainers PostgreSQL, contract validation, race suites) and the property PR tier, printing its
@@ -220,6 +272,24 @@ project name and the same pinned images as the rest of the project.
 - **Separate summary files per simulation.** The writer is a finalizer of every run; naming the
   hot-account and smoke files apart from `summary.json` keeps an informational run from replacing the
   numbers the README publishes.
+- **Classify failures before chasing them.** An error percentage is an alarm; the status/problem-code
+  key is the diagnosis. The classifier runs in the simulation, so the counts come from the responses
+  the assertions saw, and the one `LOAD ERRORS` line is printed next to `LOAD RESULT` where the floor
+  failure is read.
+- **The retry metric belongs to the server.** The retries that keep the books consistent happen inside
+  the idempotency filter's re-dispatch; only the exhausted ones reach the client, so a client counter
+  answers a different question. Scraping the API's own counter before and after the run is the only
+  measurement that can tell a busy stack from a healthy one, and an unavailable scrape is reported as
+  unavailable instead of zero.
+- **Size the pool before the CPU.** The four acquisitions per transfer make the connection pool the
+  first queue the profile hits. A measured pool change is cheap and reversible; the database's share
+  of the machine is a separate, larger decision.
+- **A busy-machine run is labelled.** Every run prints the machine's load average, and the docs say
+  which numbers are configuration evidence and which are the published measurement.
+- **Fund the accounts; do not trust the previous run.** The load merchant is also the fuzz run's
+  tenant by default, so the profile's starting balances are not under the load test's control. A
+  balanced opening entry in `before()` restores headroom without touching the measured window or the
+  books; a dedicated fuzz merchant is the cleaner long-term fix.
 
 ## Interfaces for future epics
 
@@ -250,6 +320,11 @@ project name and the same pinned images as the rest of the project.
   dependency.
 - **The hot-account summary is a separate file.** FR-1.28 names `summary.json` for the transfer run;
   the informational scenario keeps its own file so the published artifact stays stable.
+- **The retry rate is scraped, not simulated.** The simulation's own 409/503 counter remains only for
+  the hot-account `RETRY RATE` line; FR-1.28's `conflict_retries_per_sec` is the API's counter. The
+  cost is a dependency on `/actuator/prometheus` being reachable at both ends of the window; when it
+  is not, the field is `-1` and the run prints `unavailable`, because a false zero is worse than an
+  admitted gap.
 
 ## Known limitations and deferred items
 
@@ -258,6 +333,12 @@ project name and the same pinned images as the rest of the project.
   validation and the coverage check, which are deterministic and cheap.
 - **The published load numbers are not in this document.** They come from an idle-machine run and are
   recorded in `summary.json` and the README by the orchestrator; a run taken while agents are building
-  is a floor check, not a measurement.
+  is a floor check, not a measurement. The configuration evidence (pool waits, GC pauses, CPU quotas)
+  is in this document; `errors.json` and the `LOAD ERRORS` line are what make a future failure
+  self-describing.
+- **The fuzz script shares the load merchant.** `scripts/schemathesis.sh` resolves the seeded load
+  key before the seed log, so a fuzz run can drain the accounts the load profile uses. The
+  simulation's top-up makes the profile robust; a dedicated fuzz merchant is a follow-up for the
+  script's owner.
 - **Phase 2 scenarios** (multiple concurrency strategies, broker kill, event-sourced rebuild) are out
   of scope; the harnesses above are the Phase 1 evidence.

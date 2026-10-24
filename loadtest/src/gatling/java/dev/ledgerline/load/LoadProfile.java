@@ -23,6 +23,19 @@ final class LoadProfile {
     }
 
     /**
+     * Funding is on by default: the load accounts need working balances so a prior Schemathesis
+     * run that drove them to their overdraft limit cannot turn the measured run into a tour of the
+     * funds guard. {@code LEDGERLINE_LOAD_FUNDING=off} keeps the pre-funding behaviour for a
+     * deliberate error-path test (for example a wrong key that must answer 401).
+     */
+    static boolean fundingEnabled() {
+        String configured = System.getenv().getOrDefault("LEDGERLINE_LOAD_FUNDING", "on");
+        boolean enabled = !"off".equalsIgnoreCase(configured.trim());
+        System.out.printf(Locale.ROOT, "LOAD FUNDING: %s%n", enabled ? "on" : "off");
+        return enabled;
+    }
+
+    /**
      * A fresh idempotency key per request in the K32 shape: an RFC 8941 token starting with a
      * letter, {@code ik_} plus 32 hex characters (a bare UUID may start with a digit).
      */

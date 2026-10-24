@@ -1,6 +1,7 @@
 package dev.ledgerline.load;
 
 import static io.gatling.javaapi.core.CoreDsl.StringBody;
+import static io.gatling.javaapi.core.CoreDsl.bodyString;
 import static io.gatling.javaapi.core.CoreDsl.constantConcurrentUsers;
 import static io.gatling.javaapi.core.CoreDsl.global;
 import static io.gatling.javaapi.core.CoreDsl.rampConcurrentUsers;
@@ -21,9 +22,14 @@ import java.util.Locale;
  * 300 transfers/s. The summary writer records the measured numbers in
  * {@code loadtest/build/reports/summary.json}.
  *
+ * <p>Before the injection, {@link LoadFunding} tops up every seeded account through balanced
+ * opening entries, so an earlier run that drove the accounts to their overdraft limit cannot turn
+ * the measured profile into a run of {@code 422 insufficient_funds} answers.
+ *
  * <p>{@code -Dledgerline.load.duration=short} (or {@code LEDGERLINE_LOAD_DURATION=short}) runs a
  * 20-second development smoke without the throughput floors, so the pipeline can be exercised
  * while other work is running. The full run is what the README's numbers come from.
+ * {@code LEDGERLINE_LOAD_FUNDING=off} skips the top-up for a deliberate error-path test.
  *
  * <pre>
  *   docker compose -p ll-agent-f up -d --build --wait
@@ -54,9 +60,15 @@ public class TransferSimulation extends Simulation {
                             {"from_account":"%s","to_account":"%s","amount_minor":%s,"currency":"CAD"}"""
                             .formatted(session.getString("from_account"), session.getString("to_account"),
                                     session.get("amount_minor"))))
-                    .check(status().is(201), status().saveAs("transfer_status")))
+                    // Capture before the status check so a failed request still carries its status
+                    // and problem body into the classifier.
+                    .check(status().saveAs("transfer_status"))
+                    .check(bodyString().optional().saveAs("transfer_body"))
+                    .check(status().is(201)))
             .exec(session -> {
-                LoadCounters.record(session.getString("transfer_status"));
+                LoadCounters.record(
+                        session.contains("transfer_status") ? session.getString("transfer_status") : null,
+                        session.contains("transfer_body") ? session.getString("transfer_body") : null);
                 return session;
             });
 
@@ -72,6 +84,15 @@ public class TransferSimulation extends Simulation {
                     global().responseTime().percentile(99.0).lt(250),
                     global().requestsPerSec().gte(300.0));
         }
+    }
+
+    @Override
+    public void before() {
+        if (LoadProfile.fundingEnabled() && LoadAccounts.usesSeededAccounts()) {
+            LoadFunding.topUp(BASE_URL, LoadAccounts.requireApiKey(), LoadAccounts.accountIds(SEED),
+                    LoadFunding.DEFAULT_TOP_UP_MINOR);
+        }
+        LoadCounters.startRun(BASE_URL);
     }
 
     @Override

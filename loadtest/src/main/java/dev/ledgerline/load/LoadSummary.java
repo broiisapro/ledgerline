@@ -8,41 +8,53 @@ import io.gatling.commons.stats.OK$;
 import io.gatling.commons.stats.Status;
 import io.gatling.core.config.GatlingConfiguration;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import scala.Option;
 
 /**
- * Writes {@code build/reports/summary.json} and prints the {@code LOAD RESULT} line from the newest
- * Gatling run (FR-1.28), and is the {@code writeLoadSummary} task's main class. The numbers come
- * from Gatling's own run log through {@code LogFileReader}, so the summary always agrees with the
- * HTML report and the assertions that decided the build:
+ * Writes {@code build/reports/summary.json} and prints the {@code LOAD RESULT}, {@code LOAD
+ * ERRORS} and {@code LOAD RETRIES} lines from the newest Gatling run (FR-1.28), and is the
+ * {@code writeLoadSummary} task's main class. The numbers come from Gatling's own run log through
+ * {@code LogFileReader}, so the summary always agrees with the HTML report and the assertions that
+ * decided the build:
  *
  * <ul>
  *   <li>{@code transfers_per_sec}: successful responses divided by the injection window;
  *   <li>{@code p50_ms}/{@code p95_ms}/{@code p99_ms}: response-time percentiles over successful
  *       responses (Gatling's percentiles);
  *   <li>{@code error_rate}: failed responses over all responses, in percent;
- *   <li>{@code conflict_retries_per_sec}: 409/503 responses recorded by the simulation's own
- *       counters (the idempotency filter retries server-side, so only the client-visible conflicts
- *       can be counted) divided by the injection window;
+ *   <li>{@code conflict_retries_per_sec}: the delta of the API's own
+ *       {@code ledgerline_concurrency_retries_total} counter (scraped from
+ *       {@code /actuator/prometheus} by the simulation before and after the measured window) divided
+ *       by the window length. Decision K48: the idempotency filter retries server-side, so a count
+ *       of client-visible 409/503 answers is not a retry count. {@code -1} means the scrape was
+ *       unavailable, never an invented zero;
  *   <li>{@code jvm}, {@code cpu}, {@code git_sha}: the environment the numbers were measured in, so
  *       the README can say where they were taken.
  * </ul>
+ *
+ * <p>{@code LOAD ERRORS} is the one line from {@code build/reports/errors.json}, which classifies
+ * every non-201 response by HTTP status and RFC 9457 problem {@code code}; {@code LOAD RETRIES}
+ * shows the raw counter, the window and the rate; {@code LOAD AVERAGE} records the machine's load
+ * so a run taken beside other agents is recognisable as a pipeline check rather than a measurement.
  *
  * <p>Run with {@code ./gradlew :loadtest:gatlingRun --simulation=…}: the task is wired as a
  * finalizer, so it also writes the summary when Gatling fails an assertion.
  */
 public final class LoadSummary {
 
-    private static final Pattern CONFLICTS = Pattern.compile("\"conflict_responses\"\\s*:\\s*(\\d+)");
+    private static final Pattern SERVER_RETRIES = Pattern.compile("\"server_retries\"\\s*:\\s*(-?\\d+)");
+    private static final Pattern WINDOW_SECONDS = Pattern.compile("\"window_seconds\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern ERROR_ENTRY = Pattern.compile(
+            "\"status\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"code\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"count\"\\s*:\\s*(\\d+)");
 
     private LoadSummary() {
     }
@@ -61,7 +73,7 @@ public final class LoadSummary {
         long successes = ok == null ? 0 : ok.count();
         long failures = ko == null ? 0 : ko.count();
         long total = successes + failures;
-        long conflicts = conflicts();
+        double retryRate = retryRate();
 
         Summary summary = new Summary(
                 successes / durationSeconds,
@@ -69,7 +81,7 @@ public final class LoadSummary {
                 ok == null ? 0 : percentile(ok, 95.0),
                 ok == null ? 0 : percentile(ok, 99.0),
                 total == 0 ? 0.0 : 100.0 * failures / total,
-                conflicts / durationSeconds,
+                retryRate,
                 System.getProperty("java.vm.name") + " " + System.getProperty("java.version"),
                 System.getProperty("os.name") + " " + System.getProperty("os.arch") + " ("
                         + Runtime.getRuntime().availableProcessors() + " cores)",
@@ -81,7 +93,69 @@ public final class LoadSummary {
 
         System.out.printf(Locale.ROOT, "LOAD RESULT: transfers/s=%.1f p99_ms=%d errors=%.2f%%%n",
                 summary.transfersPerSec(), summary.p99Ms(), summary.errorRate());
+        System.out.println(errorsLine());
+        System.out.println(retriesLine());
+        LoadEnvironment.print("post-run");
         System.out.println("Load summary written to " + summaryFile.toAbsolutePath());
+    }
+
+    /**
+     * The {@code LOAD ERRORS} line from the simulation's classification, or {@code none} when every
+     * response was a 201. A missing file means the simulation's {@code after()} hook did not run,
+     * so the line says so instead of claiming there were no errors.
+     */
+    private static String errorsLine() throws IOException {
+        Path errors = Path.of("build", "reports", "errors.json");
+        if (!Files.isRegularFile(errors)) {
+            return "LOAD ERRORS: unavailable (no errors.json)";
+        }
+        String json = Files.readString(errors, StandardCharsets.UTF_8);
+        Matcher entries = ERROR_ENTRY.matcher(json);
+        StringBuilder line = new StringBuilder("LOAD ERRORS:");
+        boolean any = false;
+        while (entries.find()) {
+            line.append(' ').append(entries.group(1)).append('/').append(entries.group(2))
+                    .append('=').append(entries.group(3));
+            any = true;
+        }
+        return any ? line.toString() : "LOAD ERRORS: none";
+    }
+
+    /** The {@code LOAD RETRIES} line: the API's counter delta, the window and the per-second rate. */
+    private static String retriesLine() throws IOException {
+        Optional<long[]> counters = counterValues();
+        if (counters.isEmpty() || counters.get()[0] < 0) {
+            return "LOAD RETRIES: unavailable (the API's " + LoadRetries.METRIC + " was not scraped)";
+        }
+        long retries = counters.get()[0];
+        double window = counters.get()[1] / 1000.0;
+        return String.format(Locale.ROOT, "LOAD RETRIES: %s +%d over %.3fs = %s/s", LoadRetries.METRIC,
+                retries, window, LoadRetries.format(window <= 0 ? 0.0 : retries / window));
+    }
+
+    /** The counter delta and the window in milliseconds, or empty when the run left no counters. */
+    private static Optional<long[]> counterValues() throws IOException {
+        Path counters = Path.of("build", "reports", "load-counters.json");
+        if (!Files.isRegularFile(counters)) {
+            return Optional.empty();
+        }
+        String json = Files.readString(counters, StandardCharsets.UTF_8);
+        Matcher retries = SERVER_RETRIES.matcher(json);
+        Matcher window = WINDOW_SECONDS.matcher(json);
+        if (!retries.find() || !window.find()) {
+            return Optional.empty();
+        }
+        long windowMillis = Math.round(Double.parseDouble(window.group(1)) * 1000.0);
+        return Optional.of(new long[] {Long.parseLong(retries.group(1)), windowMillis});
+    }
+
+    /** {@code conflict_retries_per_sec}: -1 when the run could not scrape the API's counter. */
+    private static double retryRate() throws IOException {
+        Optional<long[]> counters = counterValues();
+        if (counters.isEmpty() || counters.get()[0] < 0 || counters.get()[1] <= 0) {
+            return -1.0;
+        }
+        return counters.get()[0] * 1000.0 / counters.get()[1];
     }
 
     /**
@@ -109,15 +183,6 @@ public final class LoadSummary {
     private static int percentile(GeneralStats stats, double percentile) {
         Object value = stats.percentile().apply(percentile);
         return value instanceof Number number ? number.intValue() : 0;
-    }
-
-    private static long conflicts() throws IOException {
-        Path counters = Path.of("build", "reports", "load-counters.json");
-        if (!Files.isRegularFile(counters)) {
-            return 0;
-        }
-        Matcher matcher = CONFLICTS.matcher(Files.readString(counters));
-        return matcher.find() ? Long.parseLong(matcher.group(1)) : 0;
     }
 
     private static LogFileData read(Path simulationLog) {
