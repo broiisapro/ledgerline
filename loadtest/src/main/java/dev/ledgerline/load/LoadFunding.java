@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -77,16 +78,16 @@ public final class LoadFunding {
     }
 
     /** The id of the account named {@code name} in a {@code GET /v1/ledger/accounts} response. */
-    public static java.util.Optional<String> liabilityId(String accountsJson, String name) {
+    public static Optional<String> liabilityId(String accountsJson, String name) {
         Matcher ids = ACCOUNT_ID.matcher(accountsJson);
         while (ids.find()) {
             int next = accountsJson.indexOf("\"id\":\"", ids.end());
             String segment = accountsJson.substring(ids.start(), next < 0 ? accountsJson.length() : next);
             if (segment.contains("\"name\":\"" + name + "\"")) {
-                return java.util.Optional.of(ids.group());
+                return Optional.of(ids.group());
             }
         }
-        return java.util.Optional.empty();
+        return Optional.empty();
     }
 
     /** Splits the accounts into chunks that fit one entry including the liability posting. */

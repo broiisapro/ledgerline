@@ -88,7 +88,7 @@ public class TransferSimulation extends Simulation {
 
     @Override
     public void before() {
-        if (LoadProfile.fundingEnabled() && LoadAccounts.usesSeededAccounts(SEED)) {
+        if (LoadProfile.fundingEnabled() && LoadAccounts.usesSeededAccounts()) {
             LoadFunding.topUp(BASE_URL, LoadAccounts.requireApiKey(), LoadAccounts.accountIds(SEED),
                     LoadFunding.DEFAULT_TOP_UP_MINOR);
         }

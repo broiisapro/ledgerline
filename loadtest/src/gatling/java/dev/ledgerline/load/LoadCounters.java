@@ -93,7 +93,8 @@ final class LoadCounters {
         System.out.printf(Locale.ROOT, "RETRY RATE: conflicts=%d responses=%d retry_rate=%.2f%%%n",
                 conflicts, responses, responses == 0 ? 0.0 : 100.0 * conflicts / responses);
         if (serverRetries < 0) {
-            System.out.printf(Locale.ROOT, "LOAD RETRIES: unavailable (%s)%n", prometheusUrl);
+            System.out.printf(Locale.ROOT, "LOAD RETRIES: unavailable (%s)%n",
+                    prometheusUrl == null ? "no Prometheus endpoint for this simulation" : prometheusUrl);
         } else {
             System.out.printf(Locale.ROOT,
                     "LOAD RETRIES: %s +%d over %.3fs = %s/s (before=%d after=%d)%n",

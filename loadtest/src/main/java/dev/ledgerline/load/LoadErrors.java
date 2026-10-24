@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.regex.Matcher;
@@ -64,13 +65,13 @@ public final class LoadErrors {
     }
 
     /** The RFC 9457 {@code code} member of a problem body, or empty when there is none. */
-    public static java.util.Optional<String> problemCode(String body) {
+    public static Optional<String> problemCode(String body) {
         if (body == null || body.isBlank()) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
         Matcher matcher = PROBLEM_CODE.matcher(body);
         return matcher.find() && !matcher.group(1).isBlank()
-                ? java.util.Optional.of(matcher.group(1))
+                ? Optional.of(matcher.group(1))
                 : java.util.Optional.empty();
     }
 

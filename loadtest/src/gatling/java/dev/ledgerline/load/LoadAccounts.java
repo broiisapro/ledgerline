@@ -131,7 +131,7 @@ final class LoadAccounts {
     }
 
     /** True when the feeder will use real seeded ids rather than the synthetic fallback. */
-    static boolean usesSeededAccounts(long seed) {
+    static boolean usesSeededAccounts() {
         for (Path accountsFile : candidates("build/seed/accounts.csv")) {
             if (Files.isRegularFile(accountsFile) && !accountIdsFrom(accountsFile).isEmpty()) {
                 return true;
