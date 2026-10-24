@@ -176,9 +176,25 @@ response at all, `<status>/no_code` when the body carried none), writes the coun
 422/insufficient_funds=12 503/concurrency_conflict=2` line directly after `LOAD RESULT`
 (`LOAD ERRORS: none` on a clean run). A bare percentage cannot tell a product failure from a
 scenario that ran out of headroom or a request that never got a response; the classification is what
-turns a floor failure into a cause. Two deliberate short runs prove the line: a wrong key produced
-`LOAD ERRORS: 401/unauthenticated=29855` (100.00 %), and a feeder with ten unknown ids produced
-`LOAD ERRORS: 404/not_found=188` (1.81 %); both totals equalled Gatling's own KO count for the run.
+turns a floor failure into a cause. Three deliberate short runs prove the line: a wrong key
+produced `LOAD ERRORS: 401/unauthenticated=29855` (100.00 %), a feeder with ten unknown ids produced
+`LOAD ERRORS: 404/not_found=188` (1.81 %), and a stack whose accounts were driven to their overdraft
+limit produced `LOAD ERRORS: 422/insufficient_funds=9` (0.49 %); the totals equalled Gatling's own
+KO counts for the runs.
+
+The Wave 3 audit's 1.26 % was the third class, and it was a test-side problem. The seeded load
+accounts start at zero with a 1e9 overdraft, and `POST /v1/ledger/transfers` credits the
+`to_account`, so a profile that starts after Schemathesis has driven accounts to their limit (the
+fuzz script resolves the same `loadtest/build/seed/api-key.txt`) rejects every transfer into a
+drained account with `422 insufficient_funds`. Reproducing that state with thirteen drained accounts
+made the short profile print the 422 class above; the same missing headroom is what the audit
+measured. `TransferSimulation` and `HotAccountSimulation` now top up every seeded account through
+balanced `OPENING` entries in `before()` — one entry per 99 accounts plus the merchant's
+`merchant_balance` liability, which keeps every entry within the 100-posting limit and the trial
+balance at zero — outside the injection window. The measured profile therefore cannot be turned into
+a tour of the funds guard by an earlier run. `LEDGERLINE_LOAD_FUNDING=off` keeps the old behaviour for
+a deliberate error-path test. The fuzz script should still use a merchant of its own; that belongs to
+the script's owner and is recorded as a follow-up.
 
 `conflict_retries_per_sec` is now the API's number, not the client's. The filter retries conflicts
 server-side (K12), so counting 409/503 answers measures exhausted retries, not retries — the Wave 3
@@ -266,6 +282,10 @@ project name and the same pinned images as the rest of the project.
   of the machine is a separate, larger decision.
 - **A busy-machine run is labelled.** Every run prints the machine's load average, and the docs say
   which numbers are configuration evidence and which are the published measurement.
+- **Fund the accounts; do not trust the previous run.** The load merchant is also the fuzz run's
+  tenant by default, so the profile's starting balances are not under the load test's control. A
+  balanced opening entry in `before()` restores headroom without touching the measured window or the
+  books; a dedicated fuzz merchant is the cleaner long-term fix.
 
 ## Interfaces for future epics
 
@@ -312,5 +332,9 @@ project name and the same pinned images as the rest of the project.
   is a floor check, not a measurement. The configuration evidence (pool waits, GC pauses, CPU quotas)
   is in this document; `errors.json` and the `LOAD ERRORS` line are what make a future failure
   self-describing.
+- **The fuzz script shares the load merchant.** `scripts/schemathesis.sh` resolves the seeded load
+  key before the seed log, so a fuzz run can drain the accounts the load profile uses. The
+  simulation's top-up makes the profile robust; a dedicated fuzz merchant is a follow-up for the
+  script's owner.
 - **Phase 2 scenarios** (multiple concurrency strategies, broker kill, event-sourced rebuild) are out
   of scope; the harnesses above are the Phase 1 evidence.

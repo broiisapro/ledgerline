@@ -22,9 +22,14 @@ import java.util.Locale;
  * 300 transfers/s. The summary writer records the measured numbers in
  * {@code loadtest/build/reports/summary.json}.
  *
+ * <p>Before the injection, {@link LoadFunding} tops up every seeded account through balanced
+ * opening entries, so an earlier run that drove the accounts to their overdraft limit cannot turn
+ * the measured profile into a run of {@code 422 insufficient_funds} answers.
+ *
  * <p>{@code -Dledgerline.load.duration=short} (or {@code LEDGERLINE_LOAD_DURATION=short}) runs a
  * 20-second development smoke without the throughput floors, so the pipeline can be exercised
  * while other work is running. The full run is what the README's numbers come from.
+ * {@code LEDGERLINE_LOAD_FUNDING=off} skips the top-up for a deliberate error-path test.
  *
  * <pre>
  *   docker compose -p ll-agent-f up -d --build --wait
@@ -83,6 +88,10 @@ public class TransferSimulation extends Simulation {
 
     @Override
     public void before() {
+        if (LoadProfile.fundingEnabled() && LoadAccounts.usesSeededAccounts(SEED)) {
+            LoadFunding.topUp(BASE_URL, LoadAccounts.requireApiKey(), LoadAccounts.accountIds(SEED),
+                    LoadFunding.DEFAULT_TOP_UP_MINOR);
+        }
         LoadCounters.startRun(BASE_URL);
     }
 
