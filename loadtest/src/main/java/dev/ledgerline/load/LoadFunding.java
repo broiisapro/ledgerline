@@ -52,8 +52,9 @@ public final class LoadFunding {
      * run to a tour of the funds guard.
      */
     public static int topUp(String baseUrl, String apiKey, List<String> accounts, long topUpMinor) {
+        String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
-        Response accountsPage = get(client, baseUrl + "/v1/ledger/accounts?currency=CAD&type=LIABILITY&limit=100",
+        Response accountsPage = get(client, base + "/v1/ledger/accounts?currency=CAD&type=LIABILITY&limit=100",
                 apiKey);
         if (accountsPage.status() != 200) {
             throw new IllegalStateException("cannot list the load merchant's liability accounts (HTTP "
@@ -64,7 +65,7 @@ public final class LoadFunding {
                         + "liability account; the seed's chart of accounts is incomplete"));
         int entries = 0;
         for (List<String> chunk : chunks(accounts, MAX_POSTINGS - 1)) {
-            Response response = post(client, baseUrl + "/v1/ledger/entries", apiKey,
+            Response response = post(client, base + "/v1/ledger/entries", apiKey,
                     fundingEntryBody(chunk, liability, topUpMinor));
             if (response.status() != 201) {
                 throw new IllegalStateException("load-test funding entry " + (entries + 1) + " failed (HTTP "
