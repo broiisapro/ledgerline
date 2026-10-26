@@ -246,8 +246,9 @@ old runner is retired.
 
 ## Verification
 
-- `cp .env.example .env && docker compose -p <project> up -d --build --wait` on a fresh volume:
-  the four long-running services healthy and the seed complete. Seed output:
+- `cp .env.example .env && docker compose -p <project> up -d --build --wait` on a fresh volume
+  (the checkout's old `loadtest/build/seed/seed.done` removed first; a fresh clone has none): the
+  four long-running services healthy and the seed complete. Seed output:
   `SEED OK: 500 payment intents over 30 days, 1000 load accounts, 30 reconciliation runs`.
 - `./scripts/smoke.sh` → `SMOKE OK` (matched=2, breaks=0).
 - `./scripts/smoke.sh --inject-breaks` → `SMOKE OK` (breaks=3, one of each type).
@@ -293,6 +294,10 @@ old runner is retired.
 - **The load numbers are not in this document.** They come from an idle-machine run of `load.yml`
   and are recorded in `summary.json` and the README at release; a run while other workstreams are
   building is a pipeline check, not a measurement.
+- **`--wait` can return early after `down -v` on a checkout that still has the old seed marker.**
+  `seed.done` lives on the bind-mounted `loadtest/build/seed` and the seed clears it only after the
+  JVM starts; a fresh clone has no marker, but a developer who reuses a checkout should wait for the
+  new `SEED OK` (or remove `loadtest/build/seed/seed.done` before `up`).
 - **The hosted-runner switch and the public repository are ship-time human actions.** The draft PR
   exists, but merging it, making the repository public and creating the Render/Neon accounts are
   deliberately outside this epic's automation.
