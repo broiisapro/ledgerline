@@ -58,6 +58,7 @@ export const ProblemCodeValues = [
   "invalid_credentials",
   "csrf_token_invalid",
   "not_found",
+  "method_not_allowed",
   "not_implemented",
   "invalid_state_transition",
   "already_reversed",

@@ -69,7 +69,7 @@ class ApplicationContextIT extends PostgresIT {
                     "migrations run as the schema owner, never as the application role");
         }
 
-        assertEquals(26, jdbc.queryForObject(
+        assertEquals(27, jdbc.queryForObject(
                 "select count(*) from information_schema.tables where table_schema = 'public' "
                         + "and table_name <> 'flyway_schema_history'", Integer.class));
     }

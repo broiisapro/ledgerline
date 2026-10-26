@@ -984,6 +984,10 @@ export const specExamples: Record<string, unknown> = {
     "csrf_token": "4xC7qJ2mNp9sTzV1",
     "demo_mode": false
   },
+  "getSimClock": {
+    "now": "2026-10-18T14:03:21Z",
+    "demo_mode": true
+  },
   "advanceSimClock": {
     "now": "2026-10-18T14:03:21Z",
     "advanced_seconds": 86400,
@@ -1092,6 +1096,7 @@ export const specHandlers: HttpHandler[] = [
   http.post("/auth/login", () => json(specExamples.login)),
   http.post("/auth/logout", () => new HttpResponse(null, { status: 204 })),
   http.get("/auth/me", () => json(specExamples.getCurrentSession)),
+  http.get("/sim-control/clock", () => json(specExamples.getSimClock)),
   http.post("/sim-control/clock/advance", () => json(specExamples.advanceSimClock)),
   http.post("/sim-control/settlement/run", () => json(specExamples.runSimSettlement)),
   http.get("/sim-control/faults", () => json(specExamples.getSimFaults)),

@@ -18,6 +18,9 @@ import org.springframework.context.annotation.Configuration;
  * {@code POST /sim-control/clock/advance} moves business time for the ledger and for the
  * processor together — in embedded mode the engine holds this same bean — while the process keeps
  * running in real time; workers and schedulers read this clock and therefore observe the advance.
+ * A restart must not move that time backwards, so {@code DemoClockRestorer} applies the last
+ * advanced instant persisted in {@code demo_clock} before the scheduled workers start (decision
+ * K45). Outside demo mode the bean is plain {@code Clock.systemUTC()} and no demo table is read.
  */
 @Configuration(proxyBeanMethods = false)
 public class TimeConfig {

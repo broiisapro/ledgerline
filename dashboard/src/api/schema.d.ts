@@ -832,6 +832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sim-control/clock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the simulated clock
+         * @description Demo mode only (returns `404` otherwise). Returns the current simulated instant without moving it. Unlike the other simulator controls, this read accepts a merchant API key as well as the dashboard session, so a script can record the clock before and after an api restart.
+         */
+        get: operations["getSimClock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sim-control/clock/advance": {
         parameters: {
             query?: never;
@@ -843,7 +863,7 @@ export interface paths {
         put?: never;
         /**
          * Advance the simulated clock
-         * @description Demo mode only (returns `404` otherwise). Moves the simulated clock forward; scheduled jobs (hold expiry, settlement, reconciliation, payouts) run against the new time.
+         * @description Demo mode only (returns `404` otherwise). Moves the simulated clock forward; scheduled jobs (hold expiry, settlement, reconciliation, payouts) run against the new time. The new instant is persisted, so an api restart never moves the simulated clock backwards.
          */
         post: operations["advanceSimClock"];
         delete?: never;
@@ -2261,7 +2281,7 @@ export interface components {
              */
             now: string;
             /**
-             * @description Present in the advance response; how far the clock moved.
+             * @description How far the clock moved. Present in the advance response and absent on the clock read.
              * @example 86400
              */
             advanced_seconds?: number;
@@ -4731,6 +4751,29 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+        };
+    };
+    getSimClock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current clock value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimClock"];
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     advanceSimClock: {

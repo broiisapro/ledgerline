@@ -3,3 +3,7 @@
 ledgerline:
   sim:
     enabled: ${LEDGERLINE_DEMO_MODE:false}
+    # When set, every /sim-control/clock/advance also moves the reference webhook consumer's
+    # signature-verification clock (decision K45). Compose points this at its webhook-sink service;
+    # a bare local run leaves it unset and the control is skipped.
+    webhook-sink-url: ${LEDGERLINE_DEMO_WEBHOOK_SINK_URL:}

@@ -11,14 +11,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.sun.net.httpserver.HttpServer;
 import dev.ledgerline.api.PostgresIT;
+import dev.ledgerline.api.sim.DemoClockRestorer;
+import dev.ledgerline.api.sim.DemoClockStore;
 import dev.ledgerline.api.support.AuthTestSupport;
 import dev.ledgerline.api.support.ContractValidation;
+import dev.ledgerline.sim.SimClock;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import org.jooq.DSLContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,12 +56,14 @@ class SimControlHttpModeIT extends PostgresIT {
             """;
 
     private static final StubSim SIM = startStub();
+    private static final SinkStub SINK = SinkStub.start();
 
     @DynamicPropertySource
     static void demoModeInHttpProcessorMode(DynamicPropertyRegistry registry) {
         registry.add("ledgerline.sim.enabled", () -> true);
         registry.add("ledgerline.processor.mode", () -> "http");
         registry.add("ledgerline.processor.base-url", () -> "http://127.0.0.1:" + SIM.port());
+        registry.add("ledgerline.sim.webhook-sink-url", () -> "http://127.0.0.1:" + SINK.port());
         // keep this extra application context cheap on the shared Testcontainers database
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> 2);
     }
@@ -67,6 +77,15 @@ class SimControlHttpModeIT extends PostgresIT {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private DemoClockRestorer restorer;
+
+    @Autowired
+    private DemoClockStore persistedClock;
+
+    @Autowired
+    private DSLContext dsl;
+
     private AuthTestSupport auth;
     private AuthTestSupport.NewMerchant merchant;
     private AuthTestSupport.LoggedIn session;
@@ -77,6 +96,16 @@ class SimControlHttpModeIT extends PostgresIT {
         merchant = auth.newMerchant();
         session = auth.login(mockMvc, merchant);
         SIM.setFaultsBody(FAULTS);
+        SINK.clear();
+    }
+
+    @AfterEach
+    void resetPersistedClock() {
+        dsl.update(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK)
+                .set(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK.SIMULATED_AT,
+                        OffsetDateTime.now(ZoneOffset.UTC))
+                .set(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK.OFFSET_MICROS, 0L)
+                .execute();
     }
 
     @Test
@@ -132,6 +161,46 @@ class SimControlHttpModeIT extends PostgresIT {
                 "the api clock must move with the forwarded advance");
     }
 
+    @Test
+    void clockAdvancesMoveTheWebhookSinkVerificationClock() throws Exception {
+        mockMvc.perform(withSession(post("/sim-control/clock/advance"), session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"duration_seconds\":60}"))
+                .andExpect(status().isOk());
+
+        assertEquals("PUT", SINK.lastMethod(), "the sink's clock is set, not read");
+        assertEquals("/config/clock", SINK.lastPath());
+        Instant sinkNow = Instant.parse(SINK.lastBody().get("now").asString());
+        assertTrue(!sinkNow.isBefore(clock.instant().minusSeconds(1)),
+                "the sink is told the advanced api time, not wall time");
+    }
+
+    @Test
+    void startupBringsTheSimulatorForwardToTheRestoredInstantOnlyWhenItIsBehind() throws Exception {
+        SimClock simClock = (SimClock) clock;
+        Instant floor = clock.instant().plus(Duration.ofDays(30));
+        // the state a real advance writes: the instant and the offset that produced it
+        persistedClock.save(floor, simClock.offset().plus(Duration.ofDays(30)));
+        SIM.setClock(Instant.parse("2026-10-01T00:00:00Z"));
+        long advancesBefore = SIM.advanceCalls();
+
+        restorer.afterSingletonsInstantiated();
+
+        assertTrue(!clock.instant().isBefore(floor), "the local clock restores the persisted floor");
+        assertTrue(!SIM.clockNow().isBefore(floor),
+                "the simulator is moved forward to the restored instant");
+        assertTrue(SIM.advanceCalls() > advancesBefore, "the catch-up is a real advance call");
+
+        // a second restore leaves a simulator that is already at or ahead of the instant alone
+        SIM.setClock(clock.instant().plusSeconds(5));
+        long advancesAfterFirst = SIM.advanceCalls();
+        Instant simulatorAfterFirst = SIM.clockNow();
+        restorer.afterSingletonsInstantiated();
+        assertEquals(advancesAfterFirst, SIM.advanceCalls(),
+                "a simulator that is already at or ahead of the restored instant is left alone");
+        assertEquals(simulatorAfterFirst, SIM.clockNow());
+    }
+
     private static StubSim startStub() {
         try {
             return new StubSim();
@@ -148,6 +217,9 @@ class SimControlHttpModeIT extends PostgresIT {
         private volatile String lastPath;
         private volatile String lastBody = "";
         private volatile String faultsBody = FAULTS;
+        private volatile Instant clockNow = Instant.parse("2026-10-17T12:00:00Z");
+        private final java.util.concurrent.atomic.AtomicLong advanceCalls =
+                new java.util.concurrent.atomic.AtomicLong();
 
         StubSim() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -156,10 +228,17 @@ class SimControlHttpModeIT extends PostgresIT {
                 String body = "PUT".equals(exchange.getRequestMethod()) ? lastBody : faultsBody;
                 answer(exchange, 200, body);
             });
+            server.createContext("/sim/v1/clock", exchange -> {
+                record(exchange, "/sim/v1/clock");
+                answer(exchange, 200, "{\"now\":\"" + DateTimeFormatter.ISO_INSTANT.format(clockNow) + "\"}");
+            });
             server.createContext("/sim/v1/clock/advance", exchange -> {
                 record(exchange, "/sim/v1/clock/advance");
-                answer(exchange, 200,
-                        "{\"now\":\"2026-10-18T00:00:00Z\",\"advanced_seconds\":" + lastAdvanceSeconds() + "}");
+                long seconds = lastAdvanceSeconds();
+                clockNow = clockNow.plusSeconds(seconds);
+                advanceCalls.incrementAndGet();
+                answer(exchange, 200, "{\"now\":\"" + DateTimeFormatter.ISO_INSTANT.format(clockNow)
+                        + "\",\"advanced_seconds\":" + seconds + "}");
             });
             server.start();
             Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(0)));
@@ -171,6 +250,18 @@ class SimControlHttpModeIT extends PostgresIT {
 
         void setFaultsBody(String body) {
             faultsBody = body;
+        }
+
+        void setClock(Instant now) {
+            clockNow = now;
+        }
+
+        Instant clockNow() {
+            return clockNow;
+        }
+
+        long advanceCalls() {
+            return advanceCalls.get();
         }
 
         String lastMethod() {
@@ -208,6 +299,61 @@ class SimControlHttpModeIT extends PostgresIT {
             exchange.sendResponseHeaders(status, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
+        }
+    }
+
+    /** The reference sink's control surface: records the last {@code /config/clock} call. */
+    private static final class SinkStub {
+
+        private final HttpServer server;
+        private volatile String lastMethod;
+        private volatile String lastPath;
+        private volatile String lastBody = "{\"now\":\"1970-01-01T00:00:00Z\"}";
+
+        static SinkStub start() {
+            try {
+                return new SinkStub();
+            } catch (IOException failure) {
+                throw new IllegalStateException("cannot start the stub webhook sink", failure);
+            }
+        }
+
+        private SinkStub() throws IOException {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/config/clock", exchange -> {
+                lastMethod = exchange.getRequestMethod();
+                lastPath = "/config/clock";
+                lastBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                byte[] bytes = "{\"configured\":true,\"offset_ms\":0}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.start();
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(0)));
+        }
+
+        int port() {
+            return server.getAddress().getPort();
+        }
+
+        void clear() {
+            lastMethod = null;
+            lastPath = null;
+            lastBody = "{\"now\":\"1970-01-01T00:00:00Z\"}";
+        }
+
+        String lastMethod() {
+            return lastMethod;
+        }
+
+        String lastPath() {
+            return lastPath;
+        }
+
+        tools.jackson.databind.JsonNode lastBody() {
+            return tools.jackson.databind.json.JsonMapper.builder().build().readTree(lastBody);
         }
     }
 }

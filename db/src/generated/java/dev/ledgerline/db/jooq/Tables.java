@@ -7,6 +7,7 @@ package dev.ledgerline.db.jooq;
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
+import dev.ledgerline.db.jooq.tables.DemoClock;
 import dev.ledgerline.db.jooq.tables.Disputes;
 import dev.ledgerline.db.jooq.tables.FxQuotes;
 import dev.ledgerline.db.jooq.tables.Holds;
@@ -52,6 +53,12 @@ public class Tables {
      * The table <code>api_keys</code>.
      */
     public static final ApiKeys API_KEYS = ApiKeys.API_KEYS;
+
+    /**
+     * Demo mode only: the simulated offset and instant a restart restores from
+     * (decision K45).
+     */
+    public static final DemoClock DEMO_CLOCK = DemoClock.DEMO_CLOCK;
 
     /**
      * The table <code>disputes</code>.

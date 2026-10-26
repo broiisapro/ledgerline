@@ -1,6 +1,7 @@
 package dev.ledgerline.api.web.sim;
 
 import static dev.ledgerline.api.support.AuthTestSupport.withSession;
+import static dev.ledgerline.db.jooq.Tables.DEMO_CLOCK;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -35,11 +36,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +54,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 /**
  * The demo-mode simulator controls (FR-1.29, decisions K14/K25): the contract-validated
@@ -95,6 +99,9 @@ class SimControlIT extends PostgresIT {
     @Autowired
     private LedgerHolds holds;
 
+    @Autowired
+    private DSLContext dsl;
+
     private AuthTestSupport auth;
     private AuthTestSupport.NewMerchant merchant;
     private AuthTestSupport.LoggedIn session;
@@ -114,6 +121,61 @@ class SimControlIT extends PostgresIT {
                             .content(CLEAN_FAULTS))
                     .andExpect(status().isOk());
         }
+        // the persisted demo-clock floor is shared by every demo context in this database; leave it
+        // at wall time so a later test class does not start a month in the future
+        resetPersistedClock();
+    }
+
+    @Test
+    void readingTheClockReturnsTheCurrentInstantWithoutMovingIt() throws Exception {
+        Instant before = clock.instant();
+
+        MvcResult result = mockMvc.perform(withSession(get("/sim-control/clock"), session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.demo_mode").value(true))
+                .andExpect(jsonPath("$.advanced_seconds").doesNotExist())
+                .andExpect(ContractValidation.valid())
+                .andReturn();
+
+        Instant answered = Instant.parse(
+                tools.jackson.databind.json.JsonMapper.builder().build()
+                        .readTree(result.getResponse().getContentAsString()).get("now").asString());
+        assertTrue(!answered.isBefore(before), "the read answers the clock, not an earlier value");
+        assertTrue(!answered.isAfter(clock.instant()), "reading the clock must not move it");
+    }
+
+    @Test
+    void theClockReadAcceptsAMerchantApiKeyAndTheOtherControlsDoNot() throws Exception {
+        mockMvc.perform(get("/sim-control/clock")
+                        .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.demo_mode").value(true))
+                .andExpect(ContractValidation.valid());
+
+        mockMvc.perform(get("/sim-control/faults")
+                        .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("unauthenticated"));
+    }
+
+    @Test
+    void advancingPersistsTheInstantARestartRestoresFrom() throws Exception {
+        MvcResult result = mockMvc.perform(withSession(post("/sim-control/clock/advance"), session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"duration_seconds\":86400}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.advanced_seconds").value(86400))
+                .andReturn();
+
+        Instant answered = Instant.parse(
+                tools.jackson.databind.json.JsonMapper.builder().build()
+                        .readTree(result.getResponse().getContentAsString()).get("now").asString());
+        Instant persisted = dsl.select(DEMO_CLOCK.SIMULATED_AT).from(DEMO_CLOCK)
+                .fetchOne(DEMO_CLOCK.SIMULATED_AT).toInstant();
+
+        assertTrue(!persisted.isAfter(answered), "the stored floor is the advance's own instant");
+        assertTrue(!persisted.isBefore(answered.minusSeconds(1)),
+                "the stored floor is the advance's own instant, to the database's microsecond");
     }
 
     @Test
@@ -277,5 +339,13 @@ class SimControlIT extends PostgresIT {
                         .content("{\"duration_seconds\":60}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("csrf_token_invalid"));
+    }
+
+    /** Puts the shared demo-clock state back at wall time; the table is demo-only test state. */
+    private void resetPersistedClock() {
+        dsl.update(DEMO_CLOCK)
+                .set(DEMO_CLOCK.SIMULATED_AT, OffsetDateTime.now(ZoneOffset.UTC))
+                .set(DEMO_CLOCK.OFFSET_MICROS, 0L)
+                .execute();
     }
 }

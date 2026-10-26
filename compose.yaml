@@ -80,6 +80,9 @@ services:
       PROCESSOR_SIM_BASE_URL: http://processor-sim:8081
       # The simulator console and /sim-control/* exist in demo mode only (FR-1.29).
       LEDGERLINE_DEMO_MODE: ${LEDGERLINE_DEMO_MODE:-true}
+      # Clock advances also move the reference sink's signature-verification clock (decision K45);
+      # the sink is optional, so a failed call is logged and never fails the advance.
+      LEDGERLINE_DEMO_WEBHOOK_SINK_URL: http://webhook-sink:8090
       # Local development fallbacks; non-local runs set real values (see .env.example).
       LEDGERLINE_SECRETS_KEY: ${LEDGERLINE_SECRETS_KEY:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
       LEDGERLINE_API_KEY_PEPPER: ${LEDGERLINE_API_KEY_PEPPER:-local-development-pepper}

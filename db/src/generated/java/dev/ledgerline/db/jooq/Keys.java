@@ -7,6 +7,7 @@ package dev.ledgerline.db.jooq;
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
+import dev.ledgerline.db.jooq.tables.DemoClock;
 import dev.ledgerline.db.jooq.tables.Disputes;
 import dev.ledgerline.db.jooq.tables.FxQuotes;
 import dev.ledgerline.db.jooq.tables.Holds;
@@ -57,6 +58,7 @@ public class Keys {
     public static final UniqueKey<Record> ACCOUNTS_PKEY = Internal.createUniqueKey(Accounts.ACCOUNTS, DSL.name("accounts_pkey"), new TableField[] { Accounts.ACCOUNTS.ID }, true);
     public static final UniqueKey<Record> API_KEYS_KEY_HASH_KEY = Internal.createUniqueKey(ApiKeys.API_KEYS, DSL.name("api_keys_key_hash_key"), new TableField[] { ApiKeys.API_KEYS.KEY_HASH }, true);
     public static final UniqueKey<Record> API_KEYS_PKEY = Internal.createUniqueKey(ApiKeys.API_KEYS, DSL.name("api_keys_pkey"), new TableField[] { ApiKeys.API_KEYS.ID }, true);
+    public static final UniqueKey<Record> DEMO_CLOCK_PKEY = Internal.createUniqueKey(DemoClock.DEMO_CLOCK, DSL.name("demo_clock_pkey"), new TableField[] { DemoClock.DEMO_CLOCK.ID }, true);
     public static final UniqueKey<Record> DISPUTES_PKEY = Internal.createUniqueKey(Disputes.DISPUTES, DSL.name("disputes_pkey"), new TableField[] { Disputes.DISPUTES.ID }, true);
     public static final UniqueKey<Record> DISPUTES_PROCESSOR_DISPUTE_REF_KEY = Internal.createUniqueKey(Disputes.DISPUTES, DSL.name("disputes_processor_dispute_ref_key"), new TableField[] { Disputes.DISPUTES.PROCESSOR_DISPUTE_REF }, true);
     public static final UniqueKey<Record> FX_QUOTES_PKEY = Internal.createUniqueKey(FxQuotes.FX_QUOTES, DSL.name("fx_quotes_pkey"), new TableField[] { FxQuotes.FX_QUOTES.ID }, true);
