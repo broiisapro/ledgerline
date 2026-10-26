@@ -135,6 +135,12 @@ class PaymentRecoveryAfterRestartIT extends PostgresIT {
         String id = intents.create(merchant.merchantId(), 10000, CurrencyCode.CAD, "restart recovery",
                 Map.of()).id();
 
+        // the seed's shape: business time is a month ahead before the payment happens
+        Instant beforeAdvance = clock.instant();
+        Instant advanced = advance(session, THIRTY_DAYS_SECONDS);
+        assertFalse(advanced.isBefore(beforeAdvance.plus(Duration.ofDays(30))),
+                "the demo clock is at least thirty days ahead of where it started");
+
         mockMvc.perform(post("/v1/payment_intents/" + id + "/confirm")
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization())
                         .header("Idempotency-Key", "ik_" + java.util.UUID.randomUUID().toString().replace("-", ""))
@@ -145,17 +151,15 @@ class PaymentRecoveryAfterRestartIT extends PostgresIT {
         assertTrue(ENGINE.chargeByIdempotencyKey(id + ":attempt_1").isPresent(),
                 "the rail recorded the charge even though the response timed out");
 
-        Instant beforeAdvance = clock.instant();
-        Instant advanced = advance(session, THIRTY_DAYS_SECONDS + 2);
-        assertFalse(advanced.isBefore(beforeAdvance.plus(Duration.ofDays(30))),
-                "the demo clock is at least thirty days ahead of where it started");
+        // move past the attempt's first one-second lookup delay, and persist that state
+        advance(session, 2);
 
         Record attempt = attemptRow(id);
         Instant dueAt = attempt.get(PROCESSOR_ATTEMPTS.NEXT_LOOKUP_AT).toInstant();
         assertFalse(dueAt.isAfter(clock.instant()), "the attempt is due before the restart");
         Instant persisted = persistedClock();
-        assertFalse(persisted.isAfter(advanced), "the floor is the advance's own instant");
-        assertTrue(persisted.isAfter(advanced.minus(Duration.ofSeconds(1))),
+        assertFalse(persisted.isAfter(clock.instant()), "the floor is the last advance's own instant");
+        assertTrue(persisted.isAfter(clock.instant().minus(Duration.ofSeconds(1))),
                 "the floor keeps the advance to the database's microsecond");
         Instant beforeRestart = clock.instant();
 
