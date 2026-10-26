@@ -45,14 +45,20 @@ capped exponential backoff (1 s, 2 s, 4 s … 60 s on the injected clock), so co
 never fight over the same attempt. Each claimed attempt is resolved with
 `ProcessorClient.lookup(key)` outside any transaction and completed through the same code path the
 confirm flow uses; the first completion claims `completed_at`, so an exactly-once completion holds
-even when a live request is still finishing.
+even when a live request is still finishing. On the demo stack the simulated clock survives an api
+restart (decision K45, Epic 08): its offset and instant are persisted and restored before the
+recovery worker starts, so an attempt whose `next_lookup_at` was due before the restart is still due
+after it and is resolved by lookup, never by a second charge.
 
 **Refunds.** `POST /v1/refunds` refunds the full remaining amount by default or a partial amount,
 bounded by the captured amount and the cumulative refunded total (`422
 refund_exceeds_captured`). A refund requires the merchant's available balance to cover it, posts
 Dr `merchant_balance` / Cr `processor_receivable` in the PENDING layer (decision K31), and moves
-the intent to `partially_refunded` or `refunded`. The platform fee is not returned (the documented
-default policy `keep_fees`).
+the intent to `partially_refunded` or `refunded`. The processor's answer sets the refund's status
+(decision K38): an approval becomes `succeeded` with the PENDING entry, a decline becomes `failed`
+with the rail's `failure_code`, and an unknown outcome stays `pending` until it is resolved;
+reconciliation later moves the entry to POSTED without touching the status. The platform fee is not
+returned (the documented default policy `keep_fees`).
 
 **Balances and payout schedules.** `GET /v1/balances` presents the merchant's `merchant_balance`
 pending / posted / available per currency in normal-side form, with an inclusive `as_of` that
@@ -100,6 +106,11 @@ intent terminal at `dispute_lost`.
   settlement file confirms them (Epic 05), which is how real acquiring works. Balances therefore
   separate pending from posted, `available = posted − |encumbered|` never includes PENDING money,
   and a payout run cannot pay out unsettled funds by construction.
+- **Refund statuses follow the rail (K38).** A refund is created `pending`; the processor's answer
+  decides `succeeded` or `failed` (with its `failure_code`), and only an unknown outcome stays
+  `pending` until it is resolved. The PENDING ledger entry is independent of that word:
+  reconciliation moves it to POSTED and keeps the status, so matching a refund never depends on the
+  status value.
 - **A hold, not a column, reserves a payout's money.** The encumbrance lives in the journal as an
   ENCUMBERED entry against `holds_contra`; the `hold_id` on the payout is only the link. Releasing
   or capturing it is the same lifecycle the hold endpoints use, so a payout cannot lose funds
@@ -130,6 +141,10 @@ intent terminal at `dispute_lost`.
   when the rail resolves, so the POSTED entry moves funds the merchant is entitled to; using the
   unguarded path mirrors hold release/capture and keeps a concurrent forced debit from stranding
   the payout.
+- **The demo clock outlives the process it belongs to (K45).** Epic 08 persists the simulated
+  clock's offset and instant on every `/sim-control/clock/advance` and restores them at startup, so
+  a restart never moves business time backwards; that is what lets the recovery worker see an
+  attempt that was due before the restart instead of one a month in the future.
 
 ## Interfaces for future epics
 
