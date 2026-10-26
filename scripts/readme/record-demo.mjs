@@ -37,7 +37,7 @@ if (OUT_DIR === undefined) {
 mkdirSync(OUT_DIR, { recursive: true });
 
 const VIEWPORT = { width: 1280, height: 800 };
-const PAUSE = 900;
+const PAUSE = 1100;
 
 function sleep(page, milliseconds) {
   return page.waitForTimeout(milliseconds);
@@ -122,7 +122,7 @@ try {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Sections" }).waitFor();
   await caption(page, "Signed in as the demo merchant");
-  await sleep(page, 1600);
+  await sleep(page, 2200);
 
   // 0. The demo's payout schedule is manual; turn on the daily run so the flow can end on a paid
   //    payout without a scripted API call.
@@ -184,7 +184,7 @@ try {
   await delivery.getByRole("button", { name: /Show delivery attempts/ }).click();
   await delivery.getByText("HTTP 204").waitFor();
   await caption(page, "Webhook delivered — the reference sink verified the signature (HTTP 204)");
-  await sleep(page, 1800);
+  await sleep(page, 2400);
 
   // 4. Advance the simulated clock.
   await page.getByRole("link", { name: "Simulator" }).click();
@@ -209,7 +209,7 @@ try {
   if (matched < 1) {
     throw new Error(`reconciliation matched no records: ${summary}`);
   }
-  await sleep(page, 1800);
+  await sleep(page, 2400);
 
   // 6. The settlement entry is POSTED.
   await page.goto(`/payments/${paymentId}`);
@@ -220,9 +220,11 @@ try {
     .filter({ hasText: "settlement entry posted" })
     .first();
   await settlement.getByRole("button", { name: /Show postings/ }).click();
-  await settlement.getByText("POSTED").first().waitFor();
+  const postedRow = settlement.getByText("POSTED").first();
+  await postedRow.waitFor();
+  await postedRow.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await caption(page, "The settlement entry is POSTED");
-  await sleep(page, 1800);
+  await sleep(page, 2400);
 
   // 7. The scheduled payout is paid.
   await page.getByRole("link", { name: "Simulator" }).click();
@@ -249,14 +251,15 @@ try {
   const paid = page.getByRole("row", { name: /paid/ }).first();
   await paid.scrollIntoViewIfNeeded();
   await caption(page, "Payout paid");
-  await sleep(page, 2000);
+  await sleep(page, 2400);
 
   // 8. The trial balance still balances across every layer.
   await page.getByRole("link", { name: "Ledger explorer" }).click();
-  await page.getByRole("heading", { name: "Trial balance" }).waitFor();
-  await page.getByText("All layers balance").scrollIntoViewIfNeeded();
-  await caption(page, "Ledger explorer: all layers balance");
-  await sleep(page, 4500);
+  await caption(page, "The trial balance nets to zero in every layer");
+  const balance = page.getByRole("status").filter({ hasText: /^All layers balance$/ });
+  await balance.waitFor();
+  await balance.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await sleep(page, 8000);
 
   const sink = SINK_URL === "" ? "" : `; sink ${SINK_URL}`;
   console.log(`[readme] recorded ${paymentId} on ${businessDate}${sink}`);
