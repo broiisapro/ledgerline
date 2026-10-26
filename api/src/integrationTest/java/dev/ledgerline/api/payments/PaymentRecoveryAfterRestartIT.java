@@ -1,4 +1,4 @@
-package dev.ledgerline.api.web.sim;
+package dev.ledgerline.api.payments;
 
 import static dev.ledgerline.api.support.AuthTestSupport.withSession;
 import static dev.ledgerline.db.jooq.Tables.JOURNAL_ENTRIES;
@@ -17,8 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import dev.ledgerline.api.LedgerlineApplication;
 import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.ledger.ProjectionConsistency;
-import dev.ledgerline.api.payments.PaymentIntents;
-import dev.ledgerline.api.payments.PaymentRecovery;
 import dev.ledgerline.api.processor.EmbeddedProcessorClient;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.api.support.AuthTestSupport;
@@ -56,9 +54,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * The K45 regression: the demo clock's floor is persisted, so a fresh application context on the
- * same database restores it and a {@code processor_attempts} row that runs into a processor timeout
- * becomes due again instead of sitting a month in the future.
+ * The permanent K45 regression: the demo clock's offset and instant are persisted, so a fresh
+ * application context on the same database restores the same business time and a
+ * {@code processor_attempts} row that ran into a processor timeout becomes due again instead of
+ * sitting a month in the future. Before K45 this test fails: the restarted clock falls back to
+ * wall time, {@code PaymentRecovery.recoverDue()} finds nothing, and the intent stays
+ * {@code processing}.
  *
  * <p>The restart is real: the second context is built with {@link SpringApplicationBuilder} against
  * the same Testcontainers database, with its own bean graph, its own {@code SimClock} and its own
@@ -66,8 +67,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * restart), exactly like the Wave 3 audit where the api was killed and the simulator was not.
  */
 @AutoConfigureMockMvc
-@Import(DemoClockRestartIT.SharedProcessorConfiguration.class)
-class DemoClockRestartIT extends PostgresIT {
+@Import(PaymentRecoveryAfterRestartIT.SharedProcessorConfiguration.class)
+class PaymentRecoveryAfterRestartIT extends PostgresIT {
 
     /** The engine's clock is fixed; the demo clock under test is the api's, not the rail's. */
     private static final SimClock ENGINE_CLOCK = SimClock.at(Instant.parse("2026-10-17T12:00:00Z"));
@@ -127,7 +128,7 @@ class DemoClockRestartIT extends PostgresIT {
     }
 
     @Test
-    void aRestartRestoresTheAdvancedClockAndRecoversTheDueAttempt() throws Exception {
+    void aRestartOnTheAdvancedDemoClockRecoversTheDueAttempt() throws Exception {
         AuthTestSupport auth = AuthTestSupport.from(context);
         AuthTestSupport.NewMerchant merchant = auth.newMerchant();
         AuthTestSupport.LoggedIn session = auth.login(mockMvc, merchant);
@@ -144,7 +145,10 @@ class DemoClockRestartIT extends PostgresIT {
         assertTrue(ENGINE.chargeByIdempotencyKey(id + ":attempt_1").isPresent(),
                 "the rail recorded the charge even though the response timed out");
 
+        Instant beforeAdvance = clock.instant();
         Instant advanced = advance(session, THIRTY_DAYS_SECONDS + 2);
+        assertFalse(advanced.isBefore(beforeAdvance.plus(Duration.ofDays(30))),
+                "the demo clock is at least thirty days ahead of where it started");
 
         Record attempt = attemptRow(id);
         Instant dueAt = attempt.get(PROCESSOR_ATTEMPTS.NEXT_LOOKUP_AT).toInstant();
@@ -183,10 +187,12 @@ class DemoClockRestartIT extends PostgresIT {
     }
 
     private Instant persistedClock() {
-        return dsl.select(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK.SIMULATED_AT)
+        OffsetDateTime stored = dsl
+                .select(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK.SIMULATED_AT)
                 .from(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK)
-                .fetchOne(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK.SIMULATED_AT)
-                .toInstant();
+                .fetchOne(dev.ledgerline.db.jooq.Tables.DEMO_CLOCK.SIMULATED_AT);
+        assertNotNull(stored, "an advance must persist the demo clock state for the restart to restore");
+        return stored.toInstant();
     }
 
     /**
