@@ -204,6 +204,7 @@ try {
   await page.getByRole("button", { name: "Run reconciliation" }).click();
   const reconciliation = page.getByText(/Reconciliation rr_/);
   await reconciliation.waitFor();
+  await reconciliation.evaluate((element) => element.scrollIntoView({ block: "center" }));
   const summary = (await reconciliation.textContent()) ?? "";
   const matched = Number(/(\d+) matched/.exec(summary)?.[1] ?? "0");
   if (matched < 1) {
