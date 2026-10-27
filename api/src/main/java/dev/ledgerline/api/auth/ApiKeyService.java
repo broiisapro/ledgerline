@@ -37,6 +37,10 @@ import org.springframework.stereotype.Component;
  * <p>The pepper comes from {@code LEDGERLINE_API_KEY_PEPPER} (decision K18a); the local default is
  * for development only. Rotating the pepper invalidates every existing key, which is the point.
  *
+ * <p>Authentication records {@code last_used_at} through {@link ApiKeyUsageRecorder}, which writes
+ * at most once per key per minute so a busy API does not commit a bookkeeping update on every
+ * request (issue #185, decision K57).
+ *
  * <p>{@link #list} pages by key id, which is time-ordered (decision K5), so the newest key is
  * first and the cursor is just the last id of the page, made opaque.
  */
@@ -56,14 +60,16 @@ public class ApiKeyService {
     private final DSLContext dsl;
     private final IdGenerator ids;
     private final Clock clock;
+    private final ApiKeyUsageRecorder usage;
     private final SecureRandom random = new SecureRandom();
     private final byte[] pepper;
 
-    public ApiKeyService(DSLContext dsl, IdGenerator ids, Clock clock,
+    public ApiKeyService(DSLContext dsl, IdGenerator ids, Clock clock, ApiKeyUsageRecorder usage,
             @Value("${ledgerline.auth.api-key-pepper}") String pepper) {
         this.dsl = dsl;
         this.ids = ids;
         this.clock = clock;
+        this.usage = usage;
         this.pepper = pepper.getBytes(StandardCharsets.UTF_8);
         if (pepper.isBlank()) {
             throw new IllegalStateException("ledgerline.auth.api-key-pepper must not be blank");
@@ -95,9 +101,9 @@ public class ApiKeyService {
     }
 
     /**
-     * Verifies a presented secret and records the use. An unknown, malformed or revoked key is
-     * empty, which the caller turns into the same {@code 401 unauthenticated} response as a missing
-     * one, so a probe cannot tell the cases apart.
+     * Verifies a presented secret and records the use (at most once a minute, issue #185). An
+     * unknown, malformed or revoked key is empty, which the caller turns into the same {@code 401
+     * unauthenticated} response as a missing one, so a probe cannot tell the cases apart.
      */
     public Optional<MerchantPrincipal> authenticate(String presentedSecret) {
         if (presentedSecret == null || !presentedSecret.startsWith(KEY_PREFIX)) {
@@ -114,10 +120,7 @@ public class ApiKeyService {
             return Optional.empty();
         }
 
-        dsl.update(API_KEYS)
-                .set(API_KEYS.LAST_USED_AT, now())
-                .where(API_KEYS.ID.eq(key.value1()))
-                .execute();
+        usage.recordUse(key.value1());
 
         ApiVersion pinned = ApiVersion.parse(key.value3()).orElse(ApiVersion.DEFAULT);
         return Optional.of(new MerchantPrincipal(MerchantId.of(key.value2()), pinned));
