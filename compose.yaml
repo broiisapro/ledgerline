@@ -31,8 +31,14 @@ services:
       retries: 30
       start_period: 5s
     # Several agents, the CI runner and Docker share this machine (PRD section 8).
+    # FR-1.28 (issue #191): under the 64-user profile every transfer commits the idempotency claim
+    # and the business transaction, and the Wave 4 audit measured Postgres pinned at 100% of this
+    # one-core quota while the api waited on it. The database is the bottleneck, not the api: a
+    # second core lets the concurrent backends run their statements in parallel. Memory stays 512m
+    # because the seeded database is 18 MB against 128 MB shared_buffers, and the default 100
+    # max_connections already covers the 24-connection pool several times over.
     mem_limit: 512m
-    cpus: 1
+    cpus: 2
     restart: unless-stopped
 
   processor-sim:
@@ -107,6 +113,15 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "24"
     ports:
       - "${LEDGERLINE_API_PORT:-8080}:8080"
+    # FR-1.28 tail (issue #191): the image's ENTRYPOINT selects SerialGC, which produced 0.36-0.96 s
+    # full pauses inside measured runs. Compose replaces the entrypoint with the same documented
+    # heap and stack flags plus G1 and a 50 ms pause target; the hosted 512 MB profile
+    # (docker/Dockerfile.api and render.yaml) keeps SerialGC. A compose `command` cannot express
+    # this because the image's entrypoint ends in `-jar /app/app.jar`, so extra arguments would be
+    # passed to Spring instead of the JVM.
+    entrypoint:
+      ["java", "-XX:MaxRAMPercentage=70", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=50",
+       "-Xss512k", "-jar", "/app/app.jar"]
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck", "8080"]
       interval: 3s
