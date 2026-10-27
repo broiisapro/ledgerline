@@ -31,6 +31,25 @@ RUN pnpm --filter @ledgerline/dashboard build
 FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae3688ffe578f4f92767a AS api-build
 
 WORKDIR /workspace
+# The wrapper first, in its own layer: `./gradlew --version` downloads gradle-9.8.1-bin.zip into
+# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change
+# (decision K56). Then the build files and lockfiles in a second layer, which resolves the api's
+# compile classpath with no sources present: the dependency jars are cached the same way, so a
+# source-only change recompiles instead of re-downloading the distribution or the jars.
+COPY gradlew gradlew.bat ./
+COPY gradle/wrapper gradle/wrapper
+RUN chmod +x gradlew && ./gradlew --version
+
+COPY settings.gradle.kts build.gradle.kts gradle.properties settings-gradle.lockfile ./
+COPY gradle/libs.versions.toml gradle/
+COPY build-logic build-logic
+COPY ledger-core/build.gradle.kts ledger-core/gradle.lockfile ledger-core/
+COPY db/build.gradle.kts db/gradle.lockfile db/
+COPY processor-sim/build.gradle.kts processor-sim/gradle.lockfile processor-sim/
+COPY api/build.gradle.kts api/gradle.lockfile api/
+COPY loadtest/build.gradle.kts loadtest/gradle.lockfile loadtest/
+RUN ./gradlew :api:compileJava --no-daemon
+
 COPY . .
 # The dashboard dist never enters the context; it is handed over from the Node stage and picked up
 # by the processResources block in api/build.gradle.kts.
