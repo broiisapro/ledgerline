@@ -3,14 +3,18 @@ name: nightly
 # The nightly tier (FR-1.25): the million-operation property suites, in-memory and Postgres, plus
 # the `@Tag("slow")` integration tests that stay out of the PR pipeline, and FR-1.27's Schemathesis
 # fuzz run against a freshly composed, seeded stack. It never runs on pull requests:
-# `workflow_dispatch` starts it on demand and a weekly schedule starts it at a quiet hour
-# (Sundays 03:17 UTC, when nobody is coding against the shared Mac). The single self-hosted runner
-# (decision K27) executes it one job at a time.
+# `workflow_dispatch` starts it on demand and a weekly schedule starts it on Sunday morning
+# (13:17 UTC, 08:17/09:17 America/Toronto depending on DST), while the Mac that hosts the single
+# self-hosted runner is awake. The former 03:17 UTC slot fired while the Mac was asleep: the
+# 2026-10-25 scheduled run never reached a runner (both jobs were cancelled while queued, with no
+# step logs), so a missed nightly was indistinguishable from a failed one. The single runner
+# (decision K27) executes the two jobs one at a time; a manual dispatch is the recovery path for a
+# week when the machine was off.
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 3 * * 0'
+    - cron: '17 13 * * 0'
 
 concurrency:
   group: nightly-${{ github.ref }}
