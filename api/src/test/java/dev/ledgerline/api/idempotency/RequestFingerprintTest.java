@@ -80,6 +80,15 @@ class RequestFingerprintTest {
     }
 
     @Test
+    void blankAndWhitespaceOnlyBodiesAreTheSameAsAnAbsentBody() {
+        String absent = RequestFingerprint.of("POST", "/v1/ledger/transfers", "2027-02-01", new byte[0]);
+        assertEquals(absent, fingerprint(""));
+        assertEquals(absent, fingerprint("\n"));
+        assertEquals(absent, fingerprint("  "));
+        assertEquals(absent, fingerprint("\r\n\t"));
+    }
+
+    @Test
     void aBodyThatIsNotJsonIsHashedVerbatim() {
         assertEquals(fingerprint("not json at all"), fingerprint("not json at all"));
         assertNotEquals(fingerprint("not json at all"), fingerprint("not json at all "));

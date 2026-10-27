@@ -21,7 +21,9 @@ import tools.jackson.databind.json.JsonMapper;
  * exact value (parsed as {@link java.math.BigDecimal} rather than through a {@code double}), so a
  * body reformatted by a client middleware still finds its own stored response instead of a
  * {@code 422}. Array order is significant and preserved; a body that is not JSON at all is hashed
- * verbatim, and the validator rejects it before any effect could run.
+ * verbatim, and the validator rejects it before any effect could run. An empty or whitespace-only
+ * body is "no JSON body" — the same request as an absent body — because Jackson reports it as a
+ * {@code MissingNode}, not as JSON that could be rendered.
  *
  * <p>Every field is written to the digest with a four-byte length prefix, so no combination of
  * method, path, version and body can be rearranged into a different request without changing the
@@ -56,6 +58,11 @@ public final class RequestFingerprint {
             tree = JSON.readTree(body);
         } catch (RuntimeException notJson) {
             return new String(body, StandardCharsets.UTF_8);
+        }
+        if (tree == null || tree.isMissingNode()) {
+            // Jackson answers a whitespace-only body with MissingNode: there is no JSON content to
+            // canonicalise, so it is the same request as an absent body (FR-1.18)
+            return "";
         }
         StringBuilder canonical = new StringBuilder(body.length);
         write(tree, canonical);
