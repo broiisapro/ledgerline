@@ -197,7 +197,10 @@ services:
     healthcheck:
       # The seed writes seed.done after it verified the books; until then it is not healthy, so
       # `docker compose up --wait` waits for the demo data instead of only the process start.
-      test: ["CMD-SHELL", "test -f /seed/seed.done"]
+      # The marker holds this container's start time in epoch seconds (PID 1's creation time), and
+      # the check compares it with the running container's own, so a stale marker left by an
+      # earlier run on the bind-mounted loadtest/build/seed directory never satisfies it (#184).
+      test: ["CMD-SHELL", "test -f /seed/seed.done && [ \"$$(cat /seed/seed.done)\" = \"$$(stat -c %Y /proc/1)\" ]"]
       interval: 2s
       timeout: 2s
       retries: 900
