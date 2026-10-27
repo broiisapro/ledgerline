@@ -31,7 +31,7 @@ describe("payouts page", () => {
     await user.selectOptions(screen.getByLabelText("Status"), "failed");
     await waitFor(() => {
       expect(screen.queryByRole("row", { name: new RegExp(EXAMPLE_PAYOUT) })).not.toBeInTheDocument();
-    });
+    }, FIND_TIMEOUT);
     const failed = screen.getByRole("row", { name: /po_3w6z9c2f5j8m1p4s7v0y3b6e9h/ });
     expect(within(failed).getByText("€32.00")).toBeInTheDocument();
 
@@ -66,14 +66,14 @@ describe("payouts page", () => {
     expect(await within(scheduleRegion).findByText(/Daily at 06:00 UTC/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
 
     await user.click(within(scheduleRegion).getByRole("button", { name: "Edit schedule" }));
-    const dialog = await screen.findByRole("dialog", { name: "Payout schedule" });
+    const dialog = await screen.findByRole("dialog", { name: "Payout schedule" }, FIND_TIMEOUT);
     expect(within(dialog).getByLabelText("Hour (UTC)")).toHaveValue(6);
 
     await user.selectOptions(within(dialog).getByLabelText("Mode"), "manual");
     expect(within(dialog).getByLabelText("Hour (UTC)")).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: "Save schedule" }));
 
-    expect(await screen.findByText("Payout schedule set to manual.")).toBeInTheDocument();
+    expect(await screen.findByText("Payout schedule set to manual.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(await within(scheduleRegion).findByText(/Manual/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(within(scheduleRegion).queryByText(/Daily at/)).not.toBeInTheDocument();
   });

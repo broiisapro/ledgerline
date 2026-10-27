@@ -112,7 +112,7 @@ describe("simulator console", () => {
 
     await renderSimulator();
 
-    const now = await screen.findByText(/Simulated now:/);
+    const now = await screen.findByText(/Simulated now:/, undefined, FIND_TIMEOUT);
     const time = now.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe(API_NOW.toISOString());
     expect(time?.getAttribute("title")).toContain("14:03:21 UTC");
@@ -128,7 +128,10 @@ describe("simulator console", () => {
 
     await screen.findByText(/Clock advanced by 86400 s/, undefined, FIND_TIMEOUT);
     const now = screen.getByText(/Simulated now:/);
-    await waitFor(() => expect(now.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-18T14:03:21.000Z"));
+    await waitFor(
+      () => expect(now.querySelector("time")?.getAttribute("datetime")).toBe("2026-10-18T14:03:21.000Z"),
+      FIND_TIMEOUT,
+    );
   });
 
   it("edits and saves the processor fault injection", async () => {

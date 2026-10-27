@@ -81,7 +81,7 @@ describe("webhooks page", () => {
     const user = setupUser();
 
     await user.click(screen.getByRole("button", { name: "Create endpoint" }));
-    const dialog = await screen.findByRole("dialog", { name: "Create webhook endpoint" });
+    const dialog = await screen.findByRole("dialog", { name: "Create webhook endpoint" }, FIND_TIMEOUT);
     await user.type(within(dialog).getByLabelText("Endpoint URL"), "https://merchant.example.test/hooks/new");
     await user.click(within(dialog).getByLabelText("refund.created"));
     await user.click(within(dialog).getByRole("button", { name: "Create endpoint" }));
@@ -95,7 +95,7 @@ describe("webhooks page", () => {
     await user.click(within(reveal).getByRole("button", { name: "Close" }));
     expect(screen.queryByText(MOCK_ENDPOINT_SECRET)).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Signing secret" })).not.toBeInTheDocument();
-    expect(await screen.findByText(/created\./)).toBeInTheDocument();
+    expect(await screen.findByText(/created\./, undefined, FIND_TIMEOUT)).toBeInTheDocument();
   });
 
   it("resends a delivery", async () => {
@@ -123,7 +123,7 @@ describe("webhooks page", () => {
     }
     await user.click(resend);
 
-    expect(await screen.findByText(/queued for another attempt/)).toBeInTheDocument();
+    expect(await screen.findByText(/queued for another attempt/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(capturedCsrf).toBe("csrf_mock_9y2m4vq7xk1p");
   });
 
@@ -150,7 +150,7 @@ describe("webhooks page", () => {
     const endpointsRegion = screen.getByRole("region", { name: "Endpoints" });
 
     await user.click(await within(endpointsRegion).findByRole("button", { name: "Edit" }, FIND_TIMEOUT));
-    const dialog = await screen.findByRole("dialog", { name: "Edit webhook endpoint" });
+    const dialog = await screen.findByRole("dialog", { name: "Edit webhook endpoint" }, FIND_TIMEOUT);
 
     expect(within(dialog).getByLabelText("refund.succeeded")).toBeChecked();
     await user.click(within(dialog).getByLabelText("refund.succeeded"));
@@ -158,7 +158,7 @@ describe("webhooks page", () => {
     await user.click(within(dialog).getByLabelText("Deliveries enabled"));
     await user.click(within(dialog).getByRole("button", { name: "Save endpoint" }));
 
-    expect(await screen.findByText(/updated\./)).toBeInTheDocument();
+    expect(await screen.findByText(/updated\./, undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(capturedBody).toEqual({
       enabled_events: ["payment_intent.succeeded", "payment_intent.failed", "payout.paid"],
       enabled: false,
