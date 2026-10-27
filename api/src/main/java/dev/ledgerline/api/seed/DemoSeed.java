@@ -118,22 +118,46 @@ final class DemoSeed {
     }
 
     void clearDoneMarker() {
+        deleteMarker(doneMarker());
+    }
+
+    static void deleteMarker(Path marker) {
         try {
-            Files.deleteIfExists(doneMarker());
+            Files.deleteIfExists(marker);
         } catch (IOException failure) {
-            throw new SeedException("cannot clear the seed marker " + doneMarker(), failure);
+            throw new SeedException("cannot clear the seed marker " + marker, failure);
         }
     }
 
+    /**
+     * Writes the marker with this run's identity: the epoch seconds at which the container's first
+     * process started (issue #184). The compose healthcheck compares the content with {@code
+     * /proc/1}'s creation time, so a {@code seed.done} left by an earlier run on the bind-mounted
+     * {@code loadtest/build/seed} directory can never make a new {@code docker compose up --wait}
+     * report the seed healthy before this run has finished.
+     */
     void markDone() {
+        writeMarker(doneMarker(), runId(Path.of("/proc/1")));
+    }
+
+    static void writeMarker(Path marker, String runId) {
         try {
-            Path marker = doneMarker();
             if (marker.getParent() != null) {
                 Files.createDirectories(marker.getParent());
             }
-            Files.writeString(marker, "done\n", StandardCharsets.UTF_8);
+            Files.writeString(marker, runId + "\n", StandardCharsets.UTF_8);
         } catch (IOException failure) {
-            throw new SeedException("cannot write the seed marker " + doneMarker(), failure);
+            throw new SeedException("cannot write the seed marker " + marker, failure);
+        }
+    }
+
+    /** The whole-second creation time of the given process file, as {@code stat -c %Y} reports it. */
+    static String runId(Path containerProcess) {
+        try {
+            return Long.toString(Files.getLastModifiedTime(containerProcess).toMillis() / 1000);
+        } catch (IOException failure) {
+            throw new SeedException("cannot read the seed container's start time from "
+                    + containerProcess, failure);
         }
     }
 
