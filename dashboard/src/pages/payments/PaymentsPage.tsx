@@ -47,6 +47,12 @@ export function PaymentsPage() {
   const intents = useQuery({
     queryKey: ["payment-intents", { cursor, status, currency, createdFromInstant, createdToInstant, search }],
     placeholderData: keepPreviousData,
+    // The default created-to comes from the API clock (K49), which resolves a moment after the
+    // session does. Fetching before it is known would request the same page twice — once without
+    // the filter and once with it — and `keepPreviousData` would show the first answer while the
+    // second request is in flight, leaving the pager disabled and dropping a click that lands in
+    // between. Waiting for the clock keeps one request per page and one settled state per filter.
+    enabled: clock.now !== null,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/v1/payment_intents", {
         params: {

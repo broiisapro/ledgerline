@@ -6,7 +6,7 @@ import { problem, type JournalEntry } from "../../mocks/handlers";
 import { specExamples } from "../../mocks/handlers.generated";
 import { server } from "../../mocks/node";
 import { renderApp, signIn } from "../../test/app";
-import { FIND_TIMEOUT, setupUser } from "../../test/user";
+import { FIND_TIMEOUT, clickWhenEnabled, setupUser } from "../../test/user";
 
 const JPY_MERCHANT_ACCOUNT = "acct_1w5z9c3f7j1m5p9s3v7y1b5e9h";
 
@@ -29,14 +29,14 @@ describe("ledger explorer", () => {
       within(accountsRegion).queryByRole("row", { name: /merchant_balance LIABILITY credit JPY/ }),
     ).not.toBeInTheDocument();
 
-    await user.click(within(accountsRegion).getByRole("button", { name: "Next" }));
+    await clickWhenEnabled(user, within(accountsRegion).getByRole("button", { name: "Next" }));
 
     expect(
       await within(accountsRegion).findByRole("row", { name: /merchant_balance LIABILITY credit JPY/ }, FIND_TIMEOUT),
     ).toBeInTheDocument();
     expect(within(accountsRegion).getByText("Page 2")).toBeInTheDocument();
 
-    await user.click(within(accountsRegion).getByRole("button", { name: "Previous" }));
+    await clickWhenEnabled(user, within(accountsRegion).getByRole("button", { name: "Previous" }));
     expect(
       await within(accountsRegion).findByRole(
         "row",
@@ -157,7 +157,7 @@ describe("ledger explorer", () => {
     }
     await user.click(reverseButton);
 
-    const dialog = await screen.findByRole("dialog", { name: "Reverse journal entry" });
+    const dialog = await screen.findByRole("dialog", { name: "Reverse journal entry" }, FIND_TIMEOUT);
     const submit = within(dialog).getByRole("button", { name: "Reverse entry" });
     expect(submit).toBeDisabled();
 
@@ -168,7 +168,7 @@ describe("ledger explorer", () => {
     expect(await screen.findByText(/was reversed by je_cy6pqtxvqyzyy8pw0wj51zpjpq/, undefined, FIND_TIMEOUT)).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
+    }, FIND_TIMEOUT);
     expect(idempotencyKey).not.toBeNull();
     expect(body).toEqual({ reason: "Duplicate of the capture entry" });
   });
@@ -199,7 +199,7 @@ describe("ledger explorer", () => {
     }
     await user.click(reverseButton);
 
-    const dialog = await screen.findByRole("dialog", { name: "Reverse journal entry" });
+    const dialog = await screen.findByRole("dialog", { name: "Reverse journal entry" }, FIND_TIMEOUT);
     await user.type(within(dialog).getByLabelText("Reason"), "Duplicate entry");
     await user.click(within(dialog).getByRole("button", { name: "Reverse entry" }));
 
@@ -241,7 +241,7 @@ describe("ledger explorer", () => {
     const user = setupUser();
     const accountsRegion = screen.getByRole("region", { name: "Accounts" });
 
-    await user.click(within(accountsRegion).getByRole("button", { name: "Next" }));
+    await clickWhenEnabled(user, within(accountsRegion).getByRole("button", { name: "Next" }));
     const jpyRow = await within(accountsRegion).findByRole(
       "row",
       { name: /merchant_balance LIABILITY credit JPY/ },

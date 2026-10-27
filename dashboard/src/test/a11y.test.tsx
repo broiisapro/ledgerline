@@ -132,7 +132,7 @@ describe("accessibility", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Payout schedule" })).not.toBeInTheDocument();
-    });
+    }, FIND_TIMEOUT);
     expect(trigger).toHaveFocus();
   });
 

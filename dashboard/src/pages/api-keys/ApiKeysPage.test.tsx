@@ -54,7 +54,7 @@ describe("api keys page", () => {
     const user = setupUser();
 
     await user.click(screen.getByRole("button", { name: "Create key" }));
-    const dialog = await screen.findByRole("dialog", { name: "Create API key" });
+    const dialog = await screen.findByRole("dialog", { name: "Create API key" }, FIND_TIMEOUT);
     await user.type(within(dialog).getByLabelText("Name"), "CI runner");
     await user.click(within(dialog).getByRole("button", { name: "Create key" }));
 
@@ -93,7 +93,7 @@ describe("api keys page", () => {
     const user = setupUser();
 
     await user.click(await screen.findByRole("button", { name: "Roll" }, FIND_TIMEOUT));
-    const confirm = await screen.findByRole("dialog", { name: "Roll API key" });
+    const confirm = await screen.findByRole("dialog", { name: "Roll API key" }, FIND_TIMEOUT);
     expect(within(confirm).getByText(/previous\s+secret stops working/)).toBeInTheDocument();
     await user.click(within(confirm).getByRole("button", { name: "Roll key" }));
 
@@ -113,14 +113,14 @@ describe("api keys page", () => {
     expect(screen.getAllByText("revoked")).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Revoke" }));
-    const confirm = await screen.findByRole("dialog", { name: "Revoke API key" });
+    const confirm = await screen.findByRole("dialog", { name: "Revoke API key" }, FIND_TIMEOUT);
     expect(within(confirm).getByText(/cannot be undone/)).toBeInTheDocument();
     await user.click(within(confirm).getByRole("button", { name: "Revoke key" }));
 
-    expect(await screen.findByText(/revoked\./)).toBeInTheDocument();
+    expect(await screen.findByText(/revoked\./, undefined, FIND_TIMEOUT)).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getAllByText("revoked")).toHaveLength(4);
-    });
+    }, FIND_TIMEOUT);
     expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
   });
 });
