@@ -123,9 +123,9 @@ with `@Order(MAX_VALUE)`) and parses the spec itself, so an operation added to t
 contract-validated exchange fails the build. It prints the coverage table
 `CONTRACT COVERAGE: <covered>/<total> operations, <n> validated exchanges` with a per-operation count,
 and it fails if a validated exchange matches no documented operation, which keeps the registry and
-the spec from silently diverging. Against the committed contract it currently reports 58/58
-operations covered. The check reads what the suite actually did; a hand-maintained list cannot go
-stale.
+the spec from silently diverging. Against the committed contract on `main` it prints
+`CONTRACT COVERAGE: 60/60 operations, 173 validated exchanges`. The check reads what the suite
+actually did; a hand-maintained list cannot go stale.
 
 The same contract is checked at the edges of CI's `openapi` job: Redocly lints the document with zero
 errors, `openapi-typescript` regenerates `dashboard/src/api/schema.d.ts` and a diff fails the job, and
