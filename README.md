@@ -1,5 +1,7 @@
 ![The Ledgerline dashboard: a payment from intent to settled payout](assets/readme/ledgerline-demo.gif)
 
+The [proof clip](assets/readme/ledgerline-proof.gif) shows the million-operation property tier printing its `PROPERTY RUN` line and the `TransferRaceIT` race suite passing against PostgreSQL.
+
 # Ledgerline
 
 Ledgerline is a double-entry ledger and payments API built the way fintech infrastructure teams
