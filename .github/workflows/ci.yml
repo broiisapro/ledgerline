@@ -12,8 +12,8 @@ name: ci
 #             ledger-core/, db/, api/, processor-sim/, loadtest/, openapi/, docker/
 #             (the roles script the integration tests mount), .github/
 #   dashboard dashboard/, tools/, package.json, pnpm-*, openapi/, .github/
-#   openapi   openapi/, dashboard/src/api/, db/, build-logic/, redocly.yaml, .github/ (its jOOQ
-#             drift step only when db/ or build-logic/ changed)
+#   openapi   openapi/, dashboard/src/api/, dashboard/src/mocks/, db/, build-logic/,
+#             redocly.yaml, .github/ (its jOOQ drift step only when db/ or build-logic/ changed)
 #   attribution always runs.
 #   secrets   always runs (no path filter); it scans the PR's commits with gitleaks.
 #
@@ -73,7 +73,7 @@ jobs:
           if matches '^(dashboard|tools)/|^package\.json$|^pnpm-|^openapi/|^\.github/'; then
             dashboard=true
           else dashboard=false; fi
-          if matches '^(openapi|build-logic)/|^dashboard/src/api/|^db/|^redocly\.yaml$|^\.github/'; then
+          if matches '^(openapi|build-logic)/|^dashboard/src/(api|mocks)/|^db/|^redocly\.yaml$|^\.github/'; then
             openapi=true
           else openapi=false; fi
           if matches '^(db|build-logic)/'; then
@@ -229,7 +229,7 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - name: Lint the contract and check the generated types for drift
+      - name: Lint the contract and check the generated types and mocks for drift
         shell: bash
         run: |
           set -euo pipefail
@@ -239,7 +239,12 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm openapi:lint
           pnpm openapi:types
-          git diff --exit-code dashboard/src/api/schema.d.ts
+          pnpm -C dashboard mocks:generate
+          git diff --exit-code \
+            dashboard/src/api/schema.d.ts \
+            dashboard/src/api/enums.generated.ts \
+            dashboard/src/api/currency-exponents.generated.ts \
+            dashboard/src/mocks/handlers.generated.ts
       - name: Regenerate the jOOQ classes and fail on drift
         if: needs.changes.outputs.jooq == 'true'
         shell: bash
