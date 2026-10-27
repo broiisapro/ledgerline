@@ -188,8 +188,9 @@ reproduces it now, because funding cannot succeed without a valid key.
 The Wave 3 audit's 1.26 % was the third class, and it was a test-side problem. The seeded load
 accounts start at zero with a 1e9 overdraft, and `POST /v1/ledger/transfers` credits the
 `to_account`, so a profile that starts after a fuzz run shared its merchant and drove accounts to
-their limit rejects every transfer into a drained account with `422 insufficient_funds`. Reproducing that state with thirteen drained accounts
-made the short profile print the 422 class above; the same missing headroom is what the audit
+their limit rejects every transfer into a drained account with `422 insufficient_funds`.
+Reproducing that state with thirteen drained accounts made the short profile print the 422 class
+above; the same missing headroom is what the audit
 measured. `TransferSimulation` and `HotAccountSimulation` now top up every seeded account through
 balanced `OPENING` entries in `before()` — one entry per 99 accounts plus the merchant's
 `merchant_balance` liability, which keeps every entry within the 100-posting limit and the trial
