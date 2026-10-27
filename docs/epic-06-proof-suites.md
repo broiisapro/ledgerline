@@ -135,9 +135,11 @@ validator enforces.
 **Schemathesis (FR-1.27).** `scripts/schemathesis.sh` starts the pinned image
 `schemathesis/schemathesis:4.31.1@sha256:e6d34d7d…` against the running compose API (default
 `http://host.docker.internal:${LEDGERLINE_API_PORT}`, so the container reaches the host-published
-port). It authenticates with the seed merchant's bearer key, resolved from
-`LEDGERLINE_SCHEMATHESIS_API_KEY`, then `loadtest/build/seed/api-key.txt`, then the seed service log,
-and passes the committed spec and a `schemathesis.toml` into the container read-only. The checks are
+port). It fuzzes with its own throwaway merchant: unless `LEDGERLINE_SCHEMATHESIS_API_KEY` names a
+key to reuse, the script provisions a fresh merchant through the compose `seed` service's
+`provision` mode (the smoke check's path) and reads the `SEED RESULT:` line, so the run can never
+spend the load test's accounts or change its balances. The committed spec and a
+`schemathesis.toml` are passed into the container read-only. The checks are
 exactly `not_a_server_error` and `response_schema_conformance`: any 5xx fails, and any response body
 that does not match the operation's documented schema fails. A hook in
 `scripts/schemathesis/schemathesis_hooks.py` runs `before_call` and attaches a fresh `ik_<32 hex>` idempotency key
@@ -185,17 +187,16 @@ reproduces it now, because funding cannot succeed without a valid key.
 
 The Wave 3 audit's 1.26 % was the third class, and it was a test-side problem. The seeded load
 accounts start at zero with a 1e9 overdraft, and `POST /v1/ledger/transfers` credits the
-`to_account`, so a profile that starts after Schemathesis has driven accounts to their limit (the
-fuzz script resolves the same `loadtest/build/seed/api-key.txt`) rejects every transfer into a
-drained account with `422 insufficient_funds`. Reproducing that state with thirteen drained accounts
+`to_account`, so a profile that starts after a fuzz run shared its merchant and drove accounts to
+their limit rejects every transfer into a drained account with `422 insufficient_funds`. Reproducing that state with thirteen drained accounts
 made the short profile print the 422 class above; the same missing headroom is what the audit
 measured. `TransferSimulation` and `HotAccountSimulation` now top up every seeded account through
 balanced `OPENING` entries in `before()` — one entry per 99 accounts plus the merchant's
 `merchant_balance` liability, which keeps every entry within the 100-posting limit and the trial
 balance at zero — outside the injection window. The measured profile therefore cannot be turned into
 a tour of the funds guard by an earlier run. `LEDGERLINE_LOAD_FUNDING=off` keeps the old behaviour for
-a deliberate error-path test. The fuzz script should still use a merchant of its own; that belongs to
-the script's owner and is recorded as a follow-up.
+a deliberate error-path test. The fuzz script now provisions a merchant of its own (Wave 5,
+#192), so an earlier fuzz run can no longer touch the accounts this profile uses.
 
 `conflict_retries_per_sec` is now the API's number, not the client's. The filter retries conflicts
 server-side (K12), so counting 409/503 answers measures exhausted retries, not retries — the Wave 3
@@ -286,10 +287,10 @@ project name and the same pinned images as the rest of the project.
   of the machine is a separate, larger decision.
 - **A busy-machine run is labelled.** Every run prints the machine's load average, and the docs say
   which numbers are configuration evidence and which are the published measurement.
-- **Fund the accounts; do not trust the previous run.** The load merchant is also the fuzz run's
-  tenant by default, so the profile's starting balances are not under the load test's control. A
-  balanced opening entry in `before()` restores headroom without touching the measured window or the
-  books; a dedicated fuzz merchant is the cleaner long-term fix.
+- **Fund the accounts; do not trust the previous run.** A profile's starting balances are not under
+  the test's control: the load merchant's accounts persist across runs. A balanced opening entry in
+  `before()` restores headroom without touching the measured window or the books, and the dedicated
+  fuzz merchant (#192) removes the cross-tier case entirely.
 
 ## Interfaces for future epics
 
@@ -336,9 +337,8 @@ project name and the same pinned images as the rest of the project.
   is a floor check, not a measurement. The configuration evidence (pool waits, GC pauses, CPU quotas)
   is in this document; `errors.json` and the `LOAD ERRORS` line are what make a future failure
   self-describing.
-- **The fuzz script shares the load merchant.** `scripts/schemathesis.sh` resolves the seeded load
-  key before the seed log, so a fuzz run can drain the accounts the load profile uses. The
-  simulation's top-up makes the profile robust; a dedicated fuzz merchant is a follow-up for the
-  script's owner.
+- **The fuzz merchant comes from the compose seed service.** `scripts/schemathesis.sh` provisions
+  its merchant through `docker compose run seed`, so it needs a running compose stack; a
+  deployment outside compose must pass `LEDGERLINE_SCHEMATHESIS_API_KEY` explicitly.
 - **Phase 2 scenarios** (multiple concurrency strategies, broker kill, event-sourced rebuild) are out
   of scope; the harnesses above are the Phase 1 evidence.
