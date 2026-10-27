@@ -7,7 +7,7 @@ import { FOOTER_TEXT } from "../../components/AppLayout";
 import { server } from "../../mocks/node";
 import { navItems, pages } from "../../router/pages";
 import { renderApp, signIn } from "../../test/app";
-import { FIND_TIMEOUT, setupUser } from "../../test/user";
+import { FIND_TIMEOUT, clickWhenEnabled, setupUser } from "../../test/user";
 
 /** A browser clock 30 days behind the mock API's simulated clock (2026-10-17T14:03:21Z). */
 const BROWSER_NOW = new Date("2026-09-17T10:00:00Z");
@@ -61,7 +61,7 @@ describe("AppLayout and routing", () => {
     }
 
     await setupUser().click(within(nav).getByRole("link", { name: "Ledger explorer" }));
-    expect(await screen.findByRole("heading", { name: "Ledger explorer" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Ledger explorer" }, FIND_TIMEOUT)).toBeInTheDocument();
     expect(screen.getByText(FOOTER_TEXT)).toBeInTheDocument();
   });
 });
@@ -84,7 +84,7 @@ describe("payments list", () => {
     const user = setupUser();
 
     await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
-    await user.click(screen.getByRole("button", { name: "Next" }));
+    await clickWhenEnabled(user, screen.getByRole("button", { name: "Next" }));
 
     const jpyRow = await screen.findByRole("row", { name: /pi_x5ey3x2r1vxpf1drv6v6aftnx4/ }, FIND_TIMEOUT);
     expect(within(jpyRow).getByText(/88,000/)).toBeInTheDocument();
@@ -93,9 +93,39 @@ describe("payments list", () => {
     expect(screen.getByText("Page 2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "Previous" }));
+    await clickWhenEnabled(user, screen.getByRole("button", { name: "Previous" }));
     expect(await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT)).toBeInTheDocument();
     expect(screen.getByText("Page 1")).toBeInTheDocument();
+  });
+
+  /**
+   * K55 regression. The default created-to is the end of the API's simulated business day (K49),
+   * which arrives after the session does. The list used to fetch its first page once before that
+   * default was known and again once it arrived; `keepPreviousData` kept the first answer on
+   * screen while the second request was in flight, so the pager was disabled at the very moment a
+   * test could see rows. A click that landed in that window did nothing (user-event ignores a
+   * disabled button), and the next page never came. One request per page, with final filters.
+   */
+  it("loads the first page once the API clock has fixed the created-to default", async () => {
+    const listRequests: string[] = [];
+    const listener = ({ request }: { request: Request }): void => {
+      const url = new URL(request.url);
+      if (url.pathname === "/v1/payment_intents") {
+        listRequests.push(url.search);
+      }
+    };
+    server.events.on("request:start", listener);
+    try {
+      renderApp("/payments");
+      await signIn();
+
+      await screen.findByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ }, FIND_TIMEOUT);
+    } finally {
+      server.events.removeListener("request:start", listener);
+    }
+
+    expect(listRequests).toHaveLength(1);
+    expect(new URLSearchParams(listRequests[0]).get("created_to")).toBe(endOfUtcDay(API_NOW).toISOString());
   });
 
   it("links each row to the payment detail timeline", async () => {
@@ -122,7 +152,7 @@ describe("payments list", () => {
     await user.selectOptions(screen.getByLabelText("Status"), "succeeded");
     await waitFor(() => {
       expect(screen.queryByRole("row", { name: /pi_gqjynq1k05j6qnnren7z29yr4b/ })).not.toBeInTheDocument();
-    });
+    }, FIND_TIMEOUT);
     expect(screen.getByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ })).toBeInTheDocument();
     expect(screen.getByText("Page 1")).toBeInTheDocument();
 
@@ -130,7 +160,7 @@ describe("payments list", () => {
     expect(screen.getByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole("row", { name: /pi_tk70ze99cwj132w1jws193rpye/ })).not.toBeInTheDocument();
-    });
+    }, FIND_TIMEOUT);
 
     await user.selectOptions(screen.getByLabelText("Status"), "failed");
     expect(await screen.findByText("No payment intents match these filters.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
@@ -147,7 +177,7 @@ describe("payments list", () => {
     await user.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => {
       expect(screen.queryByRole("row", { name: /pi_12cn5n7129d5cck25fqxdzjrzw/ })).not.toBeInTheDocument();
-    });
+    }, FIND_TIMEOUT);
     expect(screen.getByRole("row", { name: /pi_4hb5n45x6xyrmm60dcyg3tz5n6/ })).toBeInTheDocument();
     expect(screen.getByText("Page 1")).toBeInTheDocument();
 
