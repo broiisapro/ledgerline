@@ -41,8 +41,9 @@ public class ApiKeyUsageRecorder {
     static final Duration MIN_WRITE_INTERVAL = Duration.ofMinutes(1);
 
     /**
-     * Pruning only starts above this many tracked keys, so the common case stays one map read and
-     * the map is never larger than the keys used in the last minute plus current traffic.
+     * Pruning starts only above this many tracked keys, so the common case stays one map read per
+     * request. A busy instance with many keys drops the entries that no longer suppress anything,
+     * which bounds the map by the keys active in the last minute plus the current burst.
      */
     private static final int PRUNE_THRESHOLD = 1_024;
 
