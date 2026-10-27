@@ -5,16 +5,18 @@
 # `response_schema_conformance` failure, so the nightly job and the DoD command both fail on a
 # regression instead of printing a report nobody reads.
 #
-# Prerequisites (Wave 3 seed, agent-b's #126): a composed stack with the demo merchant seeded.
-# The bearer key is read from LEDGERLINE_SCHEMATHESIS_API_KEY, then the seed's key file
-# (loadtest/build/seed/api-key.txt), then the seed service log.
+# Prerequisites: a composed stack with the demo merchant seeded. The fuzz run provisions its own
+# throwaway merchant through the compose `seed` service's `provision` mode (the way the smoke check
+# does), so it never touches the load-test merchant's accounts or balances. Set
+# LEDGERLINE_SCHEMATHESIS_API_KEY to reuse a merchant instead of provisioning one.
 #
 #   docker compose up -d --build --wait
 #   ./scripts/schemathesis.sh
 #
-# Overrides: LEDGERLINE_SCHEMATHESIS_BASE_URL (default http://host.docker.internal:$LEDGERLINE_API_PORT),
+# Overrides: LEDGERLINE_SCHEMATHESIS_API_KEY (use this bearer key instead of provisioning),
+# LEDGERLINE_SCHEMATHESIS_BASE_URL (default http://host.docker.internal:$LEDGERLINE_API_PORT),
 # SCHEMATHESIS_MAX_EXAMPLES (default 25), SCHEMATHESIS_SEED (default 42),
-# COMPOSE_PROJECT_NAME (default ledgerline) for the log fallback.
+# LEDGERLINE_COMPOSE_PROJECT / COMPOSE_PROJECT_NAME (default ledgerline) for the seed service.
 
 set -euo pipefail
 
@@ -25,19 +27,42 @@ image="schemathesis/schemathesis:4.31.1@sha256:e6d34d7defc8c8a5c7a684255648a43b1
 base_url="${LEDGERLINE_SCHEMATHESIS_BASE_URL:-http://host.docker.internal:${LEDGERLINE_API_PORT:-8080}}"
 max_examples="${SCHEMATHESIS_MAX_EXAMPLES:-25}"
 seed="${SCHEMATHESIS_SEED:-42}"
+project="${LEDGERLINE_COMPOSE_PROJECT:-${COMPOSE_PROJECT_NAME:-ledgerline}}"
 
-api_key="${LEDGERLINE_SCHEMATHESIS_API_KEY:-${LEDGERLINE_LOAD_API_KEY:-}}"
-if [[ -z "${api_key}" && -s loadtest/build/seed/api-key.txt ]]; then
-  api_key="$(grep -Eo 'sk_test_[A-Za-z0-9]+' loadtest/build/seed/api-key.txt | head -1 || true)"
-fi
-if [[ -z "${api_key}" ]]; then
-  project="${COMPOSE_PROJECT_NAME:-ledgerline}"
-  api_key="$(docker compose -p "${project}" logs --no-log-prefix seed 2>/dev/null \
-    | grep -Eo 'sk_test_[A-Za-z0-9]+' | tail -1 || true)"
-fi
-if [[ -z "${api_key}" ]]; then
-  echo "schemathesis: no seed API key (set LEDGERLINE_SCHEMATHESIS_API_KEY or run the seed)" >&2
-  exit 1
+# Provisions a fresh throwaway merchant and echoes its bearer key. The provision mode prints one
+# `SEED RESULT: {...}` line; the key is the `sk_test_…` token every result carries.
+provision_merchant() {
+  local email password output result
+  email="fuzz+$(date +%s)-$(openssl rand -hex 4)@ledgerline.test"
+  password="fuzz-$(openssl rand -hex 16)"
+  if ! output="$(docker compose -p "${project}" run --rm --no-deps -T \
+      -e "LEDGERLINE_SEED_MODE=provision" \
+      -e "LEDGERLINE_SEED_EMAIL=${email}" \
+      -e "LEDGERLINE_SEED_PASSWORD=${password}" \
+      seed 2>&1)"; then
+    echo "schemathesis: cannot provision a fuzz merchant through the compose seed service" >&2
+    echo "${output}" | tail -20 >&2
+    echo "schemathesis: is the stack up? (docker compose -p ${project} up -d --build --wait)" >&2
+    return 1
+  fi
+  result="$(printf '%s\n' "${output}" | grep '^SEED RESULT: ' | tail -1 || true)"
+  if [[ -z "${result}" ]]; then
+    echo "schemathesis: the seed printed no merchant: ${output: -1000}" >&2
+    return 1
+  fi
+  printf '%s\n' "${result}" | grep -Eo 'sk_test_[A-Za-z0-9]+' | head -1
+}
+
+if [[ -n "${LEDGERLINE_SCHEMATHESIS_API_KEY:-}" ]]; then
+  api_key="${LEDGERLINE_SCHEMATHESIS_API_KEY}"
+  echo "schemathesis: using LEDGERLINE_SCHEMATHESIS_API_KEY"
+else
+  api_key="$(provision_merchant)"
+  if [[ -z "${api_key}" ]]; then
+    echo "schemathesis: the fuzz merchant's API key was not printed" >&2
+    exit 1
+  fi
+  echo "schemathesis: provisioned a dedicated fuzz merchant in project ${project}"
 fi
 
 reports_dir="loadtest/build/reports/schemathesis"
