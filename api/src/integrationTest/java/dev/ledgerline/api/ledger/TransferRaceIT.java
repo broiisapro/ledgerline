@@ -33,6 +33,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,14 +42,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The lost-update / double-spend race of FR-1.26:
- * {@code hundredThreadsConserveMoneyAndNeverOverdraw}. One hundred threads run two hundred
- * transfers each among ten accounts, two of them deliberately hot, against real PostgreSQL.
+ * {@code hundredThreadsConserveMoneyAndNeverOverdraw}. A forced interleaving first, then one hundred
+ * threads running two hundred transfers each among ten accounts, two of them deliberately hot,
+ * against real PostgreSQL.
+ *
+ * <p>The forced interleaving is what makes the classic bug detectable every time (decision K54): a
+ * {@link ProjectionWriteSeam} holds the first two writers that touch one account after both have
+ * read its projection and before either writes, so the two transactions provably carry the same
+ * {@code version} into the conditional update. The hot account holds exactly one transfer's worth
+ * more than a single transfer spends, so exactly one of the two may commit; the loser must come
+ * back through the retry policy, re-read the reduced balance and be rejected. Removing the
+ * {@code AND version = ?} predicate lets both commit and fails at that assertion on every run.
  *
  * <p>The assertions are invariants, not success counts: money is conserved per currency, no
  * account's available balance ever ends below its limit, each success committed exactly one entry,
- * and every projection row equals the sums recomputed from the raw postings. Removing the
- * {@code AND version = ?} predicate from the projection update makes the guard's stale reads count
- * twice and fails the no-overdraw assertion, which is the classic bug this test exists to catch.
+ * and every projection row equals the sums recomputed from the raw postings.
  */
 class TransferRaceIT extends PostgresIT {
 
@@ -85,8 +94,9 @@ class TransferRaceIT extends PostgresIT {
     void hundredThreadsConserveMoneyAndNeverOverdraw() throws Exception {
         MerchantId merchant = ids.merchantId();
         jdbc.update("INSERT INTO merchants (id, name) VALUES (?, ?)", merchant.value(), "transfer race");
+        ForcedInterleaving interleaving = new ForcedInterleaving();
         JooqLedgerService ledger = new JooqLedgerService(dsl, writer, Clock.systemUTC(), retryPolicy,
-                transactions, ids, metrics).forMerchant(merchant);
+                transactions, ids, metrics, interleaving, null).forMerchant(merchant);
 
         List<AccountId> accounts = new ArrayList<>();
         List<Long> funding = new ArrayList<>();
@@ -106,6 +116,9 @@ class TransferRaceIT extends PostgresIT {
         fundingPostings.add(new PostingRequest(opening.id(), -FUNDED_TOTAL, CAD, Layer.POSTED));
         assertInstanceOf(PostResult.Posted.class,
                 ledger.post(new EntryRequest(EntryType.OPENING, "race funding", fundingPostings)));
+
+        EntryId forced = assertTwoWritersCannotBothSpendTheSameBalance(ledger, interleaving,
+                accounts.getFirst(), accounts.get(1));
 
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
         CountDownLatch start = new CountDownLatch(1);
@@ -139,8 +152,10 @@ class TransferRaceIT extends PostgresIT {
                 "every transfer either committed, was rejected by the guard, or lost the retry race");
         assertTrue(successes > 0, "at least some transfers must commit");
         assertTrue(insufficient > 0, "the guard must reject transfers once the hot accounts are drained");
-        assertEquals(successes, new HashSet<>(committedEntries).size(), "each success has exactly one entry");
-        assertEquals(successes, jdbc.queryForObject("select count(*) from journal_entries where merchant_id = ? "
+        committedEntries.add(forced);
+        assertEquals(successes + 1, new HashSet<>(committedEntries).size(),
+                "each success, including the forced interleaving's one, has exactly one entry");
+        assertEquals(successes + 1, jdbc.queryForObject("select count(*) from journal_entries where merchant_id = ? "
                 + "and type = 'TRANSFER'", Integer.class, merchant.value()));
 
         List<Map<String, Object>> projections = jdbc.queryForList(
@@ -182,6 +197,58 @@ class TransferRaceIT extends PostgresIT {
         assertEquals(ACCOUNTS + 1, projections.size(), "every account of the merchant has a projection row");
         assertEquals(0L, allAccountsPosted, "the books balance: every posting has an equal and opposite posting");
         assertEquals(FUNDED_TOTAL, transferAccountsPosted, "money is conserved across the ten accounts");
+    }
+
+    /**
+     * The deterministic lost update of FR-1.17. The source holds {@link #HOT_FUNDING} (1000) and
+     * each transfer spends 800: either alone leaves 200, both together would leave -600. Both
+     * writers read the same projection version (the seam guarantees it), so with the predicate one
+     * wins and the other is retried into {@code INSUFFICIENT_FUNDS}; without it both commit.
+     *
+     * @return the id of the one entry that committed
+     */
+    private static EntryId assertTwoWritersCannotBothSpendTheSameBalance(JooqLedgerService ledger,
+            ForcedInterleaving interleaving, AccountId source, AccountId target) throws Exception {
+        interleaving.arm(source);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<PostResult>> futures = new ArrayList<>();
+            for (int writer = 0; writer < 2; writer++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return ledger.post(new EntryRequest(EntryType.TRANSFER, "forced interleaving", List.of(
+                            new PostingRequest(target, 800, CAD, Layer.POSTED),
+                            new PostingRequest(source, -800, CAD, Layer.POSTED))));
+                }));
+            }
+            start.countDown();
+            List<String> outcomes = new ArrayList<>();
+            EntryId committed = null;
+            for (Future<PostResult> future : futures) {
+                PostResult result = future.get(2, TimeUnit.MINUTES);
+                if (result instanceof PostResult.Posted posted) {
+                    outcomes.add("posted");
+                    committed = posted.entry().id();
+                } else if (result instanceof PostResult.Rejected rejected) {
+                    outcomes.add("rejected:" + rejected.code());
+                } else {
+                    outcomes.add(String.valueOf(result));
+                }
+            }
+
+            assertEquals(1, outcomes.stream().filter("posted"::equals).count(),
+                    "two writers that read the same version must not both commit: " + outcomes);
+            assertEquals(1, outcomes.stream().filter(("rejected:" + RejectionCode.INSUFFICIENT_FUNDS)::equals)
+                    .count(), "the loser re-reads the reduced balance and is rejected: " + outcomes);
+            assertEquals(HOT_FUNDING - 800, ledger.balances(source).posted(),
+                    "the source keeps exactly one transfer's worth");
+            return committed;
+        } finally {
+            interleaving.disarm();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS), "the interleaving threads must stop");
+        }
     }
 
     private static ThreadOutcome runTransfers(JooqLedgerService ledger, List<AccountId> accounts) {
@@ -230,5 +297,46 @@ class TransferRaceIT extends PostgresIT {
         private final List<String> unexpected = new ArrayList<>();
         private int insufficient;
         private int conflicts;
+    }
+
+    /**
+     * The test side of {@link ProjectionWriteSeam}: the first two writers that touch the armed
+     * account stop after their read and wait until both have arrived, so both carry the same
+     * {@code account_balances.version} into the conditional update. Every later writer passes
+     * straight through, and {@link #disarm()} makes the hook inert for the stress phase.
+     */
+    private static final class ForcedInterleaving implements ProjectionWriteSeam {
+
+        private final AtomicReference<AccountId> watched = new AtomicReference<>();
+        private final AtomicInteger arrivals = new AtomicInteger();
+        private final CountDownLatch bothRead = new CountDownLatch(2);
+
+        void arm(AccountId account) {
+            watched.set(account);
+            arrivals.set(0);
+        }
+
+        void disarm() {
+            watched.set(null);
+        }
+
+        @Override
+        public void afterProjectionRead(List<AccountId> accounts) {
+            AccountId account = watched.get();
+            if (account == null || !accounts.contains(account) || arrivals.getAndIncrement() >= 2) {
+                return;
+            }
+            bothRead.countDown();
+            try {
+                if (!bothRead.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException(
+                            "only one writer reached the projection seam; the forced interleaving needs two");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while forcing the lost-update interleaving",
+                        interrupted);
+            }
+        }
     }
 }
