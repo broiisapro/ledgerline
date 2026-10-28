@@ -66,7 +66,7 @@ recomputed, so the file stays internally consistent but disagrees with the ledge
 
 **HTTP app.** `SimHttpApp` serves the engine under `/sim/v1` with snake_case JSON: idempotent
 `POST`s (the `Idempotency-Key` header is required), lookups by reference and by key, the event feed,
-settlement CSVs (`text/csv;charset=UTF-8`), runtime fault controls and a clock advance. A
+settlement CSVs (`text/csv;charset=UTF-8`), runtime fault controls, a clock read and a clock advance. A
 timeout-injected call holds the response for `delays.timeout-hold-ms` on a virtual thread and then
 answers with the true outcome; an injected 5xx answers `500` immediately. Both leave the operation
 recorded and resolvable.
@@ -148,6 +148,7 @@ Decline and failure codes: `test_mode_only`, `do_not_honor`, `charge_not_found`,
 | `GET /sim/v1/events?after=&limit=` | `{events: [{id, type, occurred_at, data}], next_cursor}` |
 | `GET /sim/v1/settlements/{yyyy-mm-dd}.csv` | `text/csv;charset=UTF-8` |
 | `GET/PUT /sim/v1/faults` | the contract's `FaultInjection` shape plus `payout_failure_rate` |
+| `GET /sim/v1/clock` | `{now}`; the API reads it at startup to bring the simulator forward to the restored demo instant (never backwards) |
 | `POST /sim/v1/clock/advance` | body `{duration_seconds}` (1..31536000); answers `{now, advanced_seconds}` |
 
 Event types: `dispute.opened`, `dispute.won`, `dispute.lost`, `payout.paid`, `payout.failed`.

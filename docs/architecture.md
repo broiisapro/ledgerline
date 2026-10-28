@@ -14,7 +14,7 @@ Ledgerline is a double-entry ledger and payments API with a merchant dashboard, 
 | `ledger-core` | Pure Java domain: `Money`, `CurrencyCode` + exponent table, `AccountType`/`NormalSide`, `Layer`, `EntryType`, `EntryRequest`/`PostingRequest`, `EntryValidator`, `BalanceMath`, `FeeCalculator`, `FxMath`, `PaymentIntentStateMachine`, the `LedgerService` port, `InMemoryLedger` reference model, test fixtures | JDK only |
 | `db` | Flyway SQL migrations, roles, grants, triggers; committed jOOQ classes (`dev.ledgerline.db.jooq`); `jooqCodegen` task (Testcontainers + Flyway) | Flyway, jOOQ |
 | `processor-sim` | `ProcessorEngine` (charges, refunds, disputes, payouts, deterministic fault injection, settlement CSV); `SimHttpApp` on port 8081; `test-cards.yaml` | `ledger-core` (Money, CurrencyCode) |
-| `api` | Spring Boot app: HTTP, persistence, workers, seed. Packages `dev.ledgerline.api.{ledger,payments,payouts,disputes,processor,idempotency,outbox,webhooks,recon,versioning,auth,web,sim,seed,common}` | `ledger-core`, `db`, `processor-sim` (embedded mode) |
+| `api` | Spring Boot app: HTTP, persistence, workers, seed. Packages `dev.ledgerline.api.{ledger,payments,payouts,disputes,processor,idempotency,outbox,webhooks,recon,versioning,auth,web,sim,seed,common}`; the demo clock lives in `dev.ledgerline.api.sim` (`SimControlService`, `SimulatorControlClient`, `WebhookSinkClockClient`, `DemoClockStore`, `DemoClockRestorer`) | `ledger-core`, `db`, `processor-sim` (embedded mode) |
 | `loadtest` | Gatling simulations, feeders, `summary.json` writer | HTTP only |
 | `openapi/ledgerline.yaml` | Design-first OpenAPI 3.0.3 contract; source of truth for controllers, contract tests, Schemathesis and dashboard types | — |
 | `dashboard` | React SPA; types produced from the spec by `openapi-typescript`; MSW mocks from spec examples | spec |
@@ -57,8 +57,9 @@ seed uses the product's own endpoints, the demo data cannot bypass a single inva
 
 **Demo mode.** `LEDGERLINE_DEMO_MODE=true` (the compose default) enables `/sim-control/*` and the
 Simulator console. The controller is session-only and CSRF-protected; a clock advance moves the
-API's `SimClock` and, in HTTP mode, the simulator's clock, and the seed and smoke check forward the
-same instant to the webhook sink so its five-minute signature tolerance is measured on the
+API's `SimClock` and, in HTTP mode, the simulator's clock; with `LEDGERLINE_DEMO_WEBHOOK_SINK_URL`
+set the API's own advance also forwards the instant to the sink's verification clock, and the seed
+and smoke check forward it too, so the sink's five-minute signature tolerance is measured on the
 simulated clock rather than on wall time. The same flag enables the per-IP mutating-request budget
 and the demo epoch reset: a reset creates a new merchant with its own chart of accounts and
 deterministic first payments, and retires the previous demo login to a `demo+retired-…` address,
@@ -112,11 +113,11 @@ every one of those paths is a `404`.
 
 **Demo resets — a new merchant epoch, never a delete.** The journal is append-only for every role and `TRUNCATE` is forbidden, so "reset demo data" cannot be an `UPDATE`/`DELETE`. A reset provisions a fresh merchant with its own chart of accounts and a small deterministic first day, then retires the old demo login to a `demo+retired-…` address and points the canonical address at the new user. Every older epoch remains queryable evidence.
 
-**Demo clock — one simulated instant for every component.** Business time is an injected `Clock`, so the demo's month of history is produced by advancing a `SimClock` rather than by writing backdated rows. In HTTP mode an advance moves the API's clock and the simulator's clock; the seed and smoke check forward the same instant to the sink's verification clock, because otherwise the sink's five-minute tolerance would compare a month-old simulated timestamp against wall time and reject every signature. The clock only ever moves forward.
+**Demo clock — one simulated instant for every component.** Business time is an injected `Clock`, so the demo's month of history is produced by advancing a `SimClock` rather than by writing backdated rows. In HTTP mode an advance moves the API's clock and the simulator's clock, and with `LEDGERLINE_DEMO_WEBHOOK_SINK_URL` set the API's own advance also moves the sink's verification clock (`WebhookSinkClockClient` calls `PUT /config/clock`), because otherwise the sink's five-minute tolerance would compare a month-old simulated timestamp against wall time and reject every signature; the seed and smoke check forward the same instant as well. The clock only ever moves forward: `DemoClockStore` persists the offset and the simulated instant in the single-row `demo_clock` table (`V301__demo_clock.sql`), and `DemoClockRestorer` restores it before any worker starts, keeping the stored instant as a floor so a restart can never rewind business time.
 
 ## 6. Data model (V1)
 
-`merchants`, `users`, `api_keys`, `accounts (UNIQUE(id, currency))`, `journal_entries (reverses_entry_id UNIQUE NULL)`, `postings (amount_minor <> 0, FK (account_id, currency) → accounts(id, currency))`, `account_balances (account_id PK, posted, pending_delta, encumbered, version, last_effective_at)`, `holds`, `payment_intents`, `payment_intent_transitions`, `processor_attempts`, `refunds`, `disputes`, `payouts`, `payout_schedules`, `fx_quotes`, `idempotency_keys (PK(merchant_id, key))`, `outbox_events`, `webhook_endpoints`, `webhook_deliveries`, `webhook_attempts`, `recon_runs`, `recon_breaks`, `settlement_records`, `worker_cursors`, `system_settings`. Roles: `ledgerline_owner` (migrations), `ledgerline_app` (DML; no UPDATE/DELETE/TRUNCATE on journal tables). Later migrations use reserved ranges: ledger V100–199, correctness infrastructure V200–299, payments V300–399, reconciliation V400–499, Phase 2+ V500+.
+`merchants`, `users`, `api_keys`, `accounts (UNIQUE(id, currency))`, `journal_entries (reverses_entry_id UNIQUE NULL)`, `postings (amount_minor <> 0, FK (account_id, currency) → accounts(id, currency))`, `account_balances (account_id PK, posted, pending_delta, encumbered, version, last_effective_at)`, `holds`, `payment_intents`, `payment_intent_transitions`, `processor_attempts`, `refunds`, `disputes`, `payouts`, `payout_schedules`, `fx_quotes`, `idempotency_keys (PK(merchant_id, key))`, `outbox_events`, `webhook_endpoints`, `webhook_deliveries`, `webhook_attempts`, `recon_runs`, `recon_breaks`, `settlement_records`, `worker_cursors`, `system_settings`, `demo_clock (one row, V301: simulated_at, offset_micros)`. Roles: `ledgerline_owner` (migrations), `ledgerline_app` (DML; no UPDATE/DELETE/TRUNCATE on journal tables). Later migrations use reserved ranges: ledger V100–199, correctness infrastructure V200–299, payments V300–399, reconciliation V400–499, Phase 2+ V500+.
 
 ## 7. Deployment
 
