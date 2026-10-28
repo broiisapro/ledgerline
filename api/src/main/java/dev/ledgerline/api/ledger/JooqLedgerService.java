@@ -84,17 +84,29 @@ public class JooqLedgerService implements LedgerService {
     private final TransactionHelper transactions;
     private final IdGenerator ids;
     private final MeterRegistry metrics;
+    private final ProjectionWriteSeam projectionWrites;
     private final MerchantId merchant;
 
     /** The tenant-agnostic engine bean; merchant-scoped instances come from {@link #forMerchant}. */
     @Autowired
     public JooqLedgerService(DSLContext dsl, LedgerWriter writer, Clock clock, ConcurrencyRetryPolicy retryPolicy,
                              TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics) {
-        this(dsl, writer, clock, retryPolicy, transactions, ids, metrics, null);
+        this(dsl, writer, clock, retryPolicy, transactions, ids, metrics, ProjectionWriteSeam.NONE, null);
     }
 
     JooqLedgerService(DSLContext dsl, LedgerWriter writer, Clock clock, ConcurrencyRetryPolicy retryPolicy,
                       TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics, MerchantId merchant) {
+        this(dsl, writer, clock, retryPolicy, transactions, ids, metrics, ProjectionWriteSeam.NONE, merchant);
+    }
+
+    /**
+     * The same engine with an explicit projection-write seam, for the race suite that must force two
+     * writers to read one balance version before either writes it (decision K54). Production uses
+     * {@link ProjectionWriteSeam#NONE}.
+     */
+    JooqLedgerService(DSLContext dsl, LedgerWriter writer, Clock clock, ConcurrencyRetryPolicy retryPolicy,
+                      TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics,
+                      ProjectionWriteSeam projectionWrites, MerchantId merchant) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.writer = Objects.requireNonNull(writer, "writer");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -102,13 +114,14 @@ public class JooqLedgerService implements LedgerService {
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.projectionWrites = Objects.requireNonNull(projectionWrites, "projectionWrites");
         this.merchant = merchant;
     }
 
     /** The same engine, bound to one merchant: every account reference must belong to it. */
     public JooqLedgerService forMerchant(MerchantId merchant) {
         return new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics,
-                Objects.requireNonNull(merchant, "merchant"));
+                projectionWrites, Objects.requireNonNull(merchant, "merchant"));
     }
 
     @Override
@@ -317,6 +330,10 @@ public class JooqLedgerService implements LedgerService {
                         + " " + account.currency());
             }
         }
+
+        // The deterministic interleaving point of the lost-update race test (decision K54): every
+        // read is done, nothing is written yet. Production binds ProjectionWriteSeam.NONE.
+        projectionWrites.afterProjectionRead(touched);
 
         EntryId entryId = ids.entryId();
         List<Posting> postings = req.postings().stream()
