@@ -245,7 +245,12 @@ per acquisition and held a connection 4.3 ms, with no pool timeout. The retry po
 the server counter recorded 43.8-69.6 retries/s (roughly 5 % of requests taking one retry) with zero
 client-visible 409/503.
 
-The final profile on the build Mac: 1,509.4 transfers/s, p50 43 ms, p95 115 ms, p99 147 ms, 0.00 %
+The compose demo limiter is deliberately far above the profile: the load reaches the container from
+the Docker bridge address (not loopback) at ~1,600 transfers/s, and the former 100,000-request/minute
+budget turned the surplus into `429 rate_limited` in one measured run. The local budget is now
+10,000,000/minute; the hosted demo keeps its 10.
+
+The final profile on the build Mac: 1,509.4 transfers/s, p50 29 ms, p95 87 ms, p99 147 ms, 0.00 %
 errors. The audit's 568/s at p99 312 ms was not a property of the server configuration: the same
 configuration with the connection fix reached 897.8/s at p99 196 ms, and the two server changes took
 it to 1,509/s at p99 147 ms. Run-to-run variance still tracks the host — these measurements were
