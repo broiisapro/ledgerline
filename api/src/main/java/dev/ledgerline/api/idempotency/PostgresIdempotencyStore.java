@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import org.jooq.DSLContext;
@@ -200,6 +201,10 @@ public class PostgresIdempotencyStore implements IdempotencyStore {
     }
 
     private OffsetDateTime now() {
-        return OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        // The columns keep microseconds, so the instant the lease and TTL predicates compare against
+        // must as well: a nanosecond tail is rounded away on write, and comparing a rounded column
+        // with an unrounded clock value would make a row look a fraction of a microsecond younger
+        // than it is (decision K56).
+        return OffsetDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     }
 }
