@@ -119,9 +119,13 @@ services:
     # (docker/Dockerfile.api and render.yaml) keeps SerialGC. A compose `command` cannot express
     # this because the image's entrypoint ends in `-jar /app/app.jar`, so extra arguments would be
     # passed to Spring instead of the JVM.
+    # Tomcat closes a keep-alive connection after 100 requests by default, and a closed socket that
+    # races an in-flight request is the `Premature close` the load profile counted at high rates.
+    # `-1` recycles connections only on the idle timeout, which is the connection policy a client
+    # with a large pool expects; it is a JVM system property here so the hosted profile is untouched.
     entrypoint:
       ["java", "-XX:MaxRAMPercentage=70", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=50",
-       "-Xss512k", "-jar", "/app/app.jar"]
+       "-Dserver.tomcat.max-keep-alive-requests=-1", "-Xss512k", "-jar", "/app/app.jar"]
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck", "8080"]
       interval: 3s
