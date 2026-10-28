@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.ledgerline.api.DatabaseInstants;
 import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.common.IdGenerator;
 import dev.ledgerline.api.common.MerchantId;
@@ -17,6 +18,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +33,9 @@ import org.jooq.Record;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.IllegalTransactionStateException;
@@ -47,6 +52,21 @@ import tools.jackson.databind.json.JsonMapper;
         "ledgerline.outbox.relay.batch-size=1"
 })
 class OutboxAtomicityIT extends PostgresIT {
+
+    /**
+     * The clock every Linux CI run has and macOS does not: microsecond storage resolution with a
+     * nanosecond tail. It makes the comparison below fail on a Mac the way it failed on the hosted
+     * runner (decision K56) instead of only after the code moves to Linux.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class NanosecondClockConfiguration {
+
+        @Bean
+        @Primary
+        Clock nanosecondClock() {
+            return Clock.fixed(Instant.parse("2026-10-17T00:00:00.123456789Z"), ZoneOffset.UTC);
+        }
+    }
 
     private static final ObjectMapper JSON = JsonMapper.builder().build();
     private static final String SUCCEEDED = "payment_intent.succeeded";
@@ -110,7 +130,9 @@ class OutboxAtomicityIT extends PostgresIT {
         assertEquals(merchant.value(), row.get(OUTBOX_EVENTS.MERCHANT_ID));
         assertEquals(event.type(), row.get(OUTBOX_EVENTS.TYPE));
         assertEquals(event.aggregateType(), row.get(OUTBOX_EVENTS.AGGREGATE_TYPE));
-        assertEquals(event.occurredAt(), row.get(OUTBOX_EVENTS.OCCURRED_AT).toInstant());
+        assertEquals(DatabaseInstants.roundToMicros(event.occurredAt()),
+                row.get(OUTBOX_EVENTS.OCCURRED_AT).toInstant(),
+                "the row keeps the event's instant at PostgreSQL's microsecond precision");
         assertNull(row.get(OUTBOX_EVENTS.RELAYED_AT));
         Map<String, Object> stored = JSON.readValue(row.get(OUTBOX_EVENTS.API_OBJECT).data(),
                 new TypeReference<Map<String, Object>>() {

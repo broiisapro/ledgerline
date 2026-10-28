@@ -1,7 +1,7 @@
 package dev.ledgerline.api.payments;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.sun.net.httpserver.HttpServer;
+import dev.ledgerline.api.idempotency.MutableClock;
 import dev.ledgerline.api.outbox.OutboxRelay;
 import dev.ledgerline.api.support.AuthTestSupport;
 import dev.ledgerline.api.support.ContractValidation;
@@ -18,15 +19,21 @@ import dev.ledgerline.api.webhooks.WebhookEndpointService;
 import dev.ledgerline.core.CurrencyCode;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.AfterEach;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -40,8 +47,26 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestPropertySource(properties = "ledgerline.webhooks.allow-insecure-urls=true")
 class PaymentIntentTimelineIT extends RefundTestBase {
 
+    /**
+     * The clock every Linux CI run has and macOS does not: the API writes instants with a nanosecond
+     * tail, PostgreSQL keeps microseconds, and the merged timeline must still be chronological and
+     * carry database-precision instants (decision K56).
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class NanosecondClockConfiguration {
+
+        @Bean
+        @Primary
+        MutableClock nanosecondClock() {
+            return new MutableClock(Instant.parse("2026-10-17T12:00:00.123456789Z"), ZoneOffset.UTC);
+        }
+    }
+
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private MutableClock clock;
 
     @Autowired
     private ApplicationContext context;
@@ -75,8 +100,10 @@ class PaymentIntentTimelineIT extends RefundTestBase {
                 ApiVersion.LATEST);
 
         String intentId = confirmedIntent(merchant, 10_000, CurrencyCode.CAD);
+        clock.advance(Duration.ofSeconds(1));
         seedAvailableFunds(merchant, CurrencyCode.CAD, 1_000_000);
         Refund refund = refunds.create(merchant.merchantId(), intentId, 2500L, "requested_by_customer");
+        clock.advance(Duration.ofSeconds(1));
         neutralizePendingDeliveries();
         assertTrue(relay.relayBatch() >= 1, "the succeeded event must be fanned out");
         assertTrue(dispatcher.dispatchDue() >= 1, "the succeeded event must be delivered");
@@ -111,12 +138,19 @@ class PaymentIntentTimelineIT extends RefundTestBase {
             assertTrue(Instant.parse(occurred.get(i)).compareTo(Instant.parse(occurred.get(i - 1))) >= 0,
                     "the timeline is chronological: " + body);
         }
+        for (String occurredAt : occurred) {
+            assertEquals(0, Instant.parse(occurredAt).getNano() % 1_000,
+                    "every timeline instant is the database's microsecond value: " + occurredAt);
+        }
 
         // the state transition detail carries actor and reason, as FR-1.10 records them
-        String firstActor = JsonPath.read(body, "$.data[0].state_transition.actor");
-        assertNotNull(firstActor);
-        Integer latency = JsonPath.read(body, "$.data[1].processor_attempt.latency_ms");
-        assertNotNull(latency);
+        List<String> actors = JsonPath.read(body, "$.data[?(@.type == 'state_transition')]"
+                + ".state_transition.actor");
+        assertFalse(actors.isEmpty(), body);
+        assertTrue(actors.stream().allMatch(Objects::nonNull), body);
+        List<Integer> latencies = JsonPath.read(body, "$.data[?(@.type == 'processor_attempt')]"
+                + ".processor_attempt.latency_ms");
+        assertFalse(latencies.isEmpty(), body);
     }
 
     @Test
