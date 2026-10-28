@@ -21,7 +21,7 @@ and the Gatling completion landed in Wave 3. This document describes the merged 
 | Race suites (FR-1.26) | `api/src/integrationTest/**/**RaceIT`, `IdempotencyAtomicityIT`, `HoldExpiryConcurrencyIT` | no lost update, no double spend, one effect per key, one payout per day |
 | Contract validation (FR-1.27) | `api/src/integrationTest/**/support/ContractValidation`, `ContractCoverage`, controller ITs | request and response match `openapi/ledgerline.yaml`; every operation is exercised |
 | Schemathesis (FR-1.27) | `scripts/schemathesis.sh`, `scripts/schemathesis/**`, `nightly.yml` | generated traffic finds no 5xx and no schema violation |
-| Load test (FR-1.28) | `loadtest/**`, `load.yml`, `compose.yaml` (api resources and Hikari) | 64 concurrent users sustain the throughput, p99 and error-rate floors; every failure is classified by status and problem code |
+| Load test (FR-1.28) | `loadtest/**`, `load.yml`, `compose.yaml` (api and Postgres resources, JVM flags, Hikari) | 64 concurrent users sustain the throughput, p99 and error-rate floors; every failure is classified by status and problem code |
 | Workflows | `.github/workflows/ci.yml`, `nightly.yml`, `load.yml` | the tiers run where they belong: PR, nightly and dispatch |
 
 ## How it works
@@ -209,20 +209,48 @@ Xs = Y/s`, and writes the rate into `conflict_retries_per_sec`. An unavailable s
 line says so; it is never rounded to zero. `LoadCounters` keeps the client-visible 409/503 count only
 for the informational `RETRY RATE` line of the hot-account run.
 
-The tail is a pool problem before it is a CPU problem. A transfer takes four Hikari acquisitions —
-the API-key lookup, its `last_used_at` update, the idempotency claim in its own transaction (K3) and
-the business transaction — so at 64 users the default pool of 10 was 90-100 % busy and queued 22-46 ms
-per acquisition, with a maximum of 4.1 s; the 24-connection pool measured 15-30 ms. The retry
-backoff is not the tail: the server counter recorded 3.7-11.2 retries/s (roughly 2-3 % of requests
-taking one retry) with zero client-visible 409/503, so the 5 ms-200 ms, 8-attempt policy already
-absorbs the account conflicts and is unchanged. Compose sets
-`SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 24` and gives the api two cores and a 1g memory limit.
-The api ran at 80-107 % of its one-core quota; the 768m ceiling reached 767 MiB RSS and produced
-0.36-0.69 s full GCs inside measured runs (1.37 s over a longer process lifetime), while the same
-profile at 1g showed none. The Postgres container keeps its one core and 512m; it was already at
-100 % of that quota, so widening it is a larger change than this issue's scope. The measurements were
-taken while several agents were building (load average 5-35), so they decide the configuration, not
-the published figures; the orchestrator's idle run is what the README records.
+The tail was three things, and only one of them was the API. First, the load generator opened a
+TCP connection per request. A closed injection with a scenario that ends after one request starts a
+fresh virtual user — and a fresh connection and Tomcat session — for every transfer, so a 150 s run
+at 850 transfers/s opened 129,362 connections and exhausted the host's ephemeral ports: the second
+half of the run failed with `Can't assign requested address` and `Premature close`, which the
+classifier counted as `000/no_response`. Sharing one connection pool across the users
+(`http.shareConnections()` in `TransferSimulation`, assertions unchanged) keeps the 64-user closed
+workload and removes that client-side ceiling: the same Wave 4 server configuration then ran 897.8
+transfers/s at p99 196 ms with zero errors. The Wave 3 → Wave 4 spread has the same shape: both
+audits measured through the same churning client, and its connection budget is a ceiling that moves
+with the host and the request rate, not with the pool or the api quota.
+
+Second, Postgres was saturated. The Wave 4 audit measured it at 100 % of its one-core quota while
+the api waited; the baseline run reproduced 95.6 % mean / 108 % max. Compose now gives Postgres two
+cores (`cpus: 2`); at the final profile it uses 182.9 % mean / 212 % max, so the second core carries
+real work rather than idling. Memory stays 512m with the 128 MB `shared_buffers` default because the
+seeded database is ~18 MB, and `max_connections` stays at its 100 default, which covers the
+24-connection pool several times over.
+
+Third, the collector. The image's `ENTRYPOINT` selects SerialGC, and the baseline run recorded a
+633 ms full pause inside the measured window (Wave 4 saw 0.36-0.69 s). Compose replaces the entrypoint
+with the same documented heap and stack flags plus `-XX:+UseG1GC -XX:MaxGCPauseMillis=50`; the final
+run's 380 young pauses averaged 5.9 ms and no full pause appeared. The running process proves the
+flags (`/proc/1/cmdline`; the JRE image ships no `jcmd`) and the collector (Micrometer's
+`jvm_gc_pause_seconds` reports `gc="G1 Young Generation"`). The hosted 512 MB profile
+(`docker/Dockerfile.api` and `render.yaml`) keeps SerialGC and its flags; the override is compose-only
+because a compose `command` is appended after `-jar /app/app.jar` and would reach Spring, not the JVM.
+The same entrypoint sets `-Dserver.tomcat.max-keep-alive-requests=-1`, so the shared pool is not
+recycled every 100 requests.
+
+Hikari stays at 24. The API-key `last_used_at` update is now gated to once per key per minute (#185),
+so a transfer takes three acquisitions instead of four; at the final profile the pool waited 6.5 ms
+per acquisition and held a connection 4.3 ms, with no pool timeout. The retry policy is unchanged:
+the server counter recorded 43.8-69.6 retries/s (roughly 5 % of requests taking one retry) with zero
+client-visible 409/503.
+
+The final profile on the build Mac: 1,509.4 transfers/s, p50 43 ms, p95 115 ms, p99 147 ms, 0.00 %
+errors. The audit's 568/s at p99 312 ms was not a property of the server configuration: the same
+configuration with the connection fix reached 897.8/s at p99 196 ms, and the two server changes took
+it to 1,509/s at p99 147 ms. Run-to-run variance still tracks the host — these measurements were
+taken while other projects and agents shared the Mac, at load average 7-16 — so they decide the
+configuration; the orchestrator's idle run is what the README records.
 `-Dledgerline.load.duration=short` (forwarded by `loadtest/build.gradle.kts` to the simulation JVM)
 runs a 20-second, 8-user development profile without the floors.
 
@@ -283,9 +311,18 @@ project name and the same pinned images as the rest of the project.
   answers a different question. Scraping the API's own counter before and after the run is the only
   measurement that can tell a busy stack from a healthy one, and an unavailable scrape is reported as
   unavailable instead of zero.
-- **Size the pool before the CPU.** The four acquisitions per transfer make the connection pool the
-  first queue the profile hits. A measured pool change is cheap and reversible; the database's share
-  of the machine is a separate, larger decision.
+- **Size the pool, then give the core to the saturated container.** The four acquisitions per
+  transfer made the pool the first queue in Wave 4; #185 removed one of them, and the final profile
+  waits 6.5 ms per acquisition at 24 connections. The next ceiling was Postgres at one core, so the
+  second core went to the database rather than to a larger pool.
+- **The load generator is part of the measurement.** A closed workload that starts a new virtual user
+  per request also starts a new TCP connection and HTTP session per request, and at FR-1.28 rates
+  that exhausts the client's ephemeral ports. The shared connection pool is what makes the floors a
+  statement about the API instead of about the generator's socket budget.
+- **A compose-only collector override.** The image's entrypoint is right for the 512 MB hosted
+  service, so the G1 override lives in `compose.yaml` and the Dockerfile keeps SerialGC; neither
+  `JAVA_TOOL_OPTIONS` (an explicit `-XX:+UseSerialGC` wins over it) nor a compose `command` (appended
+  after `-jar`) can express the change.
 - **A busy-machine run is labelled.** Every run prints the machine's load average, and the docs say
   which numbers are configuration evidence and which are the published measurement.
 - **Fund the accounts; do not trust the previous run.** A profile's starting balances are not under
@@ -333,6 +370,11 @@ project name and the same pinned images as the rest of the project.
 - **Schemathesis runs in the nightly and dispatch tiers, not on every PR.** The single-core runner
   (K27) makes a full fuzz run on the PR path compete with every other job; the PR tier keeps contract
   validation and the coverage check, which are deterministic and cheap.
+- **Bearer requests create a Tomcat session per request.** Spring Security's default session policy
+  saves the security context to an `ll_session`, and the load profile starts a fresh user (with a
+  fresh cookie jar) per request, so the final run created 226,470 sessions. It costs a `Set-Cookie`
+  header per response and memory in the session manager. Making the bearer paths stateless is an
+  `api/**` decision for the API owner; the load profile is correct without it.
 - **The published load numbers are not in this document.** They come from an idle-machine run and are
   recorded in `summary.json` and the README by the orchestrator; a run taken while agents are building
   is a floor check, not a measurement. The configuration evidence (pool waits, GC pauses, CPU quotas)
