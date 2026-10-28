@@ -47,6 +47,13 @@ public class TransferSimulation extends Simulation {
 
     private final HttpProtocolBuilder protocol = http
             .baseUrl(BASE_URL)
+            // A closed workload keeps 64 users in flight for the whole window. Every user runs one
+            // request, so without a shared pool each request would open its own TCP connection;
+            // at FR-1.28 rates that exhausts the host's ephemeral ports and the resulting
+            // `Can't assign requested address` failures have nothing to do with the API. Sharing
+            // the pool keeps the network cost out of the measurement while the scenario and the
+            // assertions stay exactly the same.
+            .shareConnections()
             .acceptHeader("application/json, application/problem+json")
             .contentTypeHeader("application/json");
 
