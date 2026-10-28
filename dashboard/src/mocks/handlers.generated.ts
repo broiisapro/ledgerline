@@ -572,7 +572,7 @@ export const specExamples: Record<string, unknown> = {
     "payment_intent": "pi_12cn5n7129d5cck25fqxdzjrzw",
     "amount_minor": 2500,
     "currency": "CAD",
-    "status": "pending",
+    "status": "succeeded",
     "reason": "requested_by_customer",
     "entry_id": "je_wrryq78ck77vvncxg4xxvssyhv",
     "created_at": "2026-10-17T14:06:00Z"
