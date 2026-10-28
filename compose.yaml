@@ -60,6 +60,13 @@ services:
       context: .
       dockerfile: docker/Dockerfile.api
     image: ledgerline-api:local
+    # The Playwright webhook receiver (dashboard/e2e/receiver.ts) listens on the host and the api
+    # has to reach it from inside the container. Docker Desktop resolves host.docker.internal on
+    # its own; native Linux Docker does not, so the name is mapped to the bridge gateway here
+    # (decision K56). `host-gateway` is a Docker feature, not a Docker Desktop one, and Desktop
+    # accepts it too.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
