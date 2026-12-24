@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 
 import { Webhook } from "standardwebhooks";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSinkServer, DEV_FALLBACK_SECRET, sinkConfigFromEnv } from "../src/server.js";
 import { DeliveryStore } from "../src/store.js";
@@ -217,5 +217,78 @@ describe("sinkConfigFromEnv", () => {
       port: 8090,
       secretIsFallback: true,
     });
+  });
+});
+
+describe("a rotated secret", () => {
+  const NEXT_SECRET = "whsec_AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="; // gitleaks:allow made-up test value
+  const ROTATED_AT = Date.parse("2026-10-17T12:00:00Z");
+  const EXPIRES_AT = "2026-10-18T12:00:00.000Z";
+  let rotating: ReturnType<typeof createSinkServer>;
+  let url = "";
+
+  beforeEach(async () => {
+    rotating = createSinkServer({ secret: SECRET });
+    await new Promise<void>((resolve) => rotating.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(rotating.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) => rotating.close((error) => (error ? reject(error) : resolve())));
+  });
+
+  function put(path: string, body: unknown): Promise<Response> {
+    return fetch(`${url}${path}`, { method: "PUT", body: JSON.stringify(body) });
+  }
+
+  /** The sink's answer to a delivery sent at `at` and signed with these secrets, as the API signs it. */
+  async function deliver(at: number, ...secrets: string[]): Promise<number> {
+    expect((await put("/config/clock", { now: new Date(at).toISOString() })).status).toBe(200);
+    const signature = secrets.map((secret) => new Webhook(secret).sign("evt_rotation", new Date(at), "{}")).join(" ");
+    const response = await fetch(`${url}/hooks`, {
+      method: "POST",
+      headers: {
+        "webhook-id": "evt_rotation",
+        "webhook-timestamp": String(Math.floor(at / 1000)),
+        "webhook-signature": signature,
+      },
+      body: "{}",
+    });
+    return response.status;
+  }
+
+  it("is accepted next to the new one until it expires, and only the new one after that", async () => {
+    const configured = await put("/config/secret", { secret: NEXT_SECRET, previous_secret_expires_at: EXPIRES_AT });
+    expect(configured.status).toBe(200);
+
+    const lastMinute = Date.parse(EXPIRES_AT) - 60_000;
+    expect(await deliver(ROTATED_AT, SECRET)).toBe(204);
+    expect(await deliver(lastMinute, SECRET)).toBe(204);
+    expect(await deliver(lastMinute, NEXT_SECRET, SECRET)).toBe(204);
+    expect(await deliver(lastMinute, NEXT_SECRET)).toBe(204);
+
+    const expired = Date.parse(EXPIRES_AT);
+    expect(await deliver(expired, SECRET)).toBe(400);
+    expect(await deliver(expired, NEXT_SECRET)).toBe(204);
+  });
+
+  it("still verifies the API's two signatures in a sink that has not switched yet", async () => {
+    expect(await deliver(ROTATED_AT, NEXT_SECRET, SECRET)).toBe(204);
+    expect(await deliver(ROTATED_AT, NEXT_SECRET)).toBe(400);
+  });
+
+  it("stops working at once when no expiry is given", async () => {
+    expect((await put("/config/secret", { secret: NEXT_SECRET })).status).toBe(200);
+
+    expect(await deliver(ROTATED_AT, SECRET)).toBe(400);
+    expect(await deliver(ROTATED_AT, NEXT_SECRET)).toBe(204);
+  });
+
+  it("is kept unchanged when the expiry is not a time", async () => {
+    const refused = await put("/config/secret", { secret: NEXT_SECRET, previous_secret_expires_at: "tomorrow" });
+    expect(refused.status).toBe(400);
+    await expect(refused.json()).resolves.toMatchObject({ error: "invalid_expiry" });
+
+    expect(await deliver(ROTATED_AT, SECRET)).toBe(204);
   });
 });

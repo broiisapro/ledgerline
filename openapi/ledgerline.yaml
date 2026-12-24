@@ -2910,8 +2910,6 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/webhook_endpoints/{id}/deliveries:
     get:
       operationId: listWebhookEndpointDeliveries

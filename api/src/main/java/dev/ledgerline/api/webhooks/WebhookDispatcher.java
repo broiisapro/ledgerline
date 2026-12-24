@@ -67,6 +67,7 @@ public class WebhookDispatcher {
     private final WebhookSigner signer;
     private final WebhookEnvelopeRenderer renderer;
     private final WebhookSecretCipher cipher;
+    private final ReplacedWebhookSecrets replacedSecrets;
     private final WebhookSchedule schedule;
     private final EventPublisher publisher;
     private final MeterRegistry metrics;
@@ -75,8 +76,8 @@ public class WebhookDispatcher {
 
     public WebhookDispatcher(DSLContext dsl, TransactionHelper transactions, Clock clock, IdGenerator ids,
             WebhookSigner signer, WebhookEnvelopeRenderer renderer, WebhookSecretCipher cipher,
-            WebhookSchedule schedule, EventPublisher publisher, MeterRegistry metrics,
-            WebhookProperties properties) {
+            ReplacedWebhookSecrets replacedSecrets, WebhookSchedule schedule, EventPublisher publisher,
+            MeterRegistry metrics, WebhookProperties properties) {
         this.dsl = dsl;
         this.transactions = transactions;
         this.clock = clock;
@@ -84,6 +85,7 @@ public class WebhookDispatcher {
         this.signer = signer;
         this.renderer = renderer;
         this.cipher = cipher;
+        this.replacedSecrets = replacedSecrets;
         this.schedule = schedule;
         this.publisher = publisher;
         this.metrics = metrics;
@@ -128,6 +130,7 @@ public class WebhookDispatcher {
                     .limit(batchSize)
                     .forUpdate().of(WEBHOOK_DELIVERIES).skipLocked()
                     .fetch();
+            Map<String, List<byte[]>> replaced = replacedSecrets.unexpired(rows.intoSet(endpointId), now);
             List<ClaimedDelivery> claimed = new ArrayList<>(rows.size());
             for (Record row : rows) {
                 String id = row.get(deliveryId);
@@ -136,7 +139,8 @@ public class WebhookDispatcher {
                         .where(WEBHOOK_DELIVERIES.ID.eq(id))
                         .execute();
                 claimed.add(new ClaimedDelivery(id, row.get(endpointId), row.get(WEBHOOK_ENDPOINTS.URL),
-                        cipher.decrypt(row.get(WEBHOOK_ENDPOINTS.SECRET_ENC)),
+                        signingSecrets(row.get(WEBHOOK_ENDPOINTS.SECRET_ENC),
+                                replaced.getOrDefault(row.get(endpointId), List.of())),
                         row.get(WEBHOOK_ENDPOINTS.API_VERSION), row.get(WEBHOOK_ENDPOINTS.MERCHANT_ID),
                         row.get(eventId), row.get(OUTBOX_EVENTS.TYPE), row.get(OUTBOX_EVENTS.AGGREGATE_TYPE),
                         row.get(OUTBOX_EVENTS.API_OBJECT).data(),
@@ -147,12 +151,20 @@ public class WebhookDispatcher {
         });
     }
 
+    /** Every secret a receiver may still be using, the current one first. */
+    private List<byte[]> signingSecrets(byte[] currentCiphertext, List<byte[]> replaced) {
+        List<byte[]> secrets = new ArrayList<>(replaced.size() + 1);
+        secrets.add(cipher.decrypt(currentCiphertext));
+        secrets.addAll(replaced);
+        return List.copyOf(secrets);
+    }
+
     /** Sends one delivery: render, sign, POST with a 10 s timeout. Never runs in a transaction. */
     public AttemptResult attempt(ClaimedDelivery delivery) {
         byte[] body = renderer.render(delivery.eventId(), delivery.eventType(), delivery.canonicalObject(),
                 delivery.occurredAt(), endpointVersion(delivery));
         long timestamp = clock.instant().getEpochSecond();
-        String signature = signer.sign(delivery.eventId(), timestamp, body, List.of(delivery.secret()));
+        String signature = signer.sign(delivery.eventId(), timestamp, body, delivery.secrets());
         long startedAt = System.nanoTime();
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(delivery.url()))
@@ -287,10 +299,10 @@ public class WebhookDispatcher {
     }
 
     /**
-     * One claimed delivery, with everything the send and the record need; the signing secret is
-     * decrypted for the attempt and never logged.
+     * One claimed delivery, with everything the send and the record need; the signing secrets
+     * are decrypted for the attempt and never logged.
      */
-    public record ClaimedDelivery(String deliveryId, String endpointId, String url, byte[] secret,
+    public record ClaimedDelivery(String deliveryId, String endpointId, String url, List<byte[]> secrets,
             String apiVersion, String merchantId, String eventId, String eventType, String aggregateType,
             String canonicalObject, Instant occurredAt, int attemptCount) {
     }

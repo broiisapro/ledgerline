@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,11 +28,12 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The webhook endpoint and delivery management (the contract's
- * {@code /v1/webhook_endpoints*} operations): create (secret returned once), list, get, update,
- * list deliveries and manually retry a delivery.
+ * {@code /v1/webhook_endpoints*} operations): create (secret returned once), rotate the secret, list,
+ * get, update, list deliveries and manually retry a delivery.
  *
  * <p>Every query is scoped by the authenticated merchant, so another merchant's id is
  * indistinguishable from a nonexistent one and answers {@code 404}. The
@@ -61,14 +63,16 @@ public class WebhookEndpointService {
     private final IdGenerator ids;
     private final Clock clock;
     private final WebhookSecretCipher cipher;
+    private final ReplacedWebhookSecrets replacedSecrets;
     private final WebhookProperties properties;
 
     public WebhookEndpointService(DSLContext dsl, IdGenerator ids, Clock clock, WebhookSecretCipher cipher,
-            WebhookProperties properties) {
+            ReplacedWebhookSecrets replacedSecrets, WebhookProperties properties) {
         this.dsl = dsl;
         this.ids = ids;
         this.clock = clock;
         this.cipher = cipher;
+        this.replacedSecrets = replacedSecrets;
         this.properties = properties;
     }
 
@@ -85,7 +89,30 @@ public class WebhookEndpointService {
                 .values(id, merchant.value(), url, enabledEvents.toArray(String[]::new), apiVersion.value(),
                         cipher.encrypt(WebhookSecrets.decode(secret)), ACTIVE, now)
                 .execute();
-        return new StoredEndpoint(id, url, enabledEvents, apiVersion.value(), ENABLED, now.toInstant(), secret);
+        return new StoredEndpoint(id, url, enabledEvents, apiVersion.value(), ENABLED, now.toInstant(), secret, null);
+    }
+
+    /**
+     * Replaces the signing secret. The returned {@code secret} is the only time the new one leaves
+     * the system, and the old one keeps signing until {@code previousSecretExpiresAt}.
+     */
+    // a 404 is stored under the request's key in the surrounding transaction, so it must not undo it
+    @Transactional(noRollbackFor = NotFoundException.class)
+    public StoredEndpoint rotateSecret(MerchantId merchant, String id) {
+        // the lock makes two rotations at once replace one another in turn, so neither old secret is lost
+        Record row = dsl.selectFrom(WEBHOOK_ENDPOINTS)
+                .where(WEBHOOK_ENDPOINTS.ID.eq(id).and(WEBHOOK_ENDPOINTS.MERCHANT_ID.eq(merchant.value())))
+                .forUpdate()
+                .fetchOptional()
+                .orElseThrow(() -> notFound(id));
+        OffsetDateTime now = now().truncatedTo(ChronoUnit.MICROS);
+        OffsetDateTime expiresAt = replacedSecrets.keep(id, row.get(WEBHOOK_ENDPOINTS.SECRET_ENC), now);
+        String secret = WebhookSecrets.newSecret();
+        dsl.update(WEBHOOK_ENDPOINTS)
+                .set(WEBHOOK_ENDPOINTS.SECRET_ENC, cipher.encrypt(WebhookSecrets.decode(secret)))
+                .where(WEBHOOK_ENDPOINTS.ID.eq(id))
+                .execute();
+        return endpointView(row, secret, expiresAt.toInstant());
     }
 
     /** The merchant's endpoints, newest first. */
@@ -269,17 +296,26 @@ public class WebhookEndpointService {
                 .where(WEBHOOK_ENDPOINTS.ID.eq(id).and(WEBHOOK_ENDPOINTS.MERCHANT_ID.eq(merchant.value())))
                 .fetchOne();
         if (row == null) {
-            throw new NotFoundException("No such webhook endpoint: " + id);
+            throw notFound(id);
         }
         return row;
     }
 
+    private static NotFoundException notFound(String id) {
+        return new NotFoundException("No such webhook endpoint: " + id);
+    }
+
     private static StoredEndpoint endpointView(Record row) {
+        return endpointView(row, null, null);
+    }
+
+    private static StoredEndpoint endpointView(Record row, String secret,
+            java.time.Instant previousSecretExpiresAt) {
         return new StoredEndpoint(row.get(WEBHOOK_ENDPOINTS.ID), row.get(WEBHOOK_ENDPOINTS.URL),
                 List.of(row.get(WEBHOOK_ENDPOINTS.ENABLED_EVENTS)),
                 row.get(WEBHOOK_ENDPOINTS.API_VERSION),
                 apiEndpointStatus(row.get(WEBHOOK_ENDPOINTS.STATUS)),
-                row.get(WEBHOOK_ENDPOINTS.CREATED_AT).toInstant(), null);
+                row.get(WEBHOOK_ENDPOINTS.CREATED_AT).toInstant(), secret, previousSecretExpiresAt);
     }
 
     private Map<String, List<StoredAttempt>> attemptsFor(List<Record> deliveries) {
@@ -321,12 +357,12 @@ public class WebhookEndpointService {
     }
 
     /**
-     * A stored endpoint. {@code secret} is non-null only on the create response; the contract's
-     * {@code secret} field is omitted everywhere else.
+     * A stored endpoint. {@code secret} is non-null only on the create and rotate responses, and
+     * {@code previousSecretExpiresAt} only on the rotate response; both are omitted everywhere else.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record StoredEndpoint(String id, String url, List<String> enabledEvents, String apiVersion, String status,
-            java.time.Instant createdAt, String secret) {
+            java.time.Instant createdAt, String secret, java.time.Instant previousSecretExpiresAt) {
     }
 
     /** A stored delivery in the contract's vocabulary. */

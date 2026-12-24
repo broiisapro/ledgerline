@@ -24,6 +24,7 @@ import dev.ledgerline.db.jooq.tables.RmPaymentsList;
 import dev.ledgerline.db.jooq.tables.SettlementRecords;
 import dev.ledgerline.db.jooq.tables.WebhookAttempts;
 import dev.ledgerline.db.jooq.tables.WebhookDeliveries;
+import dev.ledgerline.db.jooq.tables.WebhookEndpointSecrets;
 import dev.ledgerline.db.jooq.tables.WebhookEndpoints;
 
 import org.jooq.Index;
@@ -79,5 +80,6 @@ public class Indexes {
     public static final Index SETTLEMENT_RECORDS_RUN_RECORD_NO_IDX = Internal.createIndex(DSL.name("settlement_records_run_record_no_idx"), SettlementRecords.SETTLEMENT_RECORDS, new OrderField[] { SettlementRecords.SETTLEMENT_RECORDS.RUN_ID, SettlementRecords.SETTLEMENT_RECORDS.RECORD_NO }, true);
     public static final Index WEBHOOK_ATTEMPTS_DELIVERY_IDX = Internal.createIndex(DSL.name("webhook_attempts_delivery_idx"), WebhookAttempts.WEBHOOK_ATTEMPTS, new OrderField[] { WebhookAttempts.WEBHOOK_ATTEMPTS.DELIVERY_ID, WebhookAttempts.WEBHOOK_ATTEMPTS.ATTEMPT_NO }, false);
     public static final Index WEBHOOK_DELIVERIES_DUE_IDX = Internal.createIndex(DSL.name("webhook_deliveries_due_idx"), WebhookDeliveries.WEBHOOK_DELIVERIES, new OrderField[] { WebhookDeliveries.WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT }, false);
+    public static final Index WEBHOOK_ENDPOINT_SECRETS_ENDPOINT_IDX = Internal.createIndex(DSL.name("webhook_endpoint_secrets_endpoint_idx"), WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS, new OrderField[] { WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS.ENDPOINT_ID, WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS.EXPIRES_AT }, false);
     public static final Index WEBHOOK_ENDPOINTS_MERCHANT_IDX = Internal.createIndex(DSL.name("webhook_endpoints_merchant_idx"), WebhookEndpoints.WEBHOOK_ENDPOINTS, new OrderField[] { WebhookEndpoints.WEBHOOK_ENDPOINTS.MERCHANT_ID }, false);
 }
