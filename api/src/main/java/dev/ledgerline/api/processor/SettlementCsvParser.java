@@ -19,7 +19,7 @@ import java.util.List;
  * instead of silently reconciling against the wrong records. The SHA-256 is over the raw bytes the
  * file was received as, which is what the reconciliation run records.
  */
-final class SettlementCsvParser {
+public final class SettlementCsvParser {
 
     static final String HEADER = "settlement_date,record_type,processor_ref,idempotency_key,"
             + "ledgerline_object_id,merchant_ref,currency,gross_minor,processor_fee_minor,net_minor,occurred_at";
@@ -28,7 +28,7 @@ final class SettlementCsvParser {
     private SettlementCsvParser() {
     }
 
-    static ProcessorClient.SettlementFile parse(LocalDate businessDateUtc, byte[] raw) {
+    public static ProcessorClient.SettlementFile parse(LocalDate businessDateUtc, byte[] raw) {
         List<List<String>> rows = readRows(new String(raw, StandardCharsets.UTF_8));
         if (rows.isEmpty() || !isHeader(rows.getFirst())) {
             throw new ProcessorClientException("invalid_settlement_file",

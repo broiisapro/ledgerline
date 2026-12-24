@@ -1,0 +1,52 @@
+# The risk rules every payment is checked against before it is charged.
+#
+# The score of a payment is the sum of the weights of the rules that fire. A score below `review`
+# is allowed, from `review` it waits for a person, and from `block` it is refused without a call to
+# the processor. Change `version` whenever anything below changes: it is stored with every decision.
+version: "2026-12-24"
+
+thresholds:
+  review: 50
+  block: 100
+
+rules:
+  # The same card tried many times in a short time at one merchant (card testing). The attempt being
+  # judged counts, and an attempt exactly `window_seconds` old no longer does.
+  velocity_card_fingerprint:
+    weight: 100
+    window_seconds: 60
+    max_attempts: 10
+
+  # An amount far above what this merchant usually charges in the same currency, measured in
+  # standard deviations over its succeeded payments. Below `min_samples` payments the average means
+  # too little and the rule stays silent. `min_spread_ratio` is the smallest spread assumed, as a
+  # share of the average, so a merchant with one fixed price is not flagged for a one-cent change.
+  amount_zscore:
+    weight: 50
+    window_days: 30
+    min_samples: 20
+    max_zscore: 4.0
+    min_spread_ratio: 0.10
+
+  # The card was issued in one country and used from another.
+  country_mismatch:
+    weight: 50
+
+  # A merchant whose customers get their money back unusually often. On its own it only adds to the
+  # score, because the signal is about the merchant and not about this payment.
+  refund_rate:
+    weight: 30
+    window_days: 30
+    min_samples: 20
+    max_rate: 0.25
+
+  # A large payment at a merchant that has only just signed up. Limits are in minor units, one per
+  # supported currency, because 100000 is 1,000.00 in CAD but 100,000 in JPY.
+  new_merchant_large_ticket:
+    weight: 50
+    max_age_days: 7
+    max_amount_minor:
+      CAD: 100000
+      USD: 75000
+      EUR: 70000
+      JPY: 110000
