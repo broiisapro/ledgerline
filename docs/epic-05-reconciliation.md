@@ -20,10 +20,11 @@ transaction through `MerchantLedgers.inRetryingTransaction`, so a concurrency co
 reconciliation with the shared retry policy. `fetch` and `apply` are separate so the HTTP handler can use
 its managed idempotency transaction: fetch outside, then run and store the response together.
 
-**Claiming the run.** `recon_runs.settlement_date` is unique. The claim is an
-`INSERT … ON CONFLICT (settlement_date) DO UPDATE SET id = id RETURNING id`: the no-op update locks the
-existing row, so a concurrent run for the same date waits for the owner to commit and then reads its stored
-report. A run that is already `completed` is a replay: `run()` returns the report saved in the run row
+**Claiming the run.** `recon_runs (settlement_date, run_type)` is unique: the bank rail sends its own
+settlement file, so a date can have one `card` run and one `rail` run. The claim is an
+`INSERT … ON CONFLICT DO NOTHING`, followed by a `SELECT … FOR UPDATE` of the date's card run. The insert
+waits for a concurrent run of the same date to commit, and the second statement then reads and locks that
+run's row, so the later run gets its stored report. A run that is already `completed` is a replay: `run()` returns the report saved in the run row
 (`matched_count`, `breaks_count`, `summary`) and posts nothing. That is the normal path for a retried or
 duplicated request, a second idempotency key for the same date, and a scheduler overlap.
 
