@@ -27,9 +27,12 @@ describe("AppLayout and routing", () => {
       "Balances",
       "Ledger explorer",
       "Payouts",
+      "Money requests",
       "Webhooks",
       "API keys",
       "Reconciliation",
+      "Risk backtest",
+      "Reports",
       "Simulator",
     ]);
   });
