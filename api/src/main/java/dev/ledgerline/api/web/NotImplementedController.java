@@ -1,6 +1,8 @@
 package dev.ledgerline.api.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -30,6 +32,9 @@ import org.springframework.http.server.PathContainer;
  * /auth/login}) into a 501 server error. The fallback asks the MVC mapping registry whether another
  * mapping matches the same path with a concrete method; if so it answers 405 instead. The registry
  * is looked up lazily to avoid a controller-to-handler-mapping construction cycle.
+ *
+ * <p>A request that announces JSON and sends none is the client's mistake whether or not the
+ * operation exists yet, so it gets the {@code 400} every implemented operation gives it.
  */
 @RestController
 public class NotImplementedController {
@@ -46,7 +51,7 @@ public class NotImplementedController {
     }
 
     @RequestMapping(value = {"/v1/**", "/auth/**"}, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ProblemDetail> notImplemented(HttpServletRequest request) {
+    public ResponseEntity<ProblemDetail> notImplemented(HttpServletRequest request) throws IOException {
         String requestId = String.valueOf(request.getAttribute(ApiProblem.REQUEST_ID_ATTRIBUTE));
         if (handledForAnotherMethod(request)) {
             ProblemDetail problem = ApiProblem.of(HttpStatus.METHOD_NOT_ALLOWED, METHOD_NOT_ALLOWED,
@@ -56,6 +61,12 @@ public class NotImplementedController {
                     .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                     .body(problem);
         }
+        if (isJsonWithoutABody(request)) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(ApiProblem.of(HttpStatus.BAD_REQUEST, "invalid_request",
+                            "The request announces a JSON body but does not contain one.", requestId));
+        }
         LOG.info("not implemented: {} {}", request.getMethod(), request.getRequestURI());
         ProblemDetail problem = ApiProblem.of(HttpStatus.NOT_IMPLEMENTED, "not_implemented",
                 request.getMethod() + " " + request.getRequestURI() + " is not implemented yet.",
@@ -63,6 +74,12 @@ public class NotImplementedController {
         return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
+    }
+
+    private static boolean isJsonWithoutABody(HttpServletRequest request) throws IOException {
+        String contentType = request.getContentType();
+        return contentType != null && contentType.startsWith(MediaType.APPLICATION_JSON_VALUE)
+                && new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8).isBlank();
     }
 
     /**
