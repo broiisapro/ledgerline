@@ -9,7 +9,6 @@ import dev.ledgerline.api.payments.risk.RiskVerdict;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -21,23 +20,17 @@ import java.util.Objects;
  */
 class RiskEngine implements RiskGate {
 
-    /**
-     * How many attempts beyond the limit are still counted, so a decision says how large a burst was
-     * while one card can't make the check slow.
-     */
-    private static final int COUNTED_BEYOND_LIMIT = 1_000;
-
     private final RiskRules rules;
-    private final RiskHistory history;
+    private final RiskFeatureReader features;
     private final RiskDecisionStore decisions;
     private final TransactionHelper transactions;
     private final IdGenerator ids;
     private final Clock clock;
 
-    RiskEngine(RiskRules rules, RiskHistory history, RiskDecisionStore decisions, TransactionHelper transactions,
-               IdGenerator ids, Clock clock) {
+    RiskEngine(RiskRules rules, RiskFeatureReader features, RiskDecisionStore decisions,
+               TransactionHelper transactions, IdGenerator ids, Clock clock) {
         this.rules = Objects.requireNonNull(rules, "rules");
-        this.history = Objects.requireNonNull(history, "history");
+        this.features = Objects.requireNonNull(features, "features");
         this.decisions = Objects.requireNonNull(decisions, "decisions");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.ids = Objects.requireNonNull(ids, "ids");
@@ -57,22 +50,14 @@ class RiskEngine implements RiskGate {
         decisions.lockCard(merchant, context.cardFingerprint());
         // read under the lock, because the context's own time was taken before the wait
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        RiskFeatureReader.Payment payment = new RiskFeatureReader.Payment(merchant, context.merchantCreatedAt(),
+                context.intentId(), context.amountMinor(), context.currency(), context.cardFingerprint(),
+                context.cardCountry(), context.ipCountry());
         RiskDecision decision = new RiskDecision(ids.next("rd"), merchant, context.intentId(),
-                RiskEvaluator.evaluate(rules, features(merchant, context, now)), rules.version(),
+                RiskEvaluator.evaluate(rules, features.read(rules, payment, now)), rules.version(),
                 context.amountMinor(), context.currency(), context.cardFingerprint(), context.cardCountry(),
                 context.ipCountry(), now);
         decisions.save(decision);
         return decision;
-    }
-
-    private RiskFeatures features(MerchantId merchant, PaymentContext context, Instant now) {
-        String intentId = context.intentId();
-        RiskRules.Velocity velocity = rules.velocity();
-        List<Instant> attempts = decisions.cardAttempts(merchant, intentId, context.cardFingerprint(), now,
-                velocity.window(), velocity.maxAttempts() + COUNTED_BEYOND_LIMIT);
-        return new RiskFeatures(now, context.amountMinor(), context.currency(), context.cardCountry(),
-                context.ipCountry(), context.merchantCreatedAt(), attempts,
-                history.amounts(merchant, intentId, context.currency(), now, rules.amountZScore().window()),
-                history.refunds(merchant, intentId, now, rules.refundRate().window()));
     }
 }

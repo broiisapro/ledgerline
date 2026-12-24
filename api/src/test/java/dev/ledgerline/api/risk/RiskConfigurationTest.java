@@ -27,7 +27,7 @@ class RiskConfigurationTest {
 
     private final ApplicationContextRunner application = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
-            .withBean(RiskHistory.class, () -> mock(RiskHistory.class))
+            .withBean(RiskFeatureReader.class, () -> mock(RiskFeatureReader.class))
             .withBean(RiskDecisionStore.class, () -> mock(RiskDecisionStore.class))
             .withBean(TransactionHelper.class, () -> mock(TransactionHelper.class))
             .withBean(IdGenerator.class, () -> mock(IdGenerator.class))
@@ -39,7 +39,7 @@ class RiskConfigurationTest {
         application.run(context -> {
             assertInstanceOf(RiskEngine.class, context.getBean(RiskGate.class));
             assertInstanceOf(StoredRiskDecisions.class, context.getBean(RiskDecisions.class));
-            assertEquals(RiskFixtures.shippedRules(), context.getBean(RiskRules.class));
+            assertEquals(RiskFixtures.shippedRules(), context.getBean(RiskRulesFile.class).rules());
         });
     }
 
@@ -65,7 +65,7 @@ class RiskConfigurationTest {
                 shipped.replaceFirst("version: \"[^\"]+\"", "version: \"mine\""));
 
         application.withPropertyValues("LEDGERLINE_RISK_RULES=" + file.toUri())
-                .run(context -> assertEquals("mine", context.getBean(RiskRules.class).version()));
+                .run(context -> assertEquals("mine", context.getBean(RiskRulesFile.class).rules().version()));
     }
 
     @Test
