@@ -9,7 +9,7 @@ chain, and the authentication both the API and the dashboard use. Nothing here c
 that is the ledger engine — but nothing the ledger engine does can be retried, replayed or observed
 safely without it.
 
-The epic is one workstream (agent-c) plus a second overlapping one (agent-e):
+The epic covers the shared request machinery and authentication:
 
 | Issue | PR | Scope |
 |---|---|---|
@@ -41,7 +41,7 @@ response while a changed body gets `422 idempotency_key_reused`. `complete` is
 `IdempotencyFilter` sits after authentication. Default mode wraps the rest of the request in one
 transaction, buffers status, allowlisted headers and bytes (`Content-Type`, `Location`), calls
 `complete()` before commit and rolls the transaction back — releasing the key — for anything ≥ 500.
-A conflict (agent-a's `ConcurrencyConflictException` or SQLSTATE `40001`/`40P01`) retries the whole
+A conflict (the ledger's `ConcurrencyConflictException` or SQLSTATE `40001`/`40P01`) retries the whole
 request through the ledger's shared `ConcurrencyRetryPolicy` (full jitter, 5 ms base, 200 ms cap,
 eight attempts); exhaustion answers `503 concurrency_conflict` with `Retry-After: 1`, not stored.
 Managed mode (`@IdempotencyManaged`) exists for flows with an external call between two local
@@ -193,8 +193,8 @@ appears in any log line (the repo-wide `NoSecretsInLogsIT` and the idempotency-s
   committed contract documents the LATEST representation (RFC 3339 timestamps); the 2026-11-01
   rendering of the same schema deliberately uses Unix seconds (FR-1.21), which a single documented
   schema cannot accept.
-- **`.env.example` grows `LEDGERLINE_SECRETS_KEY`** (base64 of 32 bytes) in the agent-c section,
-  alongside agent-e's `LEDGERLINE_API_KEY_PEPPER`; both have documented local defaults.
+- **`.env.example` grows `LEDGERLINE_SECRETS_KEY`** (base64 of 32 bytes),
+  alongside `LEDGERLINE_API_KEY_PEPPER`; both have documented local defaults.
 
 ## Known limitations and deferred items
 

@@ -19,6 +19,7 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.config.TopicConfig;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -50,10 +51,16 @@ class KafkaBrokerSender implements BrokerSender {
             Producer<String, byte[]> connected = connected();
             List<Future<RecordMetadata>> results = new ArrayList<>(messages.size());
             for (Message message : messages) {
-                results.add(connected.send(new ProducerRecord<>(message.topic(), message.key(), message.body())));
+                Future<RecordMetadata> result =
+                        connected.send(new ProducerRecord<>(message.topic(), message.key(), message.body()));
+                results.add(result);
+                if (timedOut(result)) {
+                    // the client waited in vain for the broker, and would again for every other message
+                    break;
+                }
             }
             connected.flush();
-            for (int i = 0; i < messages.size(); i++) {
+            for (int i = 0; i < results.size(); i++) {
                 try {
                     RecordMetadata place = results.get(i).get();
                     confirmed.add(new Confirmed(messages.get(i), place.partition(), place.offset()));
@@ -71,6 +78,11 @@ class KafkaBrokerSender implements BrokerSender {
             disconnect();
         }
         return new Outcome(List.copyOf(confirmed), Optional.ofNullable(failure));
+    }
+
+    /** True when the message was not even accepted for sending in time. */
+    private static boolean timedOut(Future<RecordMetadata> result) {
+        return result.state() == Future.State.FAILED && result.exceptionNow() instanceof TimeoutException;
     }
 
     private Producer<String, byte[]> connected() throws InterruptedException {
