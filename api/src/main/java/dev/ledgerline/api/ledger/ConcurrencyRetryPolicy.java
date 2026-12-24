@@ -11,17 +11,17 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * The shared retry policy for optimistic-concurrency conflicts (FR-1.17): full-jitter exponential
- * backoff with a base delay of 5 ms, a cap of 200 ms and at most 8 attempts. It retries
- * {@link ConcurrencyConflictException} and PostgreSQL's serialization-failure ({@code 40001}) and
- * deadlock ({@code 40P01}) SQLSTATEs.
+ * The shared retry policy for concurrency conflicts (FR-1.17), whichever {@link ConcurrencyStrategy}
+ * runs: full-jitter exponential backoff with a base delay of 5 ms, a cap of 200 ms and at most 8
+ * attempts. It retries {@link ConcurrencyConflictException} and PostgreSQL's serialization-failure
+ * ({@code 40001}) and deadlock ({@code 40P01}) SQLSTATEs.
  *
  * <p>The policy is deliberately the only retry mechanism in the ledger: {@code post} uses it for a
  * standalone transaction, and the idempotency filter reuses it to retry the whole request
- * transaction (decision K12). Because it retries a <em>unit of work that owns its transaction</em>,
- * it refuses to run while a transaction is already active — retrying inside a transaction it does
- * not own would re-run statements against an aborted transaction. When a caller already owns the
- * transaction, the conflict propagates and the owner decides.
+ * transaction. Because it retries a <em>unit of work that owns its transaction</em>, it refuses to
+ * run while a transaction is already active — retrying inside a transaction it does not own would
+ * re-run statements against an aborted transaction. When a caller already owns the transaction, the
+ * conflict propagates and the owner decides.
  *
  * <p>Sleeping goes through an injectable {@link Sleeper} so tests never wait on real backoff.
  */
@@ -75,7 +75,9 @@ public class ConcurrencyRetryPolicy {
     /**
      * Runs {@code operation} and retries it — the whole operation, including its transaction — when
      * it fails with a retryable conflict, at most {@link #maxAttempts} attempts in total. Any other
-     * failure, and an exhausted policy, propagates the last exception unchanged.
+     * failure propagates unchanged. When the attempts run out the last conflict propagates, as a
+     * {@link ConcurrencyConflictException} even if PostgreSQL reported it: a serializable
+     * transaction can fail on its commit, where the ledger engine no longer sees the failure.
      *
      * @throws IllegalStateException when called while a transaction is already active, because the
      *     caller would then own the transaction boundary and must retry it itself
@@ -91,8 +93,11 @@ public class ConcurrencyRetryPolicy {
             try {
                 return operation.get();
             } catch (RuntimeException failure) {
-                if (!isRetryable(failure) || attempt >= maxAttempts) {
+                if (!isRetryable(failure)) {
                     throw failure;
+                }
+                if (attempt >= maxAttempts) {
+                    throw asConflict(failure);
                 }
                 retries.increment();
                 sleepFullJitter(attempt);
@@ -109,6 +114,15 @@ public class ConcurrencyRetryPolicy {
         return SqlStates.sqlStateOf(failure)
                 .filter(state -> SqlStates.SERIALIZATION_FAILURE.equals(state) || SqlStates.DEADLOCK_DETECTED.equals(state))
                 .isPresent();
+    }
+
+    /** The failure as our own conflict exception when it is one, otherwise the failure itself. */
+    static RuntimeException asConflict(RuntimeException failure) {
+        if (failure instanceof ConcurrencyConflictException || !isRetryable(failure)) {
+            return failure;
+        }
+        return new ConcurrencyConflictException("PostgreSQL cancelled the transaction because of a concurrent one "
+                + "(SQLSTATE " + SqlStates.sqlStateOfOrUnknown(failure) + "); it must be retried", failure);
     }
 
     /**
