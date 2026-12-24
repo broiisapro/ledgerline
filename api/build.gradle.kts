@@ -1,5 +1,5 @@
 plugins {
-    // Spring Boot application: HTTP, persistence and workers (PRD section 9).
+    // Spring Boot application: HTTP, persistence and workers.
     id("ll.spring-app")
     id("ll.integration-test")
     id("ll.property-test")
@@ -99,7 +99,7 @@ tasks.named<ProcessResources>("processResources") {
     }
 }
 
-// The built dashboard is served from the same origin as the API (decision K6): Dockerfile.api
+// The built dashboard is served from the same origin as the API: Dockerfile.api
 // builds dashboard/dist in a Node stage and passes it in before this task runs, and the jar's
 // static resources then carry index.html and the assets behind the SPA fallback in
 // dev.ledgerline.api.web.SpaFallbackController. Without a built dist the task stays a no-op, so

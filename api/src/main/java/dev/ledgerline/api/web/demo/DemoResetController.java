@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code POST /sim-control/demo/reset} (PRD section 14, issue #133): a session-only, CSRF-protected
+ * {@code POST /sim-control/demo/reset} (issue #133): a session-only, CSRF-protected
  * rotation of the demo merchant epoch. The other {@code /sim-control/*} operations live in
  * {@code web.sim}; this one is here so the reset (and its epoch bookkeeping) has its own classes
  * and does not collide with the simulator's clock, settlement and fault work.

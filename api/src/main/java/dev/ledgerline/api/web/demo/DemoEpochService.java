@@ -21,7 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Demo merchant epochs (PRD section 14, issue #133). Because the journal is append-only, "reset
+ * Demo merchant epochs (issue #133). Because the journal is append-only, "reset
  * demo data" can never delete or update a ledger row: it creates a new merchant with its own chart
  * of accounts, deterministic seed payments and a new user, and moves the canonical demo login to
  * that user. Every older epoch stays in the database, and its journal entries remain auditable.
@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory;
  * cannot both claim the canonical email. The epoch also registers its embedded webhook sink
  * endpoint in that transaction (issue #158), so the hosted demo shows signed deliveries with no
  * setup. Seeding runs after that transaction commits because the confirm flow calls the processor
- * outside a transaction (decision A6); if a seed call fails the epoch exists but is visibly
+ * outside a transaction; if a seed call fails the epoch exists but is visibly
  * incomplete, and a retry creates another epoch rather than leaving a half-written one silently
  * marked ready.
  */

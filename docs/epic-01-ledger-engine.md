@@ -13,7 +13,7 @@ enforced in at least two places and proven by a named test. The in-memory refere
 ## How it works
 
 **Write path.** `JooqLedgerService.post` runs in one transaction — the caller's when there is one
-(the idempotency filter wraps every mutating request, decision K12), otherwise its own with the
+(the idempotency filter wraps every mutating request), otherwise its own with the
 shared `ConcurrencyRetryPolicy`. It validates the entry with `EntryValidator` against
 merchant-scoped accounts, reads each touched account's projection lock-free, computes the FR-1.6
 available-balance guard (forced entry types overdraw and are flagged), assigns
@@ -26,7 +26,7 @@ duplicate is detected with `ON CONFLICT (merchant_id, code, currency) DO NOTHING
 statement would abort a transaction the idempotency filter owns.
 
 **Journal access.** `LedgerWriter` is the only class that references `journal_entries` and
-`postings` (decision A5, ArchUnit-enforced). It appends with `insertInto` only and never issues an
+`postings` (ArchUnit-enforced). It appends with `insertInto` only and never issues an
 update or a delete; the engine's point-in-time reads live there too, because the executable rule
 admits exactly one owner for those tables. Ordinary entries insert plainly; only reversals declare
 `ON CONFLICT (reverses_entry_id) DO NOTHING`, which is the backstop for two transactions reversing
@@ -71,7 +71,7 @@ budget is exhausted.
   `JooqLedgerServiceContractTest` (`PostgresIT`, a fresh merchant per test). The reference model and
   the engine are compared method by method, which is the differential check the property suites
   build on.
-- **Optimistic versioning on the projection (K1).** The hot path is plain inserts plus one
+- **Optimistic versioning on the projection.** The hot path is plain inserts plus one
   conditional update per touched account, ascending by account id, so every writer takes locks in
   the same order and the classic lost-update bug is testable by removing one predicate
   (`TransferRaceIT` fails with an overdrawn account when `AND version = ?` is removed).
@@ -96,18 +96,18 @@ budget is exhausted.
   for every problem+json response; without it in the contract the validator fails every error
   response. The addition is additive, and `POST /v1/ledger/entries` and `/transfers` also document
   the 404 their error mapping requires.
-- **The expired-hold claim is `SKIP LOCKED` (K4's pattern).** Several instances cooperate, a hold is
+- **The expired-hold claim is `SKIP LOCKED` (the outbox's pattern).** Several instances cooperate, a hold is
   released exactly once, and the next poll retries anything a failed run left behind because nothing
   was committed.
 - **`V100` adds `released_at`/`captured_at`.** The contract's Hold carries both and the V1 table
   only had `updated_at`; the migration is forward-only and the committed jOOQ classes were
-  regenerated in the same PR (decision K19).
+  regenerated in the same PR.
 
 ## Interfaces for future epics
 
 | Interface / type | Package | Purpose |
 |---|---|---|
-| `MerchantLedgers#forMerchant(MerchantId) → LedgerService` | `dev.ledgerline.api.ledger` | The tenant boundary of K10: every account reference is checked against the merchant, and a foreign account is `UNKNOWN_ACCOUNT`, never a 403. |
+| `MerchantLedgers#forMerchant(MerchantId) → LedgerService` | `dev.ledgerline.api.ledger` | The tenant boundary: every account reference is checked against the merchant, and a foreign account is `UNKNOWN_ACCOUNT`, never a 403. |
 | `MerchantLedgers#inRetryingTransaction(Supplier)` | `dev.ledgerline.api.ledger` | Runs a caller-owned multi-step transaction (payment + ledger + outbox + stored response) with the shared retry policy. |
 | `ConcurrencyRetryPolicy` | `dev.ledgerline.api.ledger` | The one retry policy (full jitter, 5 ms/200 ms/8 attempts) over `ConcurrencyConflictException` and `40001`/`40P01`; the idempotency filter reuses it for the whole request transaction. |
 | `ConcurrencyConflictException` | `dev.ledgerline.api.ledger` | What a lost race throws when the caller owns the transaction; the filter maps exhaustion to `503 concurrency_conflict`. |
@@ -120,7 +120,7 @@ budget is exhausted.
 
 ## Deviations from the plan
 
-- **`holds_contra` is created as a LIABILITY.** The PRD lists the other chart accounts with types but
+- **`holds_contra` is created as a LIABILITY.** The requirements list the other chart accounts with types but
   not `holds_contra`; it is the contra side of every encumbrance, so a credit-normal account is the
   consistent choice.
 - **Capture's destination is fixed to `processor_receivable`.** The contract's capture request has

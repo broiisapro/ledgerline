@@ -2,7 +2,7 @@ plugins {
     // Gatling Java-DSL load tests (FR-1.28) and the JSON summary writer.
     // `ll.java` applies the Java plugin first: io.gatling.gradle refuses to apply
     // before a language plugin is on the project. Verified on Gradle 9.8.1 with
-    // the Java 25 toolchain (decision K7: the plugin works; no JavaExec fallback,
+    // the Java 25 toolchain (the plugin works; no JavaExec fallback,
     // no toolchain 21).
     id("ll.java")
     alias(libs.plugins.gatling)
