@@ -3,7 +3,7 @@ package dev.ledgerline.api.web.demo;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Demo hygiene settings (PRD section 14, issue #133), bound from {@code LEDGERLINE_DEMO_*}.
+ * Demo hygiene settings (issue #133), bound from {@code LEDGERLINE_DEMO_*}.
  *
  * <p>They only exist while demo mode is on ({@code LEDGERLINE_DEMO_MODE}, bound to
  * {@code ledgerline.sim.enabled}); a normal deployment has no rate limit, no demo epoch and no

@@ -1,7 +1,7 @@
 // ll.integration-test: adds an `integrationTest` source set and task.
 //
 // Integration tests run against real PostgreSQL in Testcontainers (random host
-// ports, never fixed ones - decision G8) with the Testcontainers BOM pinned in
+// ports, never fixed ones) with the Testcontainers BOM pinned in
 // the catalog. The task is wired into `check`.
 
 import org.gradle.api.artifacts.VersionCatalogsExtension
@@ -33,7 +33,7 @@ dependencies {
     "integrationTestImplementation"(libs.findLibrary("testcontainers-junit-jupiter").get())
 }
 
-// The pinned PostgreSQL image (decision S10) and the roles script compose mounts, so every
+// The pinned PostgreSQL image and the roles script compose mounts, so every
 // module's integration tests start the same database as the local stack and cannot drift.
 fun Test.configurePostgres() {
     maxHeapSize = "768m"
@@ -52,7 +52,7 @@ val integrationTestTask = tasks.register<Test>("integrationTest") {
     configurePostgres()
     useJUnitPlatform {
         // `@Tag("slow")` tests are too expensive for the PR pipeline; they run in the nightly
-        // tier below (decision K27).
+        // tier below.
         excludeTags("slow")
     }
 }

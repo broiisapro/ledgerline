@@ -27,7 +27,7 @@ The epic is one workstream (agent-c) plus a second overlapping one (agent-e):
 
 ## How it works
 
-**Idempotency (FR-1.18, decisions K3/K12).** Every mutating `POST`/`PATCH` under `/v1` carries an
+**Idempotency (FR-1.18).** Every mutating `POST`/`PATCH` under `/v1` carries an
 `Idempotency-Key` (1–255 characters, an RFC 8941 `sf-string` or a bare token). `PostgresIdempotencyStore.claim`
 opens its own short transaction (`REQUIRES_NEW`) and races one `INSERT … ON CONFLICT DO NOTHING
 RETURNING` against the unique `(merchant_id, key)`; a lost race reads the row and answers `Replay`
@@ -48,7 +48,7 @@ Managed mode (`@IdempotencyManaged`) exists for flows with an external call betw
 transactions — the payment confirm flow of Epic 04 — and has the handler call
 `IdempotencyContext.complete(ResponseEntity<?>)` from its final transaction.
 
-**Transactional outbox (FR-1.19, decision K4).** `PostgresEventPublisher.publish` is `MANDATORY`
+**Transactional outbox (FR-1.19).** `PostgresEventPublisher.publish` is `MANDATORY`
 and writes one `outbox_events` row with an `evt_` id and the canonical object. `OutboxRelay` claims
 a batch oldest-first with `SELECT … FOR UPDATE SKIP LOCKED`, fans each event out to every active
 endpoint of its merchant subscribed to its type with `ON CONFLICT (endpoint_id, event_id) DO
@@ -77,7 +77,7 @@ merchant-scoped: another merchant's id is a `404 not_found`, never a `403`. The 
 vocabulary (`enabled`/`disabled`, `succeeded`) and the schema's (`active`, `delivered`) are mapped
 at this boundary.
 
-**Versioning (FR-1.21, decisions K9).** `ApiVersion` names the two published versions;
+**Versioning (FR-1.21).** `ApiVersion` names the two published versions;
 `ResponseTransformer` implementations step between adjacent pairs (Phase 1 has one,
 `V20270201To20261101`, turning RFC 3339 timestamps into Unix seconds). `ApiVersionRenderer` walks
 the chain newest to oldest, and `VersionedResponseAdvice` applies it to every `/v1` JSON response
@@ -86,7 +86,7 @@ decides the rendering. `WebhookEnvelopeRenderer` uses the same renderer for the 
 version, which is what makes a delivered payload and an event-feed response for the same object and
 version byte-identical representations.
 
-**Authentication and sessions (FR-1.22, decisions K11/K14).** A bearer `sk_test_…` key is stored
+**Authentication and sessions (FR-1.22).** A bearer `sk_test_…` key is stored
 only as a peppered HMAC-SHA256 with a 12-character display prefix and can be listed, rolled and
 revoked; `/v1/api_keys` and `/auth/me|logout` require the `SESSION` authority, so a bearer key can
 never manage keys. The dashboard logs in with email and Argon2id and carries an `HttpOnly`,
@@ -110,7 +110,7 @@ appears in any log line (the repo-wide `NoSecretsInLogsIT` and the idempotency-s
 
 ## Key decisions and reasoning
 
-- **Claim in its own transaction; store the response in the business transaction (K3/K12).**
+- **Claim in its own transaction; store the response in the business transaction.**
   Claiming inside the business transaction makes concurrent duplicates block on the unique index
   instead of getting a `409`, and the confirm flow spans two transactions plus an external call.
   The lease makes a crashed request's key reclaimable; the stored response commits with its effect,
@@ -120,7 +120,7 @@ appears in any log line (the repo-wide `NoSecretsInLogsIT` and the idempotency-s
   `INSERT … ON CONFLICT` claim exactly one effect commits and every other answer is the stored
   response or `409` (evidence captured in the PR).
 - **Managed mode for external calls.** A retry loop cannot live in a service that does not own its
-  transaction, and an HTTP call may never run inside one (A6), so the confirm flow owns its
+  transaction, and an HTTP call may never run inside one, so the confirm flow owns its
   transactions and stores its response from the last of them through `IdempotencyContext`.
 - **Conflict visibility for the retry.** MVC resolves a controller exception into a response before
   a filter sees it, so a `ConflictRecordingResolver` wraps the `handlerExceptionResolver` bean,
@@ -130,7 +130,7 @@ appears in any log line (the repo-wide `NoSecretsInLogsIT` and the idempotency-s
   `RequestDispatcher.forward` was tried and rejected: Tomcat finishes the real response at the end
   of a forward, which corrupts a retried response. MockMvc's chain is single-use by construction, so
   conflict tests use real HTTP on a random port.
-- **Outbox over CDC (K4).** Polling with `SKIP LOCKED` needs no second datastore, works on the free
+- **Outbox over CDC.** Polling with `SKIP LOCKED` needs no second datastore, works on the free
   hosting tier, and lets multiple relays cooperate without coordination.
 - **Signing the exact bytes.** The signer takes the body bytes the dispatcher sends; no
   re-serialisation anywhere in the path. The reference consumer verifies Java-signed fixtures with

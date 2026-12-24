@@ -1,10 +1,10 @@
 # Ledgerline API image: the Spring Boot app with the built dashboard bundled into the jar as
-# static resources (decision K6, FR-1.31). Everything is same-origin: "/" serves the SPA and
+# static resources (FR-1.31). Everything is same-origin: "/" serves the SPA and
 # /v1, /auth, /docs, /openapi.yaml and /actuator stay with the API.
 #
-# Stage 1 builds the dashboard with the pinned Node and pnpm versions (decision S7), stage 2
+# Stage 1 builds the dashboard with the pinned Node and pnpm versions, stage 2
 # builds the boot jar with the dist copied in, and the runtime stage keeps only the JRE and the
-# jar. Every base image is pinned by tag *and* index digest (decision S10), and all of them are
+# jar. Every base image is pinned by tag *and* index digest, and all of them are
 # linux/arm64-capable.
 #
 # Build from the repository root:
@@ -32,8 +32,8 @@ FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae
 
 WORKDIR /workspace
 # The wrapper first, in its own layer: `./gradlew --version` downloads gradle-9.8.1-bin.zip into
-# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change
-# (decision K56). Then the build files and lockfiles in a second layer, which resolves the api's
+# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change.
+# Then the build files and lockfiles in a second layer, which resolves the api's
 # compile classpath with no sources present: the dependency jars are cached the same way, so a
 # source-only change recompiles instead of re-downloading the distribution or the jars.
 COPY gradlew gradlew.bat ./
@@ -64,8 +64,8 @@ COPY --from=api-build /workspace/api/build/libs/api.jar /app/app.jar
 COPY docker/healthcheck.sh /usr/local/bin/healthcheck
 RUN chmod +x /usr/local/bin/healthcheck
 
-# Compose caps the container at 768m (PRD section 8); the hosted demo runs on Render's 512 MB free
-# service (PRD section 14). The JVM flags are the documented free-tier set: a 70% heap ceiling
+# Compose caps the container at 768m; the hosted demo runs on Render's 512 MB free
+# service. The JVM flags are the documented free-tier set: a 70% heap ceiling
 # leaves room for metaspace and thread stacks, the serial collector has no per-core overhead on a
 # one-core box, and the smaller stack keeps virtual-thread carriers cheap.
 EXPOSE 8080

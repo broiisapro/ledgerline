@@ -1,4 +1,4 @@
-# Ledgerline hosted demo: Render free web service + Neon Free Postgres 17 (PRD section 14).
+# Ledgerline hosted demo: Render free web service + Neon Free Postgres 17.
 #
 # Everything here is free tier. Render's free web service builds docker/Dockerfile.api, which
 # bundles the dashboard into the API jar, and runs the simulator in embedded mode, so one service
@@ -33,7 +33,7 @@
 #      needed. The free project scales to zero after 5 minutes, which is why demo mode allows
 #      10 mutating requests per minute per IP and the dashboard shows a wake-up banner.
 #
-# Single-role fallback (PRD section 17): if Neon blocks CREATEROLE or the owner/app split, use
+# Single-role fallback: if Neon blocks CREATEROLE or the owner/app split, use
 # the project's own `neondb_owner` role for both LEDGERLINE_DB_OWNER_USER and
 # LEDGERLINE_DB_APP_USER (and its password for both passwords), and create the `ledgerline`
 # database owned by it. The migrations then run as that role too. The demo still cannot mutate
@@ -53,9 +53,9 @@ services:
     dockerfilePath: ./docker/Dockerfile.api
     dockerContext: .
     healthCheckPath: /actuator/health
-    # The dashboard calls the same origin (decision K6), so no CORS or second service is needed.
+    # The dashboard calls the same origin, so no CORS or second service is needed.
     envVars:
-      # Single-service demo: the simulator and the sink live in this process (PRD section 14).
+      # Single-service demo: the simulator and the sink live in this process.
       - key: LEDGERLINE_PROCESSOR_MODE
         value: embedded
       - key: LEDGERLINE_DEMO_MODE

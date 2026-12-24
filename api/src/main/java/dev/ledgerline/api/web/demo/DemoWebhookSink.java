@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
- * The hosted demo's embedded webhook sink (PRD section 14): a single free-tier service has no
+ * The hosted demo's embedded webhook sink: a single free-tier service has no
  * second container to receive webhook deliveries, so demo mode accepts them here and keeps the
  * last few for the console to show.
  *

@@ -24,8 +24,8 @@ Two workstreams delivered the epic, merged strictly in order:
 ## How it works
 
 **Build.** Gradle 9.8.1 with the Kotlin DSL, a committed wrapper pinned by `distributionSha256Sum`,
-and the foojay resolver convention so the JDK 25 toolchain is provisioned on any machine
-(decision S1). `build-logic` holds four convention plugins: `ll.java` (toolchain, UTF-8,
+and the foojay resolver convention so the JDK 25 toolchain is provisioned on any machine.
+`build-logic` holds four convention plugins: `ll.java` (toolchain, UTF-8,
 `-parameters`, JUnit 6 through the Boot BOM, dependency locking, the `resolveAndLockAll` helper),
 `ll.spring-app`, `ll.integration-test` (an `integrationTest` source set wired into `check`,
 Testcontainers BOM and random ports) and `ll.property-test` (the `propertyTest` PR tier wired into
@@ -43,8 +43,8 @@ its constraints and indexes, as `ledgerline_owner`; `docker/postgres/init/01-rol
 roles and is shared by compose, the integration tests and the code generator. Balance enforcement is
 a `DEFERRABLE INITIALLY DEFERRED` constraint trigger (`postings_balanced_ct`) that re-checks the
 whole entry per currency and layer and raises SQLSTATE `23514` with the message prefix
-`ledgerline: unbalanced entry`, plus a deferred trigger requiring at least two postings per entry
-(decision K2). The journal is append-only for every role: `forbid_mutation` fires on `UPDATE`,
+`ledgerline: unbalanced entry`, plus a deferred trigger requiring at least two postings per entry.
+The journal is append-only for every role: `forbid_mutation` fires on `UPDATE`,
 `DELETE` and `TRUNCATE` on `journal_entries` and `postings`, and the app role holds only `SELECT`
 and `INSERT` there, so those statements fail with `42501` before a trigger is even reached
 (FR-1.3). The jOOQ classes under `db/src/generated/java` are produced by
@@ -61,7 +61,7 @@ handlers, the currency exponent table and the enum value lists from the same fil
 drift in the generated types or the jOOQ classes.
 
 **API and simulator skeletons.** `api` is a Spring Boot 4.1.1 application on virtual threads:
-`LedgerlineApplication`, a `common` package with the prefixed id generator (decision K5),
+`LedgerlineApplication`, a `common` package with the prefixed id generator,
 `MerchantId`, `TransactionHelper` and the only `Clock` touch point (`TimeConfig`); a `web` package
 with `ApiProblem`, `GlobalExceptionHandler` (RFC 9457 problem+json, including a `not_implemented`
 code so every stub answers `501` in the contract's error shape), `RequestIdFilter` and the
@@ -71,7 +71,7 @@ the port and throws `UnsupportedOperationException` until the ledger engine land
 `LedgerWriter` is the single class allowed to reference the `JOURNAL_ENTRIES`/`POSTINGS` tables.
 Configuration is split into `application.yaml` plus one `application-<area>.yaml` per workstream
 (auth, idempotency, ledger, outbox, payments, recon, sim, versioning, webhooks) imported through
-`spring.config.import` (decision A10). `PostgresIT` is the shared integration base: one singleton
+`spring.config.import`. `PostgresIT` is the shared integration base: one singleton
 Testcontainers PostgreSQL started with the same roles script and digest-pinned image as compose,
 Flyway migrating as `ledgerline_owner` and the application datasource connecting as
 `ledgerline_app` through `@DynamicPropertySource` — deliberately not `@ServiceConnection`, which
@@ -90,9 +90,9 @@ implemented. `tools/webhook-sink` is a Node reference consumer that verifies Sta
 signatures with the official `standardwebhooks` library.
 
 **CI.** Four jobs on GitHub-hosted `ubuntu-latest` runners; a newer push to a pull request cancels
-its older run: `java` (`./gradlew check`), `attribution` (the locked-decision H2 scan), `openapi`
+its older run: `java` (`./gradlew check`), `attribution` (commit authors and wording), `openapi`
 (Redocly lint, generated-types drift, jOOQ drift) and `dashboard` (lint, typecheck, test, build).
-Per locked decision H1 the jobs become required checks only after each has reported on a PR; the
+A job becomes a required check only after it has reported on a pull request; the
 `java` and `attribution` jobs landed with #1, `openapi` with #5 and `dashboard` with #6.
 
 **Local environment.** `compose.yaml` ships the Postgres service with a health check, `mem_limit:
@@ -102,19 +102,19 @@ with safe local defaults, including the `DOCKER_HOST` note for Testcontainers.
 
 ## Key decisions and reasoning
 
-- **Deferred constraint trigger for balance (K2).** PostgreSQL constraint triggers can only be
+- **Deferred constraint trigger for balance.** PostgreSQL constraint triggers can only be
   `FOR EACH ROW` and cannot use transition tables, so the function re-checks the whole entry instead
   of the inserted row; `postings(entry_id)` is indexed for it. The `entries_complete` marker stays
   the documented fallback if load tests show a cost.
 - **Append-only enforced twice.** The grants (no `UPDATE`/`DELETE`/`TRUNCATE` for the app role) and
   the `forbid_mutation` triggers (every role) are independent, so neither a pool misconfiguration
   nor a superuser session can rewrite the journal.
-- **Committed jOOQ code (S4).** Compiling never needs Docker, and CI makes drift impossible: the
+- **Committed jOOQ code.** Compiling never needs Docker, and CI makes drift impossible: the
   `openapi` job regenerates the classes and fails when `db/` changes.
 - **`LedgerService` in `ledger-core`, `TimeConfig`, and ids.** The port and all value types are JDK
   only, so the in-memory reference model and the Postgres implementation can be compared directly
   (FR-1.25's differential check). `Ids` is the single implementation of the prefixed UUIDv7 format
-  built from the injected `Clock` and `SecureRandom` (K5).
+  built from the injected `Clock` and `SecureRandom`.
 - **`PostResult` as a sealed interface** rather than exceptions: a rejected posting is a normal
   ledger outcome, and `Posted.overdrawnByForcedEntry` carries the FR-1.6 forced-entry flag to the
   API response and the timeline.
@@ -134,7 +134,7 @@ with safe local defaults, including the `DOCKER_HOST` note for Testcontainers.
   its output is committed, so `pnpm install` alone is enough to build and test.
 - **Route registration by convention.** Each page exports `meta` and a route from
   `src/pages/<page>/route.ts`; a single `import.meta.glob` collects them, so page work never edits a
-  shared route table (PRD section 10).
+  shared route table.
 - **MSW as the default request path in development, and the contract as the mock source.** The
   browser worker is started by `main.tsx` in dev only; the node interceptor is used by Vitest with
   `onUnhandledFrame: "error"` so an unmocked request fails a test instead of escaping to the network.
@@ -157,8 +157,8 @@ with safe local defaults, including the `DOCKER_HOST` note for Testcontainers.
 
 ## Interfaces for future epics
 
-**Frozen interfaces.** Signature changes need orchestrator approval through a contract PR
-(decision A7).
+**Frozen interfaces.** These signatures are contracts between modules: change one in a pull
+request of its own.
 
 | Interface / type | Package | Module |
 |---|---|---|
@@ -187,22 +187,21 @@ with safe local defaults, including the `DOCKER_HOST` note for Testcontainers.
 **Migration ranges.** V1 is the foundation and is never edited; later workstreams add forward-only
 migrations in their reserved ranges: ledger engine `V100–V199`, correctness infrastructure
 `V200–V299`, payments `V300–V399`, reconciliation `V400–V499`, Phase 2+ `V500+`. Every migration PR
-regenerates the jOOQ classes, and only one migration PR merges at a time (decision A8).
+regenerates the jOOQ classes, and only one migration PR merges at a time.
 
 **Spec path ownership.** `/v1/ledger/*` and `/v1/fx/*` → ledger engine; `/v1/payment_intents`,
 `/v1/refunds`, `/v1/payouts*`, `/v1/balances` → payments; `/v1/webhook*`, `/v1/events`,
 `/v1/api_keys`, `/auth/*` → correctness infrastructure; `/v1/reconciliation*` → reconciliation.
-Edits are additive within an owned path; shared `components/schemas` changes need orchestrator
-approval, and the same PR regenerates `dashboard/src/api/schema.d.ts` (decision A9).
+Edits are additive within an owned path; a change to the shared `components/schemas` affects every area, so
+the same PR regenerates `dashboard/src/api/schema.d.ts`.
 
 **Config file split.** Each area owns `api/src/main/resources/application-<area>.yaml`, imported by
-`spring.config.import`, so no two agents edit the same YAML file (decision A10). `TimeConfig` is the
-only place that may read the system clock (ArchUnit-enforced, A4).
+`spring.config.import`, so work on two areas never touches the same YAML file. `TimeConfig` is
+the only place that may read the system clock (ArchUnit-enforced).
 
 **Route registration.** `dashboard/src/pages/<page>/route.ts` exports `meta` (path, label, order,
 `nav`) and its TanStack Router route; `src/router/pages.ts` collects them with `import.meta.glob`.
-The navigation and the router are derived from that collection, so a new page is one directory
-(decision A10 and PRD section 10).
+The navigation and the router are derived from that collection, so a new page is one directory.
 
 **Other conventions later epics inherit.** `ll.integration-test` and `ll.property-test` source sets
 and tasks; `PostgresIT` as the integration base with the roles script; percentage-free money with
@@ -217,10 +216,10 @@ contract; the four CI jobs.
   means today. Revisit when 9.x stabilises.
 - **`@tanstack/react-router` is pinned to 1.170.44, one patch behind the build-time latest.** pnpm
   12's default minimum-release-age policy rejects packages younger than 24 h; the newer patch would
-  have required pinning exclusions in `pnpm-workspace.yaml`, which locked decision K8 keeps minimal.
-- **The contract documents `unknown_account` and the `brk_` prefix** beyond the PRD's lists: the
+  have required pinning exclusions in `pnpm-workspace.yaml`, which is kept minimal on purpose.
+- **The contract documents `unknown_account` and the `brk_` prefix** beyond the original requirements: the
   first is a `RejectionCode` from the frozen port that needed an HTTP code, the second names
-  reconciliation breaks that the PRD mentions as objects without assigning a prefix.
+  reconciliation breaks that the requirements mention without assigning a prefix.
 - **Problem `type` values use the reserved `.test` TLD** (`https://ledgerline.test/problems/<code>`):
   they are documentation URIs in a simulation, and nothing has to resolve.
 - **`.gitleaks.toml` is a new root config file.** The scanner's own allow mechanism cannot live in
@@ -234,8 +233,8 @@ contract; the four CI jobs.
 ## Known limitations and deferred items
 
 - **`not_implemented` is not yet in the contract's `ProblemCode` enum.** The 501 stubs use the code
-  (the `Problem` schema requires one), and the code strings belong to `components/schemas`, which an
-  additive change needs orchestrator approval to widen. Additive follow-up: add it to the enum in
+  (the `Problem` schema requires one), and the code strings belong to `components/schemas`, which every
+  area shares. Additive follow-up: add it to the enum in
   the same PR that first needs it, or let it disappear when the stubs become real endpoints.
 - **No Spring Security and no springdoc wiring yet.** The starters are in the catalog, but the
   security configuration belongs to the correctness-infrastructure skeleton and the published docs
@@ -254,6 +253,6 @@ contract; the four CI jobs.
 - **The dashboard talks to MSW only.** The typed client and the dev proxy are wired, but no live
   endpoint exists until the Phase 1 controllers land.
 - **`loadtest` is an empty scaffold** (Gatling arrives with Epic 06; the Gradle/Java 25 combination
-  is still the documented risk K7).
+  is not proven yet).
 - **Hosted configuration, `render.yaml` and the README GIF** are ship-time work; the README here is
   the minimal version and is replaced then.
