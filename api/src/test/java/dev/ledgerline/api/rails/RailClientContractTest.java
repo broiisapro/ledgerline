@@ -24,7 +24,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * What every {@link RailClient} adapter must do, run against the embedded and the HTTP one. The payer
- * acts directly on the engine behind the adapter, because the port has no payer side.
+ * acts directly on the engine behind the adapter, because the port has no payer side; the demo's
+ * {@link SimulatedPayer} has a test of its own.
  */
 abstract class RailClientContractTest {
 
@@ -33,6 +34,8 @@ abstract class RailClientContractTest {
     private static final AtomicInteger KEYS = new AtomicInteger();
 
     protected abstract RailClient client();
+
+    protected abstract SimulatedPayer payer();
 
     /** The engine behind the adapter. */
     protected abstract RailEngine rail();
@@ -122,6 +125,30 @@ abstract class RailClientContractTest {
         assertThat(client().cancel(accepted))
                 .isEqualTo(new CancelOutcome.Closed(client().lookup(acceptedKey).orElseThrow()));
         assertThat(client().cancel("rail_missing")).isEqualTo(new CancelOutcome.NotFound());
+    }
+
+    @Test
+    void theDemosPayerAnswersARequestOnceAndHearsWhenItHasEnded() {
+        SimulatedPayer payer = payer();
+        String accepted = create(key());
+        String declined = create(key());
+
+        assertThat(payer.accept(accepted).orElseThrow()).satisfies(answer -> {
+            assertThat(answer.applied()).isTrue();
+            assertThat(answer.status().railRef()).isEqualTo(accepted);
+            assertThat(answer.status().state()).isEqualTo(State.ACCEPTED);
+        });
+        assertThat(payer.decline(declined).orElseThrow()).satisfies(answer -> {
+            assertThat(answer.applied()).isTrue();
+            assertThat(answer.status().state()).isEqualTo(State.DECLINED);
+            assertThat(answer.status().declineCode()).isEqualTo("payer_declined");
+        });
+        assertThat(payer.decline(accepted).orElseThrow()).satisfies(answer -> {
+            assertThat(answer.applied()).isFalse();
+            assertThat(answer.status().state()).isEqualTo(State.ACCEPTED);
+        });
+        assertThat(payer.accept("rail_missing")).isEmpty();
+        assertThat(payer.decline("rail_missing")).isEmpty();
     }
 
     @Test

@@ -103,6 +103,8 @@ jobs:
         uses: ./.github/actions/gradle
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check that the ISO 20022 schemas are the published files
+        run: ./scripts/fetch-iso20022-xsd.sh
       - name: Build and test
         # Downloaded dependencies are cached, test results are not: every run executes every test.
         run: ./gradlew check --no-daemon --no-build-cache

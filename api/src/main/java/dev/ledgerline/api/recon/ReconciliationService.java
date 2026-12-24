@@ -8,6 +8,8 @@ import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
 import dev.ledgerline.api.processor.ProcessorClient;
+import dev.ledgerline.api.rails.MoneyRequestRail;
+import dev.ledgerline.api.rails.RailClient;
 import dev.ledgerline.core.Account;
 import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.Cursor;
@@ -49,10 +51,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * type's documented sign from the FR-1.23 CSV: {@code CHARGE} and {@code DISPUTE_REVERSAL} are
  * positive, {@code REFUND}, {@code DISPUTE} and {@code PAYOUT} are negative.
  *
- * <p><strong>Re-running a date is idempotent.</strong> The unique {@code settlement_date} means one
- * run per date; the first fetch's verdicts are stored in the run row, the settlement records and
- * the breaks, and a later run of the same date answers with that stored report and posts nothing
- * again. Even so, the guards that make the first run safe are database guards, not application
+ * <p>The bank rail sends a file of its own, which a run of type {@link ReconRunType#RAIL} matches to
+ * the accepted money requests in the same way. Neither run looks at the other's records or items.
+ *
+ * <p><strong>Re-running a date is idempotent.</strong> A date has at most one run of
+ * each type; the first fetch's verdicts are stored in the run row, the settlement records and the
+ * breaks, and a later run of the same date answers with that stored report and posts nothing again.
+ * Even so, the guards that make the first run safe are database guards, not application
  * checks: the run claim is an upsert that locks the row, a record's file position is unique per
  * run, and the settled-entry columns are only ever written with conditional updates.
  */
@@ -66,14 +71,18 @@ public class ReconciliationService {
     static final String DISPUTE = "DISPUTE";
     static final String DISPUTE_REVERSAL = "DISPUTE_REVERSAL";
     static final String PAYOUT = "PAYOUT";
+    static final String MONEY_REQUEST = "MONEY_REQUEST";
 
     /** The chart-of-accounts codes the settlement entries touch (FR-1.1, decision K31). */
     static final String PROCESSOR_RECEIVABLE = "processor_receivable";
     static final String MERCHANT_BALANCE = "merchant_balance";
     static final String FEE_REVENUE = "fee_revenue";
     static final String PROCESSOR_COST = "processor_cost";
+    static final String RAIL_CLEARING = "rail_clearing";
 
     private final ProcessorClient processor;
+    private final RailClient rail;
+    private final MoneyRequestRail moneyRequests;
     private final ReconciliationRepository repository;
     private final MerchantLedgers ledgers;
     private final LedgerAccounts accounts;
@@ -81,10 +90,13 @@ public class ReconciliationService {
     private final MeterRegistry metrics;
     private final Clock clock;
 
-    public ReconciliationService(ProcessorClient processor, ReconciliationRepository repository,
+    public ReconciliationService(ProcessorClient processor, RailClient rail, MoneyRequestRail moneyRequests,
+            ReconciliationRepository repository,
             MerchantLedgers ledgers, LedgerAccounts accounts, EventPublisher events, MeterRegistry metrics,
             Clock clock) {
         this.processor = Objects.requireNonNull(processor, "processor");
+        this.rail = Objects.requireNonNull(rail, "rail");
+        this.moneyRequests = Objects.requireNonNull(moneyRequests, "moneyRequests");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
@@ -93,25 +105,39 @@ public class ReconciliationService {
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
-    /** Reconciles one UTC business date and answers with the run report. */
+    /** Reconciles the card processor's file of one UTC business date and answers with the run report. */
     public ReconRun run(LocalDate settlementDateUtc) {
-        ProcessorClient.SettlementFile file = fetch(settlementDateUtc);
-        return ledgers.inRetryingTransaction(() -> apply(settlementDateUtc, file));
+        return run(ReconRunType.CARD, settlementDateUtc);
+    }
+
+    /** Reconciles one file of one UTC business date and answers with the run report. */
+    public ReconRun run(ReconRunType type, LocalDate settlementDateUtc) {
+        ProcessorClient.SettlementFile file = fetch(type, settlementDateUtc);
+        return ledgers.inRetryingTransaction(() -> apply(type, settlementDateUtc, file));
     }
 
     /**
      * Validates the date against the injected clock and fetches the file, outside any transaction
      * (FR-1.19). A handler with its own idempotency-managed transaction boundary calls this first
-     * and then {@link #apply(LocalDate, ProcessorClient.SettlementFile)} inside it.
+     * and then {@link #apply} inside it.
+     *
+     * <p>The rail's file can name a request whose acceptance hasn't arrived here yet. A date is
+     * reconciled only once, so those requests are brought up to date first.
      */
-    public ProcessorClient.SettlementFile fetch(LocalDate settlementDateUtc) {
+    public ProcessorClient.SettlementFile fetch(ReconRunType type, LocalDate settlementDateUtc) {
         Objects.requireNonNull(settlementDateUtc, "settlementDateUtc");
         LocalDate businessDate = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (settlementDateUtc.isAfter(businessDate)) {
             throw new FutureSettlementDateException("`settlement_date` " + settlementDateUtc
                     + " is after the current business date " + businessDate + ".");
         }
-        return processor.settlement(settlementDateUtc);
+        if (type == ReconRunType.CARD) {
+            return processor.settlement(settlementDateUtc);
+        }
+        ProcessorClient.SettlementFile file = rail.settlement(settlementDateUtc);
+        moneyRequests.followUp(file.records().stream()
+                .map(ProcessorClient.SettlementRecord::ledgerlineObjectId).filter(Objects::nonNull).toList());
+        return file;
     }
 
     /**
@@ -119,12 +145,12 @@ public class ReconciliationService {
      * the fetched file, which must not be fetched inside a transaction. Re-running a completed date
      * answers with the stored report and posts nothing.
      */
-    public ReconRun apply(LocalDate settlementDateUtc, ProcessorClient.SettlementFile file) {
+    public ReconRun apply(ReconRunType type, LocalDate settlementDateUtc, ProcessorClient.SettlementFile file) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("apply owns no transaction; the caller must wrap it in one "
                     + "(or call run(...), which does)");
         }
-        return reconcile(settlementDateUtc, file);
+        return reconcile(type, settlementDateUtc, file);
     }
 
     /** The stored run with this id, if any. */
@@ -149,13 +175,14 @@ public class ReconciliationService {
         return ReconCsv.write(repository.breakCsvRows(runId));
     }
 
-    private ReconRun reconcile(LocalDate settlementDate, ProcessorClient.SettlementFile file) {
+    private ReconRun reconcile(ReconRunType type, LocalDate settlementDate, ProcessorClient.SettlementFile file) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        String runId = repository.claimRun(settlementDate, file.sha256(), now);
+        String runId = repository.claimRun(type, settlementDate, file.sha256(), now);
         ReconRun existing = repository.findRun(runId)
                 .orElseThrow(() -> new IllegalStateException("the claimed run " + runId + " disappeared"));
         if (existing.completedAt() != null) {
-            LOG.info("reconciliation of {} replayed run {} with the stored report", settlementDate, runId);
+            LOG.info("{} reconciliation of {} replayed run {} with the stored report", type.wireName(), settlementDate,
+                    runId);
             return existing;
         }
 
@@ -167,7 +194,7 @@ public class ReconciliationService {
         int recordNo = 0;
         for (ProcessorClient.SettlementRecord record : file.records()) {
             String recordId = repository.insertRecord(runId, recordNo++, record, settlementDate);
-            Classification classification = classify(record, runId, seenReferences);
+            Classification classification = classify(type, record, runId, seenReferences);
             if (classification.type() == null) {
                 matched++;
                 representedItems.add(classification.item().key());
@@ -188,7 +215,9 @@ public class ReconciliationService {
                         classification.detail());
             }
         }
-        for (LedgerItem item : repository.ledgerItemsOf(settlementDate)) {
+        List<LedgerItem> items = type == ReconRunType.RAIL ? repository.moneyRequestsOf(settlementDate)
+                : repository.ledgerItemsOf(settlementDate);
+        for (LedgerItem item : items) {
             if (representedItems.contains(item.key())) {
                 continue;
             }
@@ -201,7 +230,8 @@ public class ReconciliationService {
         ReconRun completed = repository.findRun(runId)
                 .orElseThrow(() -> new IllegalStateException("the completed run " + runId + " disappeared"));
         publishCompleted(completed, merchants, now);
-        LOG.info("reconciled {} run {}: matched={} breaks={}", settlementDate, runId, matched, completed.breaksCount());
+        LOG.info("reconciled {} {} run {}: matched={} breaks={}", settlementDate, type.wireName(), runId, matched,
+                completed.breaksCount());
         return completed;
     }
 
@@ -229,7 +259,12 @@ public class ReconciliationService {
         }
     }
 
-    private Optional<LedgerItem> findLedgerItem(ProcessorClient.SettlementRecord record) {
+    /** A record type that doesn't belong in this kind of file never finds an item. */
+    private Optional<LedgerItem> findLedgerItem(ReconRunType type, ProcessorClient.SettlementRecord record) {
+        if (type == ReconRunType.RAIL) {
+            return MONEY_REQUEST.equals(record.recordType()) ? repository.findMoneyRequest(record.processorRef())
+                    : Optional.empty();
+        }
         return switch (record.recordType()) {
             case CHARGE -> repository.findCharge(record.processorRef(), record.idempotencyKey());
             case REFUND -> repository.findRefund(record.processorRef(), record.idempotencyKey());
@@ -247,10 +282,10 @@ public class ReconciliationService {
      * {@code AMOUNT_MISMATCH}, and only then can an already-settled item make the record a
      * {@code DUPLICATE} or an undisturbed match can settle it.
      */
-    private Classification classify(ProcessorClient.SettlementRecord record, String runId,
+    private Classification classify(ReconRunType type, ProcessorClient.SettlementRecord record, String runId,
             Set<String> seenReferences) {
         boolean repeated = !seenReferences.add(record.recordType() + ":" + record.processorRef());
-        LedgerItem item = findLedgerItem(record).orElse(null);
+        LedgerItem item = findLedgerItem(type, record).orElse(null);
         if (repeated) {
             return Classification.broken(ReconBreakType.DUPLICATE, item,
                     "The same processor reference appears twice in the settlement file.");
@@ -261,6 +296,11 @@ public class ReconciliationService {
         if (item.currency() != record.currency() || item.grossMinor() != expectedLedgerGross(record)) {
             return Classification.broken(ReconBreakType.AMOUNT_MISMATCH, item,
                     amountMismatchDetail(record, item));
+        }
+        if (type == ReconRunType.RAIL && record.netMinor() != record.grossMinor()) {
+            // the rail charges nothing, so the bank must pay the whole amount
+            return Classification.broken(ReconBreakType.AMOUNT_MISMATCH, item,
+                    "Settlement net differs from its gross, but the rail has no fee.");
         }
         Optional<ReconciliationRepository.PreviousMatch> previous =
                 repository.previousMatch(record.recordType(), record.processorRef(), runId);
@@ -350,6 +390,15 @@ public class ReconciliationService {
                 }
                 linkedEntry = entryId;
             }
+            case MONEY_REQUEST -> {
+                String entryId = postMoneyRequestSettlement(item, record, runId, settlementDate);
+                if (!repository.settleMoneyRequest(item.objectId(), entryId,
+                        clock.instant().truncatedTo(ChronoUnit.MICROS))) {
+                    throw new ConcurrencyConflictException("money request " + item.objectId()
+                            + " was settled by another writer; the reconciliation run must be retried");
+                }
+                linkedEntry = entryId;
+            }
             default -> {
                 // DISPUTE, DISPUTE_REVERSAL and PAYOUT settle without new entries (K31)
             }
@@ -387,16 +436,28 @@ public class ReconciliationService {
     /** The settlement entry of a refund: its PENDING postings are negated and written POSTED. */
     private String postRefundSettlement(LedgerItem item, ProcessorClient.SettlementRecord record,
             String runId, LocalDate settlementDate) {
+        return postSettlement(item, pendingToPosted(item, MERCHANT_BALANCE, PROCESSOR_RECEIVABLE), record, runId,
+                settlementDate);
+    }
+
+    /** The settlement entry of a money request, moved from PENDING to POSTED like a refund. */
+    private String postMoneyRequestSettlement(LedgerItem item, ProcessorClient.SettlementRecord record,
+            String runId, LocalDate settlementDate) {
+        return postSettlement(item, pendingToPosted(item, RAIL_CLEARING, MERCHANT_BALANCE), record, runId,
+                settlementDate);
+    }
+
+    /** Takes back the item's PENDING debit and credit and writes them POSTED. */
+    private List<PostingRequest> pendingToPosted(LedgerItem item, String debitCode, String creditCode) {
         CurrencyCode currency = item.currency();
         long amount = item.grossMinor();
-        Account receivable = account(item.merchantId(), PROCESSOR_RECEIVABLE, currency);
-        Account balance = account(item.merchantId(), MERCHANT_BALANCE, currency);
-        List<PostingRequest> postings = List.of(
-                new PostingRequest(balance.id(), Math.negateExact(amount), currency, Layer.PENDING),
-                new PostingRequest(receivable.id(), amount, currency, Layer.PENDING),
-                new PostingRequest(balance.id(), amount, currency, Layer.POSTED),
-                new PostingRequest(receivable.id(), Math.negateExact(amount), currency, Layer.POSTED));
-        return postSettlement(item, postings, record, runId, settlementDate);
+        Account debit = account(item.merchantId(), debitCode, currency);
+        Account credit = account(item.merchantId(), creditCode, currency);
+        return List.of(
+                new PostingRequest(debit.id(), Math.negateExact(amount), currency, Layer.PENDING),
+                new PostingRequest(credit.id(), amount, currency, Layer.PENDING),
+                new PostingRequest(debit.id(), amount, currency, Layer.POSTED),
+                new PostingRequest(credit.id(), Math.negateExact(amount), currency, Layer.POSTED));
     }
 
     private String postSettlement(LedgerItem item, List<PostingRequest> postings,

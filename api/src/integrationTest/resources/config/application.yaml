@@ -1,0 +1,8 @@
+# Settings for every application context of the integration tests, also those of classes that bring
+# their own property list. All contexts share one database, so a worker that one context leaves
+# running would pick up the rows another test has just written. A test that needs a worker switches
+# it on with its own property, which wins over this file.
+ledgerline:
+  rail:
+    worker:
+      enabled: false
