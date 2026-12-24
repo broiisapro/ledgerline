@@ -136,20 +136,7 @@ public final class SimulatedProcessorEngine implements ProcessorEngine {
 
     @Override
     public long simulatedLatencyMillis(String idempotencyKey) {
-        FaultInjection current = faults();
-        if (current.latencyP99Ms() == 0) {
-            return 0;
-        }
-        double draw = DeterministicRandom.stream(current.seed(), idempotencyKey, "latency").nextDouble();
-        long p50 = current.latencyP50Ms();
-        long p99 = current.latencyP99Ms();
-        if (draw < 0.5) {
-            return Math.round(draw / 0.5 * p50);
-        }
-        if (draw < 0.99) {
-            return p50 + Math.round((draw - 0.5) / 0.49 * (p99 - p50));
-        }
-        return p99 + Math.round((draw - 0.99) / 0.01 * p99);
+        return DeterministicRandom.latencyMillis(faults(), idempotencyKey);
     }
 
     @Override
