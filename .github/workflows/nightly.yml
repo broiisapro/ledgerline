@@ -26,12 +26,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - name: Install Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: gradle
+      - name: Install Java and restore the dependencies
+        uses: ./.github/actions/gradle
       - name: One million property operations and the slow integration tests
         shell: bash
         run: |
