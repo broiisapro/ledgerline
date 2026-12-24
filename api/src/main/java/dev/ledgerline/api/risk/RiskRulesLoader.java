@@ -2,7 +2,6 @@ package dev.ledgerline.api.risk;
 
 import dev.ledgerline.core.CurrencyCode;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -15,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.core.io.Resource;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -34,7 +34,6 @@ public final class RiskRulesLoader {
     /** Longest accepted document, in characters. The shipped file is about 2,500. */
     public static final int MAX_LENGTH = 65_536;
 
-    private static final String CLASSPATH_RULES = "/risk/rules.yaml";
     private static final int MAX_WEIGHT = 1_000_000;
     private static final int MAX_COUNT = 1_000_000;
     private static final int MAX_WINDOW_SECONDS = 2_592_000;
@@ -45,15 +44,16 @@ public final class RiskRulesLoader {
     private RiskRulesLoader() {
     }
 
-    /** The rules this build ships. */
-    public static RiskRules fromClasspath() {
-        try (InputStream in = RiskRulesLoader.class.getResourceAsStream(CLASSPATH_RULES)) {
-            if (in == null) {
-                throw new IllegalStateException("risk rules not found on the classpath: " + CLASSPATH_RULES);
-            }
-            return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+    /**
+     * Reads and parses a rules file.
+     *
+     * @throws InvalidRiskRulesException with every problem found
+     */
+    public static RiskRules read(Resource file) {
+        try {
+            return parse(file.getContentAsString(StandardCharsets.UTF_8));
         } catch (IOException failure) {
-            throw new UncheckedIOException("cannot read the risk rules " + CLASSPATH_RULES, failure);
+            throw new UncheckedIOException("cannot read the risk rules from " + file.getDescription(), failure);
         }
     }
 
