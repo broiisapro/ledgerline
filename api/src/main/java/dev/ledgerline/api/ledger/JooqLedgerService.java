@@ -44,9 +44,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.jooq.SelectConditionStep;
 import org.jooq.impl.DSL;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -60,9 +61,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <ul>
  *   <li>the entry and its postings are appended through {@link LedgerWriter}, the only class that
  *       touches the append-only tables;
- *   <li>every touched account's projection row is updated with
- *       {@code UPDATE … WHERE account_id = ? AND version = ?}, in ascending account-id order, and a
- *       zero-row update raises {@link ConcurrencyConflictException};
+ *   <li>every touched account's projection row is updated in ascending account-id order, and the
+ *       {@link ConcurrencyStrategy} decides how a competing writer is noticed: a version check, a
+ *       serializable transaction or a row lock. A write that loses raises
+ *       {@link ConcurrencyConflictException};
  *   <li>the whole transaction is retried with {@link ConcurrencyRetryPolicy} when the engine owns
  *       the transaction, and the conflict is propagated to the owner when it does not;
  *   <li>{@code effective_at} is {@code max(clock.now(), last_effective_at of every touched
@@ -71,8 +73,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <p>The Spring bean is the tenant-agnostic engine; {@link MerchantLedgers#forMerchant(MerchantId)}
  * returns a merchant-scoped view in which every account reference is checked against the merchant,
- * so another merchant's account is reported as {@code UNKNOWN_ACCOUNT} and never as a 403
- * (decision K10).
+ * so another merchant's account is reported as {@code UNKNOWN_ACCOUNT} and never as a 403, which
+ * would confirm that it exists.
  */
 @Component
 public class JooqLedgerService implements LedgerService {
@@ -84,29 +86,26 @@ public class JooqLedgerService implements LedgerService {
     private final TransactionHelper transactions;
     private final IdGenerator ids;
     private final MeterRegistry metrics;
+    private final ConcurrencyStrategy strategy;
     private final ProjectionWriteSeam projectionWrites;
     private final MerchantId merchant;
 
     /** The tenant-agnostic engine bean; merchant-scoped instances come from {@link #forMerchant}. */
     @Autowired
     public JooqLedgerService(DSLContext dsl, LedgerWriter writer, Clock clock, ConcurrencyRetryPolicy retryPolicy,
-                             TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics) {
-        this(dsl, writer, clock, retryPolicy, transactions, ids, metrics, ProjectionWriteSeam.NONE, null);
-    }
-
-    JooqLedgerService(DSLContext dsl, LedgerWriter writer, Clock clock, ConcurrencyRetryPolicy retryPolicy,
-                      TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics, MerchantId merchant) {
-        this(dsl, writer, clock, retryPolicy, transactions, ids, metrics, ProjectionWriteSeam.NONE, merchant);
+                             TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics,
+                             ConcurrencyStrategy strategy) {
+        this(dsl, writer, clock, retryPolicy, transactions, ids, metrics, strategy, ProjectionWriteSeam.NONE, null);
     }
 
     /**
      * The same engine with an explicit projection-write seam, for the race suite that must force two
-     * writers to read one balance version before either writes it (decision K54). Production uses
+     * writers to read one balance version before either writes it. Production uses
      * {@link ProjectionWriteSeam#NONE}.
      */
     JooqLedgerService(DSLContext dsl, LedgerWriter writer, Clock clock, ConcurrencyRetryPolicy retryPolicy,
                       TransactionHelper transactions, IdGenerator ids, MeterRegistry metrics,
-                      ProjectionWriteSeam projectionWrites, MerchantId merchant) {
+                      ConcurrencyStrategy strategy, ProjectionWriteSeam projectionWrites, MerchantId merchant) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.writer = Objects.requireNonNull(writer, "writer");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -114,6 +113,7 @@ public class JooqLedgerService implements LedgerService {
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.strategy = Objects.requireNonNull(strategy, "strategy");
         this.projectionWrites = Objects.requireNonNull(projectionWrites, "projectionWrites");
         this.merchant = merchant;
     }
@@ -121,13 +121,16 @@ public class JooqLedgerService implements LedgerService {
     /** The same engine, bound to one merchant: every account reference must belong to it. */
     public JooqLedgerService forMerchant(MerchantId merchant) {
         return new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics,
-                projectionWrites, Objects.requireNonNull(merchant, "merchant"));
+                strategy, projectionWrites, Objects.requireNonNull(merchant, "merchant"));
     }
 
     @Override
     public Account createAccount(NewAccount req) {
         Objects.requireNonNull(req, "req");
-        return inCallerTransactionOrNew(() -> createAccountOnce(req));
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return createAccountOnce(req);
+        }
+        return retryPolicy.retry(() -> transactions.inTransaction(() -> createAccountOnce(req)));
     }
 
     @Override
@@ -300,11 +303,24 @@ public class JooqLedgerService implements LedgerService {
     /**
      * The one store path of the engine, shared by {@code post} and {@code reverse}: validate,
      * compute the effective instant, guard the available balance when {@code checkFunds} is on,
-     * append through the writer, and bump every touched projection under the version check.
+     * append through the writer, and bump every touched projection. A conflict that PostgreSQL
+     * reports is raised as {@link ConcurrencyConflictException}, like a lost version check, so
+     * callers handle one exception whichever strategy runs.
      */
     private PostResult store(EntryRequest req, boolean checkFunds, String reversalReason) {
+        strategy.requireSuitableTransaction();
+        try {
+            return storeOnce(req, checkFunds, reversalReason);
+        } catch (RuntimeException failure) {
+            throw ConcurrencyRetryPolicy.asConflict(failure);
+        }
+    }
+
+    private PostResult storeOnce(EntryRequest req, boolean checkFunds, String reversalReason) {
         List<AccountId> touched = touchedAccounts(req.postings());
-        Map<AccountId, AccountState> states = loadStates(touched);
+        Map<AccountId, AccountState> states = strategy == ConcurrencyStrategy.PESSIMISTIC
+                ? lockStates(touched)
+                : loadStates(touched);
         Optional<PostResult.Rejected> rejection = EntryValidator.validate(req.postings(),
                 account -> Optional.ofNullable(states.get(account)).map(AccountState::currency));
         if (rejection.isPresent()) {
@@ -331,8 +347,8 @@ public class JooqLedgerService implements LedgerService {
             }
         }
 
-        // The deterministic interleaving point of the lost-update race test (decision K54): every
-        // read is done, nothing is written yet. Production binds ProjectionWriteSeam.NONE.
+        // The deterministic interleaving point of the lost-update race test: every read is done,
+        // nothing is written yet. Production binds ProjectionWriteSeam.NONE.
         projectionWrites.afterProjectionRead(touched);
 
         EntryId entryId = ids.entryId();
@@ -370,18 +386,37 @@ public class JooqLedgerService implements LedgerService {
     }
 
     private Map<AccountId, AccountState> loadStates(List<AccountId> accounts) {
-        List<String> ids = accounts.stream().map(AccountId::value).toList();
-        var query = dsl.select(ACCOUNTS.ID, ACCOUNTS.CODE, ACCOUNTS.CURRENCY, ACCOUNTS.TYPE,
+        return toStates(selectStates(accounts).fetch());
+    }
+
+    /**
+     * Reads the same rows and locks them until the transaction ends. PostgreSQL sorts before it
+     * locks, so every entry takes its locks in ascending account order, and two entries over the
+     * same accounts can't each hold a row the other one needs. A transaction that waited gets the
+     * values the previous owner committed.
+     */
+    private Map<AccountId, AccountState> lockStates(List<AccountId> accounts) {
+        return toStates(selectStates(accounts).orderBy(ACCOUNTS.ID).forUpdate().of(ACCOUNT_BALANCES).fetch());
+    }
+
+    private SelectConditionStep<? extends Record> selectStates(List<AccountId> accounts) {
+        return selectStates(ACCOUNTS.ID.in(accounts.stream().map(AccountId::value).toList()));
+    }
+
+    /** The accounts that match, limited to the merchant when the engine is bound to one. */
+    private SelectConditionStep<? extends Record> selectStates(Condition condition) {
+        return dsl.select(ACCOUNTS.ID, ACCOUNTS.CODE, ACCOUNTS.CURRENCY, ACCOUNTS.TYPE,
                         ACCOUNTS.OVERDRAFT_LIMIT_MINOR, ACCOUNT_BALANCES.POSTED, ACCOUNT_BALANCES.PENDING_DELTA,
                         ACCOUNT_BALANCES.ENCUMBERED, ACCOUNT_BALANCES.VERSION, ACCOUNT_BALANCES.LAST_EFFECTIVE_AT)
                 .from(ACCOUNTS)
                 .join(ACCOUNT_BALANCES).on(ACCOUNT_BALANCES.ACCOUNT_ID.eq(ACCOUNTS.ID))
-                .where(ACCOUNTS.ID.in(ids));
-        if (merchant != null) {
-            query = query.and(ACCOUNTS.MERCHANT_ID.eq(merchant.value()));
-        }
+                .where(condition)
+                .and(merchant == null ? DSL.noCondition() : ACCOUNTS.MERCHANT_ID.eq(merchant.value()));
+    }
+
+    private static Map<AccountId, AccountState> toStates(Iterable<? extends Record> rows) {
         Map<AccountId, AccountState> states = new LinkedHashMap<>();
-        for (Record record : query.fetch()) {
+        for (Record record : rows) {
             states.put(new AccountId(record.get(ACCOUNTS.ID)), new AccountState(
                     record.get(ACCOUNTS.CODE),
                     CurrencyCode.valueOf(record.get(ACCOUNTS.CURRENCY)),
@@ -407,28 +442,7 @@ public class JooqLedgerService implements LedgerService {
 
     /** Every account of the merchant and its projection row, for the integrity recomputation. */
     private Map<AccountId, AccountState> loadStatesForMerchant() {
-        var query = dsl.select(ACCOUNTS.ID, ACCOUNTS.CODE, ACCOUNTS.CURRENCY, ACCOUNTS.TYPE,
-                        ACCOUNTS.OVERDRAFT_LIMIT_MINOR, ACCOUNT_BALANCES.POSTED, ACCOUNT_BALANCES.PENDING_DELTA,
-                        ACCOUNT_BALANCES.ENCUMBERED, ACCOUNT_BALANCES.VERSION, ACCOUNT_BALANCES.LAST_EFFECTIVE_AT)
-                .from(ACCOUNTS)
-                .join(ACCOUNT_BALANCES).on(ACCOUNT_BALANCES.ACCOUNT_ID.eq(ACCOUNTS.ID));
-        if (merchant != null) {
-            query = query.and(ACCOUNTS.MERCHANT_ID.eq(merchant.value()));
-        }
-        Map<AccountId, AccountState> states = new LinkedHashMap<>();
-        for (Record record : query.fetch()) {
-            states.put(new AccountId(record.get(ACCOUNTS.ID)), new AccountState(
-                    record.get(ACCOUNTS.CODE),
-                    CurrencyCode.valueOf(record.get(ACCOUNTS.CURRENCY)),
-                    AccountType.valueOf(record.get(ACCOUNTS.TYPE)),
-                    record.get(ACCOUNTS.OVERDRAFT_LIMIT_MINOR),
-                    record.get(ACCOUNT_BALANCES.POSTED),
-                    record.get(ACCOUNT_BALANCES.PENDING_DELTA),
-                    record.get(ACCOUNT_BALANCES.ENCUMBERED),
-                    record.get(ACCOUNT_BALANCES.VERSION),
-                    LedgerWriter.instant(record.get(ACCOUNT_BALANCES.LAST_EFFECTIVE_AT)).orElse(Instant.EPOCH)));
-        }
-        return states;
+        return toStates(selectStates(DSL.noCondition()).fetch());
     }
 
     /** The instant of the new entry: {@code max(now, last effective_at of every touched account)}. */
@@ -471,9 +485,9 @@ public class JooqLedgerService implements LedgerService {
 
     /**
      * The first account, in posting order, that the funds guard rejects: the entry lowers its
-     * available balance and leaves it below {@code -overdraft_limit_minor} (decision K37). An
-     * already-negative account accepts an entry that raises or does not change its available
-     * balance, which is what lets a capture debit a receivable a dispute made negative.
+     * available balance and leaves it below {@code -overdraft_limit_minor}. An already-negative
+     * account accepts an entry that raises or does not change its available balance, which is what
+     * lets a capture debit a receivable a dispute made negative.
      */
     private static Optional<AccountId> fundsGuardBreach(List<PostingRequest> postings,
                                                         Map<AccountId, AccountState> states) {
@@ -492,10 +506,11 @@ public class JooqLedgerService implements LedgerService {
     }
 
     /**
-     * The optimistic-concurrency update of FR-1.17. Ascending account order gives every writer the
-     * same lock order, which is what keeps concurrent transfers from deadlocking on each other's
-     * rows; the {@code version} predicate turns a lost race into a zero-row update instead of a
-     * lost update.
+     * The projection update of FR-1.17. Ascending account order gives every writer the same lock
+     * order, which is what keeps concurrent transfers from deadlocking on each other's rows. Under
+     * the optimistic strategy the {@code version} predicate turns a lost race into a zero-row
+     * update. The other two leave it out, because PostgreSQL has already ruled the race out: the
+     * row is locked, or its change cancels this transaction.
      */
     private void applyProjectionUpdates(List<AccountId> touched, List<PostingRequest> postings, Instant effectiveAt,
                                         Map<AccountId, AccountState> states) {
@@ -513,20 +528,18 @@ public class JooqLedgerService implements LedgerService {
                     .set(ACCOUNT_BALANCES.LAST_EFFECTIVE_AT, DSL.greatest(ACCOUNT_BALANCES.LAST_EFFECTIVE_AT,
                             DSL.val(LedgerWriter.offsetDateTime(effectiveAt))))
                     .where(ACCOUNT_BALANCES.ACCOUNT_ID.eq(accountId.value()))
-                    .and(ACCOUNT_BALANCES.VERSION.eq(state.version))
+                    .and(strategy == ConcurrencyStrategy.OPTIMISTIC
+                            ? ACCOUNT_BALANCES.VERSION.eq(state.version)
+                            : DSL.noCondition())
                     .execute();
             if (updated == 0) {
+                if (strategy != ConcurrencyStrategy.OPTIMISTIC) {
+                    throw new IllegalStateException("account " + accountId + " has no balance row to update");
+                }
                 throw new ConcurrencyConflictException("account " + accountId + " changed version since it was read "
                         + "(expected " + state.version + "); the transaction must be retried");
             }
         }
-    }
-
-    /** Runs a unit of work in the caller's transaction when there is one, otherwise in its own. */
-    private <T> T inCallerTransactionOrNew(Supplier<T> work) {
-        return TransactionSynchronizationManager.isActualTransactionActive()
-                ? work.get()
-                : transactions.inTransaction(work);
     }
 
     /** Counts the committed postings only once the surrounding transaction has actually committed. */
@@ -552,7 +565,7 @@ public class JooqLedgerService implements LedgerService {
         return new PostResult.Rejected(code, detail);
     }
 
-    /** The account and projection values a write path reads once, before the versioned update. */
+    /** The account and projection values a write path reads once, before the update. */
     private record AccountState(String code, CurrencyCode currency, AccountType type, long overdraftLimitMinor,
                                 long posted, long pendingDelta, long encumbered, long version,
                                 Instant lastEffectiveAt) {
