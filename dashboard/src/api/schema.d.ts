@@ -264,6 +264,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/daily_summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the daily summary
+         * @description One row per UTC day and currency that had a payment or a refund, oldest day first. The answer is the same whether or not the read models are switched on.
+         */
+        get: operations["getDailySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/read_models/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of the read models
+         * @description Whether list and report queries are answered from the read models, and how far each of their consumers is behind.
+         */
+        get: operations["getReadModelStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fx/quotes": {
         parameters: {
             query?: never;
@@ -386,6 +426,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payment_intents/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide a payment held for review
+         * @description Decides a payment the risk check has held: one in `processing` with `review_status` `pending`. `approve` carries on with the normal confirmation and charges the card once. `reject` fails the payment with `failure_code` `risk_rejected`, without a call to the processor. Repeating the same decision is safe; the opposite decision, or a payment that was never held, is a `409`.
+         */
+        post: operations["reviewPaymentIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payment_intents/{id}/timeline": {
         parameters: {
             query?: never;
@@ -502,6 +562,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payouts/{id}/pain001": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a payout as an ISO 20022 payment instruction
+         * @description The payout as a `pain.001.001.13` customer credit transfer initiation, the message a business sends its bank to pay someone.
+         */
+        get: operations["getPayoutPain001"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payout_schedule": {
         parameters: {
             query?: never;
@@ -516,6 +596,90 @@ export interface paths {
          * @description Sets the schedule to a daily UTC hour or to manual. The `Idempotency-Key` header is required on this mutation as well.
          */
         put: operations["updatePayoutSchedule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/money_requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List money requests
+         * @description Newest first.
+         */
+        get: operations["listMoneyRequests"];
+        put?: never;
+        /**
+         * Ask a payer for money
+         * @description Sends a request for Canadian dollars to a payer over the simulated bank rail. The payer accepts or declines it, or it expires. An accepted request posts a PENDING entry that credits the merchant; reconciliation with the rail's settlement file moves it to POSTED.
+         */
+        post: operations["createMoneyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/money_requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a money request
+         * @description One money request with its current status.
+         */
+        get: operations["getMoneyRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/money_requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a money request
+         * @description Withdraws a request the payer has not answered yet. Any other status is a `409`, including one the payer accepted a moment earlier.
+         */
+        post: operations["cancelMoneyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/money_requests/{id}/pacs008": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an accepted money request as an ISO 20022 transfer
+         * @description The payment behind an accepted request as a `pacs.008.001.14` credit transfer, the message one bank sends another to move the money. A request that was not accepted has none and is a `409`.
+         */
+        get: operations["getMoneyRequestPacs008"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -563,6 +727,26 @@ export interface paths {
          * @description Updates the URL, subscribed event types or enabled flag. Auto-disabled endpoints can be re-enabled here. The `Idempotency-Key` header is required on this mutation as well.
          */
         patch: operations["updateWebhookEndpoint"];
+        trace?: never;
+    };
+    "/v1/webhook_endpoints/{id}/rotate_secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a webhook signing secret
+         * @description Creates a new signing secret and returns it in this response only. The previous secret stays valid for 24 hours: until then every delivery is signed with both, so a receiver can switch without missing one.
+         */
+        post: operations["rotateWebhookEndpointSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/webhook_endpoints/{id}/deliveries": {
@@ -636,6 +820,46 @@ export interface paths {
         get: operations["getEvent"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the active risk rules
+         * @description The rules every payment is checked against, as the YAML text they were loaded from.
+         */
+        get: operations["getRiskRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try changed risk rules on past payments
+         * @description Judges the merchant's past payments again with the given rules and compares the result with what was decided at the time. Nothing about those payments changes. Precision and recall compare the new decisions with the labels of simulated traffic and are `null` when there is nothing to divide by, for example because no payment in the range has a label.
+         */
+        post: operations["runRiskBacktest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -916,6 +1140,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sim-control/rail/requests/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a money request as the payer
+         * @description Demo mode only (returns `404` otherwise). Makes the simulated payer accept. The money request itself follows when the API has heard from the rail.
+         */
+        post: operations["acceptSimRailRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sim-control/rail/requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a money request as the payer
+         * @description Demo mode only (returns `404` otherwise). Makes the simulated payer decline. The money request itself follows when the API has heard from the rail.
+         */
+        post: operations["declineSimRailRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sim-control/demo/reset": {
         parameters: {
             query?: never;
@@ -1026,6 +1290,16 @@ export interface components {
          * @example evt_4wx8983kvvv31p3bjxq7zg9bgm
          */
         EventId: string;
+        /**
+         * @description Prefixed, time-ordered money request id.
+         * @example mr_3kq8w5z1t7v9x2c4b6n8m0p3rd
+         */
+        MoneyRequestId: string;
+        /**
+         * @description Prefixed, time-ordered risk decision id.
+         * @example rd_8c2v5n7m9q1w3x4z6t8r0p2k5h
+         */
+        RiskDecisionId: string;
         /**
          * @description Prefixed, time-ordered reconciliation run id.
          * @example rr_5rzxkm8x1rs38251nw2eewgsc8
@@ -1374,6 +1648,60 @@ export interface components {
             balanced: boolean;
             rows: components["schemas"]["TrialBalanceRow"][];
         };
+        DailySummaryRow: {
+            /**
+             * Format: date
+             * @description The UTC day.
+             * @example 2026-10-17
+             */
+            date: string;
+            currency: components["schemas"]["CurrencyCode"];
+            /**
+             * Format: int64
+             * @description Captured payments before fees.
+             * @example 1250000
+             */
+            gross_minor: number;
+            /**
+             * Format: int64
+             * @example 38750
+             */
+            fees_minor: number;
+            /**
+             * Format: int64
+             * @example 25000
+             */
+            refunds_minor: number;
+            /**
+             * Format: int64
+             * @description `gross_minor` minus `fees_minor` minus `refunds_minor`.
+             * @example 1186250
+             */
+            net_minor: number;
+            /** @example 84 */
+            payments_count: number;
+            /** @example 3 */
+            refunds_count: number;
+        };
+        DailySummary: {
+            data: components["schemas"]["DailySummaryRow"][];
+        };
+        ReadModelConsumer: {
+            /** @example payments_list */
+            consumer: string;
+            /**
+             * Format: int64
+             * @description Age of the oldest event it has not handled yet, `0` when there is none.
+             * @example 240
+             */
+            lag_ms: number;
+        };
+        ReadModelStatus: {
+            /** @description Whether queries are answered from the read models. */
+            enabled: boolean;
+            /** @description Empty when the read models are switched off. */
+            consumers: components["schemas"]["ReadModelConsumer"][];
+        };
         IntegrityMismatch: {
             account_id: components["schemas"]["AccountId"];
             /**
@@ -1493,10 +1821,11 @@ export interface components {
             description?: string;
             state: components["schemas"]["PaymentIntentState"];
             /**
-             * @description Present when the intent is `failed`.
+             * @description Present when the intent is `failed`: the processor's decline code, `risk_blocked` when the risk check refused the payment, or `risk_rejected` when a reviewer did.
              * @example card_declined
              */
             failure_code?: string;
+            review_status?: components["schemas"]["ReviewStatus"];
             payment_method?: components["schemas"]["PaymentMethod"];
             /**
              * @description The simulated processor's charge reference.
@@ -1552,6 +1881,19 @@ export interface components {
              */
             card_cvc?: string;
         };
+        /**
+         * @description Only present on a payment the risk check has held. While it is `pending` the payment stays in `processing` and nothing has been charged.
+         * @example pending
+         * @enum {string}
+         */
+        ReviewStatus: "pending" | "approved" | "rejected";
+        ReviewPaymentIntentRequest: {
+            /**
+             * @example approve
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+        };
         CancelPaymentIntentRequest: {
             /** @example Customer abandoned checkout */
             reason?: string;
@@ -1599,9 +1941,90 @@ export interface components {
             webhook_delivery_id?: components["schemas"]["WebhookDeliveryId"];
             refund_id?: components["schemas"]["RefundId"];
         };
+        /**
+         * @description What the risk check decided.
+         * @example REVIEW
+         * @enum {string}
+         */
+        RiskAction: "ALLOW" | "REVIEW" | "BLOCK";
+        /** @description One rule, with the values it looked at and the limits it compared them with. */
+        RiskReason: {
+            /** @example country_mismatch */
+            rule: string;
+            /**
+             * @example {
+             *       "card_country": "CA",
+             *       "ip_country": "US"
+             *     }
+             */
+            inputs: {
+                [key: string]: unknown;
+            };
+            /** @example {} */
+            thresholds: {
+                [key: string]: unknown;
+            };
+            /** @example true */
+            fired: boolean;
+        };
+        /** @description The latest answer of the risk check for this payment. Absent when it was never checked. */
+        RiskDecision: {
+            decision_id: components["schemas"]["RiskDecisionId"];
+            action: components["schemas"]["RiskAction"];
+            /** @example 50 */
+            score: number;
+            reasons: components["schemas"]["RiskReason"][];
+            /**
+             * Format: date-time
+             * @example 2026-10-17T14:03:21Z
+             */
+            decided_at: string;
+        };
+        RiskRules: {
+            /** @example 2026-12-24 */
+            version: string;
+            rules_yaml: string;
+        };
+        RiskBacktestRequest: {
+            /** @description A complete rules file, in the form `GET /v1/risk/rules` returns. */
+            rules_yaml: string;
+            /**
+             * Format: date-time
+             * @description Start of the range, included.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description End of the range, not included.
+             */
+            to: string;
+        };
+        RiskBacktestResult: {
+            /** @description Payments judged again. */
+            evaluated: number;
+            /** @description Payments the given rules decide differently. */
+            changed: number;
+            /** @description How many payments the given rules allow, hold and block. */
+            by_action: {
+                ALLOW: number;
+                REVIEW: number;
+                BLOCK: number;
+            };
+            /**
+             * Format: double
+             * @description Share of held and blocked payments that were labelled as fraud.
+             */
+            precision: number | null;
+            /**
+             * Format: double
+             * @description Share of payments labelled as fraud that were held or blocked.
+             */
+            recall: number | null;
+        };
         PaymentIntentTimeline: {
             payment_intent_id: components["schemas"]["PaymentIntentId"];
             data: components["schemas"]["TimelineItem"][];
+            risk?: components["schemas"]["RiskDecision"];
             /** @description Cursor for the next page; `null` when this is the last page. */
             next_cursor?: string | null;
         };
@@ -1742,6 +2165,94 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * @description `requested` until the payer answers or the request runs out: `requested -> accepted | declined | expired | cancelled`. The last four are final.
+         * @example requested
+         * @enum {string}
+         */
+        MoneyRequestStatus: "requested" | "accepted" | "declined" | "expired" | "cancelled";
+        /**
+         * @description The rail only carries Canadian dollars.
+         * @example CAD
+         * @enum {string}
+         */
+        MoneyRequestCurrency: "CAD";
+        MoneyRequest: {
+            id: components["schemas"]["MoneyRequestId"];
+            merchant_id: components["schemas"]["MerchantId"];
+            /**
+             * @description How the rail finds the payer, for example an email address.
+             * @example payer@example.test
+             */
+            payer_handle: string;
+            /**
+             * Format: int64
+             * @example 2500
+             */
+            amount_minor: number;
+            currency: components["schemas"]["MoneyRequestCurrency"];
+            /** @example Invoice 1042 */
+            memo?: string;
+            status: components["schemas"]["MoneyRequestStatus"];
+            /**
+             * @description Why it was declined. Present when `status` is `declined`.
+             * @example payer_declined
+             */
+            decline_code?: string;
+            /**
+             * @description The simulated bank rail's reference. Absent until the rail has answered.
+             * @example rail_4c1d90aa
+             */
+            rail_ref?: string;
+            entry_id?: components["schemas"]["EntryId"];
+            posted_entry_id?: components["schemas"]["EntryId"];
+            /**
+             * Format: date-time
+             * @example 2026-10-24T14:00:00Z
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description When it reached its final status.
+             */
+            resolved_at?: string;
+            /**
+             * Format: date-time
+             * @example 2026-10-17T14:00:00Z
+             */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @example 2026-10-17T14:00:00Z
+             */
+            updated_at: string;
+        };
+        CreateMoneyRequestRequest: {
+            /** @example payer@example.test */
+            payer_handle: string;
+            /**
+             * Format: int64
+             * @example 2500
+             */
+            amount_minor: number;
+            currency: components["schemas"]["MoneyRequestCurrency"];
+            /**
+             * @description Shown to the payer and carried in the bank message, which allows 140 characters.
+             * @example Invoice 1042
+             */
+            memo?: string;
+            /**
+             * Format: date-time
+             * @description When the request stops waiting for the payer. Must be in the future.
+             * @example 2026-10-24T14:00:00Z
+             */
+            expires_at: string;
+        };
+        MoneyRequestList: {
+            data: components["schemas"]["MoneyRequest"][];
+            /** @description Cursor for the next page; `null` when this is the last page. */
+            next_cursor?: string | null;
+        };
+        /**
          * @example daily
          * @enum {string}
          */
@@ -1769,7 +2280,7 @@ export interface components {
          * @example payment_intent.succeeded
          * @enum {string}
          */
-        EventType: "payment_intent.succeeded" | "payment_intent.failed" | "payment_intent.canceled" | "refund.created" | "refund.succeeded" | "dispute.opened" | "dispute.won" | "dispute.lost" | "payout.paid" | "payout.failed" | "endpoint.disabled" | "reconciliation.completed";
+        EventType: "payment_intent.succeeded" | "payment_intent.failed" | "payment_intent.canceled" | "refund.created" | "refund.succeeded" | "dispute.opened" | "dispute.won" | "dispute.lost" | "payout.paid" | "payout.failed" | "money_request.created" | "money_request.accepted" | "money_request.declined" | "money_request.expired" | "endpoint.disabled" | "reconciliation.completed";
         /**
          * @example enabled
          * @enum {string}
@@ -1790,10 +2301,15 @@ export interface components {
             api_version: string;
             status: components["schemas"]["WebhookEndpointStatus"];
             /**
-             * @description The `whsec_` signing secret. Present only in the create response; never returned again.
+             * @description The `whsec_` signing secret. Present only in the create and rotate responses; never returned again.
              * @example whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw
              */
             secret?: string;
+            /**
+             * Format: date-time
+             * @description Until when deliveries are also signed with the previous secret. Present only in the rotate response.
+             */
+            previous_secret_expires_at?: string;
             /**
              * Format: date-time
              * @example 2026-10-17T14:03:21Z
@@ -2046,6 +2562,58 @@ export interface components {
                 object: components["schemas"]["Payout"];
             };
         };
+        /** @description Delivered as `money_request.created`; `data.object` is the new money request. */
+        MoneyRequestCreatedEvent: {
+            id: components["schemas"]["EventId"];
+            /** @enum {string} */
+            type: "money_request.created";
+            /** @example 2027-02-01 */
+            api_version: string;
+            /** Format: date-time */
+            created: string;
+            data: {
+                object: components["schemas"]["MoneyRequest"];
+            };
+        };
+        /** @description Delivered as `money_request.accepted`; `data.object` is the accepted money request. */
+        MoneyRequestAcceptedEvent: {
+            id: components["schemas"]["EventId"];
+            /** @enum {string} */
+            type: "money_request.accepted";
+            /** @example 2027-02-01 */
+            api_version: string;
+            /** Format: date-time */
+            created: string;
+            data: {
+                object: components["schemas"]["MoneyRequest"];
+            };
+        };
+        /** @description Delivered as `money_request.declined`; `data.object` is the declined money request. */
+        MoneyRequestDeclinedEvent: {
+            id: components["schemas"]["EventId"];
+            /** @enum {string} */
+            type: "money_request.declined";
+            /** @example 2027-02-01 */
+            api_version: string;
+            /** Format: date-time */
+            created: string;
+            data: {
+                object: components["schemas"]["MoneyRequest"];
+            };
+        };
+        /** @description Delivered as `money_request.expired`; `data.object` is the expired money request. */
+        MoneyRequestExpiredEvent: {
+            id: components["schemas"]["EventId"];
+            /** @enum {string} */
+            type: "money_request.expired";
+            /** @example 2027-02-01 */
+            api_version: string;
+            /** Format: date-time */
+            created: string;
+            data: {
+                object: components["schemas"]["MoneyRequest"];
+            };
+        };
         /** @description Delivered as `endpoint.disabled`; `data.object` is the endpoint that was auto-disabled. */
         EndpointDisabledEvent: {
             id: components["schemas"]["EventId"];
@@ -2083,7 +2651,7 @@ export interface components {
          * @example CHARGE
          * @enum {string}
          */
-        ReconciliationRecordType: "CHARGE" | "REFUND" | "DISPUTE" | "DISPUTE_REVERSAL" | "PAYOUT";
+        ReconciliationRecordType: "CHARGE" | "REFUND" | "DISPUTE" | "DISPUTE_REVERSAL" | "PAYOUT" | "MONEY_REQUEST";
         ReconciliationBreakCounts: {
             /** @example 1 */
             missing_in_ledger: number;
@@ -2101,6 +2669,12 @@ export interface components {
          * @enum {string}
          */
         ReconciliationRunStatus: "running" | "completed" | "failed";
+        /**
+         * @description Whose settlement file the run covers: the card processor's or the bank rail's. Absent means `card`.
+         * @example card
+         * @enum {string}
+         */
+        ReconciliationRunType: "card" | "rail";
         ReconciliationRun: {
             id: components["schemas"]["ReconciliationRunId"];
             /**
@@ -2109,6 +2683,7 @@ export interface components {
              * @example 2026-10-16
              */
             settlement_date: string;
+            run_type?: components["schemas"]["ReconciliationRunType"];
             status: components["schemas"]["ReconciliationRunStatus"];
             /**
              * Format: date-time
@@ -2191,7 +2766,10 @@ export interface components {
              * @example sk_test_9fK2mQ7vR4tY1pL8nB3xC6zA5sD0fG7h
              */
             secret?: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the key was last used, accurate to the minute: a busy key is written at most once a minute.
+             */
             last_used_at?: string;
             /**
              * Format: date-time
@@ -2307,6 +2885,14 @@ export interface components {
             settlement_date: string;
             /** @example 7 */
             records_written: number;
+        };
+        SimRailRequest: {
+            money_request_id: components["schemas"]["MoneyRequestId"];
+            /** @example rail_4c1d90aa */
+            rail_ref: string;
+            status: components["schemas"]["MoneyRequestStatus"];
+            /** @example payer_declined */
+            decline_code?: string;
         };
         /** @description The demo epoch that `POST /sim-control/demo/reset` created. The previous epoch (when there was one) stays in the database; `previous_merchant_id` is null on the first reset. */
         DemoResetResult: {
@@ -2454,7 +3040,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Fallback for a `/v1` or `/auth` path that no operation in this contract serves, such as a typo or a path reserved for a later phase. The request never reaches a handler, and this problem document keeps the RFC 9457 shape instead of a servlet error page. Every operation documented here is implemented; a method the path does not declare answers `405` `method_not_allowed` instead. */
+        /** @description Fallback for a `/v1` or `/auth` path that nothing serves, such as a typo. The request never reaches a handler, and this problem document keeps the RFC 9457 shape instead of a servlet error page. An operation that lists this answer is agreed on but may not be built yet. A method the path does not declare answers `405` `method_not_allowed` instead. */
         NotImplemented501: {
             headers: {
                 [name: string]: unknown;
@@ -2463,10 +3049,13 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Demo mode only. The hosted demo accepts 10 mutating requests per minute per client IP so a public demo cannot be used to hammer the free-tier instance. `Retry-After` says how many seconds remain in the current window. Requests over a loopback address are exempt so the one-command compose demo and its scripts are not limited by themselves. */
+        /** @description Too many requests. Requests with an API key are limited per key (see Rate limits). The hosted demo also accepts only 10 mutating requests per minute per client IP, so that nobody can hammer the free-tier instance; requests over a loopback address are exempt from that, so the one-command compose demo and its scripts are not limited by themselves. `Retry-After` says how many seconds to wait. */
         RateLimited429: {
             headers: {
                 "Retry-After": components["headers"]["RetryAfter"];
+                "RateLimit-Limit": components["headers"]["RateLimitLimit"];
+                "RateLimit-Remaining": components["headers"]["RateLimitRemaining"];
+                "RateLimit-Reset": components["headers"]["RateLimitReset"];
                 [name: string]: unknown;
             };
             content: {
@@ -2518,6 +3107,8 @@ export interface components {
         WebhookDeliveryIdPath: components["schemas"]["WebhookDeliveryId"];
         /** @description The event id. */
         EventIdPath: components["schemas"]["EventId"];
+        /** @description The money request id. */
+        MoneyRequestIdPath: components["schemas"]["MoneyRequestId"];
         /** @description The reconciliation run id. */
         ReconciliationRunIdPath: components["schemas"]["ReconciliationRunId"];
         /** @description The API key id. */
@@ -2535,6 +3126,21 @@ export interface components {
          * @example 1
          */
         RetryAfter: number;
+        /**
+         * @description The largest burst this API key can send. Only on answers to API-key requests.
+         * @example 200
+         */
+        RateLimitLimit: number;
+        /**
+         * @description Requests this API key can send right now. Only on answers to API-key requests.
+         * @example 0
+         */
+        RateLimitRemaining: number;
+        /**
+         * @description Seconds until the full burst is available again. Only on answers to API-key requests.
+         * @example 2
+         */
+        RateLimitReset: number;
     };
     pathItems: never;
 }
@@ -2580,6 +3186,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createLedgerAccount: {
@@ -2656,6 +3263,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     getLedgerAccountBalances: {
@@ -2693,6 +3301,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     listJournalEntries: {
@@ -2739,6 +3348,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createJournalEntry: {
@@ -2826,6 +3436,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     reverseJournalEntry: {
@@ -2975,6 +3586,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createHold: {
@@ -3053,6 +3665,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     releaseHold: {
@@ -3188,6 +3801,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     getLedgerIntegrity: {
@@ -3215,6 +3829,79 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
+        };
+    };
+    getDailySummary: {
+        parameters: {
+            query: {
+                /**
+                 * @description First UTC day, included.
+                 * @example 2026-10-01
+                 */
+                from: string;
+                /**
+                 * @description Last UTC day, included.
+                 * @example 2026-10-31
+                 */
+                to: string;
+                /** @description Only return rows in this currency. */
+                currency?: components["schemas"]["CurrencyCode"];
+            };
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailySummary"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+        };
+    };
+    getReadModelStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of the read models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadModelStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
         };
     };
     listFxQuotes: {
@@ -3253,6 +3940,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createFxQuote: {
@@ -3397,6 +4085,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createPaymentIntent: {
@@ -3473,6 +4162,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     confirmPaymentIntent: {
@@ -3583,6 +4273,59 @@ export interface operations {
             429: components["responses"]["RateLimited429"];
         };
     };
+    reviewPaymentIntent: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+                /**
+                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @example ik_4d2f8a1c9b7e
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path: {
+                /** @description The payment intent id. */
+                id: components["parameters"]["PaymentIntentIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewPaymentIntentRequest"];
+            };
+        };
+        responses: {
+            /** @description The payment intent after the decision. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentIntent"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
+            409: components["responses"]["Conflict409"];
+            422: components["responses"]["UnprocessableEntity422"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+            503: components["responses"]["ServiceUnavailable503"];
+        };
+    };
     getPaymentIntentTimeline: {
         parameters: {
             query?: {
@@ -3623,6 +4366,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     listRefunds: {
@@ -3665,6 +4409,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createRefund: {
@@ -3752,6 +4497,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     getMerchantBalances: {
@@ -3785,6 +4531,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     listPayouts: {
@@ -3827,6 +4574,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createPayout: {
@@ -3905,6 +4653,40 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
+        };
+    };
+    getPayoutPain001: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path: {
+                /** @description The payout id. */
+                id: components["parameters"]["PayoutIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The `pain.001.001.13` document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
         };
     };
     getPayoutSchedule: {
@@ -3932,6 +4714,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     updatePayoutSchedule: {
@@ -3979,6 +4762,214 @@ export interface operations {
             429: components["responses"]["RateLimited429"];
         };
     };
+    listMoneyRequests: {
+        parameters: {
+            query?: {
+                /** @description Only return money requests in this status. */
+                status?: components["schemas"]["MoneyRequestStatus"];
+                /**
+                 * @description Opaque cursor from the previous page's `next_cursor`. Omit for the first page.
+                 * @example cur_vav8qg9xm8hqznbhb4xmm1k47f
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Maximum number of items to return.
+                 * @example 20
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of money requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyRequestList"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+        };
+    };
+    createMoneyRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+                /**
+                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @example ik_4d2f8a1c9b7e
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMoneyRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description The money request, waiting for the payer. */
+            201: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            409: components["responses"]["Conflict409"];
+            422: components["responses"]["UnprocessableEntity422"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+            503: components["responses"]["ServiceUnavailable503"];
+        };
+    };
+    getMoneyRequest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path: {
+                /** @description The money request id. */
+                id: components["parameters"]["MoneyRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The money request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyRequest"];
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+        };
+    };
+    cancelMoneyRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+                /**
+                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @example ik_4d2f8a1c9b7e
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path: {
+                /** @description The money request id. */
+                id: components["parameters"]["MoneyRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled money request. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
+            409: components["responses"]["Conflict409"];
+            422: components["responses"]["UnprocessableEntity422"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+            503: components["responses"]["ServiceUnavailable503"];
+        };
+    };
+    getMoneyRequestPacs008: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path: {
+                /** @description The money request id. */
+                id: components["parameters"]["MoneyRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The `pacs.008.001.14` document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            404: components["responses"]["NotFound404"];
+            409: components["responses"]["Conflict409"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+        };
+    };
     listWebhookEndpoints: {
         parameters: {
             query?: {
@@ -4015,6 +5006,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createWebhookEndpoint: {
@@ -4091,6 +5083,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     updateWebhookEndpoint: {
@@ -4142,6 +5135,54 @@ export interface operations {
             429: components["responses"]["RateLimited429"];
         };
     };
+    rotateWebhookEndpointSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+                /**
+                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @example ik_4d2f8a1c9b7e
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path: {
+                /** @description The webhook endpoint id. */
+                id: components["parameters"]["WebhookEndpointIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The endpoint, including its new signing secret (shown once). */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEndpoint"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
+            409: components["responses"]["Conflict409"];
+            422: components["responses"]["UnprocessableEntity422"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+        };
+    };
     listWebhookEndpointDeliveries: {
         parameters: {
             query?: {
@@ -4184,6 +5225,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     retryWebhookDelivery: {
@@ -4271,6 +5313,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     getEvent: {
@@ -4302,6 +5345,84 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
+        };
+    };
+    getRiskRules: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The active rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskRules"];
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
+        };
+    };
+    runRiskBacktest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Selects the API behaviour and representation: `2026-11-01` or `2027-02-01`. Defaults to the API key's pinned version. Unknown values are rejected with `400 unknown_api_version`.
+                 * @example 2027-02-01
+                 */
+                "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
+                /**
+                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @example ik_4d2f8a1c9b7e
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskBacktestRequest"];
+            };
+        };
+        responses: {
+            /** @description What the given rules would have decided. */
+            200: {
+                headers: {
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskBacktestResult"];
+                };
+            };
+            400: components["responses"]["BadRequest400"];
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            409: components["responses"]["Conflict409"];
+            422: components["responses"]["UnprocessableEntity422"];
+            429: components["responses"]["RateLimited429"];
+            501: components["responses"]["NotImplemented501"];
         };
     };
     listReconciliationRuns: {
@@ -4340,6 +5461,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized401"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     createReconciliationRun: {
@@ -4425,6 +5547,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     listReconciliationBreaks: {
@@ -4469,6 +5592,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     getReconciliationBreaksCsv: {
@@ -4500,6 +5624,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
         };
     };
     listApiKeys: {
@@ -4900,6 +6025,74 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             403: components["responses"]["Forbidden403"];
             404: components["responses"]["NotFound404"];
+            429: components["responses"]["RateLimited429"];
+        };
+    };
+    acceptSimRailRequest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path: {
+                /** @description The money request id. */
+                id: components["parameters"]["MoneyRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the request stands on the rail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimRailRequest"];
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
+            409: components["responses"]["Conflict409"];
+            429: components["responses"]["RateLimited429"];
+        };
+    };
+    declineSimRailRequest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description CSRF token returned by `GET /auth/me`. Required when the request authenticates with the `ll_session` cookie; requests authenticated with a bearer API key must not send it. A missing or invalid token on a session-authenticated mutating request fails with `403 csrf_token_invalid`.
+                 * @example csrf_9y2m4vq7xk1p
+                 */
+                "X-CSRF-Token"?: components["parameters"]["CsrfToken"];
+            };
+            path: {
+                /** @description The money request id. */
+                id: components["parameters"]["MoneyRequestIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the request stands on the rail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimRailRequest"];
+                };
+            };
+            401: components["responses"]["Unauthorized401"];
+            403: components["responses"]["Forbidden403"];
+            404: components["responses"]["NotFound404"];
+            409: components["responses"]["Conflict409"];
             429: components["responses"]["RateLimited429"];
         };
     };
