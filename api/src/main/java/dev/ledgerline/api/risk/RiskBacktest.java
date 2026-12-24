@@ -28,8 +28,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class RiskBacktest {
 
-    /** Most payments one backtest judges, so a request can't occupy the database for minutes. */
-    public static final int MAX_PAYMENTS = 5_000;
+    /**
+     * Most payments one backtest judges. 500 took two seconds on a laptop, and a request has to be
+     * done before the 30 seconds are over for which it holds its idempotency key.
+     */
+    public static final int MAX_PAYMENTS = 2_000;
 
     private static final int RATIO_SCALE = 4;
 
