@@ -1,0 +1,102 @@
+package dev.ledgerline.api.risk;
+
+import static dev.ledgerline.db.jooq.Tables.RISK_DECISIONS;
+
+import dev.ledgerline.api.common.MerchantId;
+import dev.ledgerline.core.CurrencyCode;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import org.jooq.DSLContext;
+import org.jooq.JSONB;
+import org.jooq.Record;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The {@code risk_decisions} table. Rows are only ever added: a payment judged again gets a second
+ * row, and the newest one counts. The table is also the only record of which card was tried when.
+ */
+@Component
+public class RiskDecisionStore {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final TypeReference<List<RiskAssessment.Finding>> FINDINGS = new TypeReference<>() { };
+
+    private final DSLContext dsl;
+
+    public RiskDecisionStore(DSLContext dsl) {
+        this.dsl = Objects.requireNonNull(dsl, "dsl");
+    }
+
+    public void save(RiskDecision decision) {
+        RiskAssessment assessment = decision.assessment();
+        dsl.insertInto(RISK_DECISIONS)
+                .set(RISK_DECISIONS.ID, decision.id())
+                .set(RISK_DECISIONS.MERCHANT_ID, decision.merchant().value())
+                .set(RISK_DECISIONS.INTENT_ID, decision.intentId())
+                .set(RISK_DECISIONS.ACTION, assessment.action().name())
+                .set(RISK_DECISIONS.SCORE, assessment.score())
+                .set(RISK_DECISIONS.REASONS, JSONB.valueOf(JSON.writeValueAsString(assessment.findings())))
+                .set(RISK_DECISIONS.RULES_VERSION, decision.rulesVersion())
+                .set(RISK_DECISIONS.AMOUNT_MINOR, decision.amountMinor())
+                .set(RISK_DECISIONS.CURRENCY, decision.currency().name())
+                .set(RISK_DECISIONS.CARD_FINGERPRINT, decision.cardFingerprint())
+                .set(RISK_DECISIONS.CARD_COUNTRY, decision.cardCountry())
+                .set(RISK_DECISIONS.IP_COUNTRY, decision.ipCountry())
+                // PostgreSQL would round the nanoseconds, possibly up and into the future
+                .set(RISK_DECISIONS.DECIDED_AT, utc(decision.decidedAt().truncatedTo(ChronoUnit.MICROS)))
+                .execute();
+    }
+
+    /** The newest decision about a payment this merchant owns. */
+    public Optional<RiskDecision> latest(MerchantId merchant, String intentId) {
+        return dsl.selectFrom(RISK_DECISIONS)
+                .where(RISK_DECISIONS.INTENT_ID.eq(intentId))
+                .and(RISK_DECISIONS.MERCHANT_ID.eq(merchant.value()))
+                .orderBy(RISK_DECISIONS.DECIDED_AT.desc(), RISK_DECISIONS.ID.desc())
+                .limit(1)
+                .fetchOptional(RiskDecisionStore::toDecision);
+    }
+
+    /**
+     * When other payments at this merchant were tried with the same card, newest first. The window's
+     * edge is included here; {@link RiskEvaluator} alone decides what counts at the edge.
+     *
+     * @param judgedIntentId the payment being judged: trying it again is not another attempt
+     * @param limit          how many to read at most, so a busy card stays cheap to judge
+     */
+    public List<Instant> cardAttempts(MerchantId merchant, String judgedIntentId, String cardFingerprint, Instant now,
+                                      Duration window, int limit) {
+        return dsl.select(RISK_DECISIONS.DECIDED_AT)
+                .from(RISK_DECISIONS)
+                .where(RISK_DECISIONS.MERCHANT_ID.eq(merchant.value()))
+                .and(RISK_DECISIONS.CARD_FINGERPRINT.eq(cardFingerprint))
+                .and(RISK_DECISIONS.DECIDED_AT.between(utc(now.minus(window)), utc(now)))
+                .and(RISK_DECISIONS.INTENT_ID.ne(judgedIntentId))
+                .orderBy(RISK_DECISIONS.DECIDED_AT.desc())
+                .limit(limit)
+                .fetch(row -> row.value1().toInstant());
+    }
+
+    private static RiskDecision toDecision(Record row) {
+        RiskAssessment assessment = new RiskAssessment(
+                RiskAssessment.Action.valueOf(row.get(RISK_DECISIONS.ACTION)), row.get(RISK_DECISIONS.SCORE),
+                JSON.readValue(row.get(RISK_DECISIONS.REASONS).data(), FINDINGS));
+        return new RiskDecision(row.get(RISK_DECISIONS.ID), new MerchantId(row.get(RISK_DECISIONS.MERCHANT_ID)),
+                row.get(RISK_DECISIONS.INTENT_ID), assessment, row.get(RISK_DECISIONS.RULES_VERSION),
+                row.get(RISK_DECISIONS.AMOUNT_MINOR), CurrencyCode.valueOf(row.get(RISK_DECISIONS.CURRENCY)),
+                row.get(RISK_DECISIONS.CARD_FINGERPRINT), row.get(RISK_DECISIONS.CARD_COUNTRY),
+                row.get(RISK_DECISIONS.IP_COUNTRY), row.get(RISK_DECISIONS.DECIDED_AT).toInstant());
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return instant.atOffset(ZoneOffset.UTC);
+    }
+}
