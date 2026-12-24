@@ -22,6 +22,11 @@ class EmbeddedRailClientTest extends RailClientContractTest {
     }
 
     @Override
+    protected SimulatedPayer payer() {
+        return EmbeddedRailClient.payer(engine);
+    }
+
+    @Override
     protected RailEngine rail() {
         return engine;
     }

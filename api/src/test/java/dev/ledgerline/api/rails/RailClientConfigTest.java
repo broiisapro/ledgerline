@@ -51,6 +51,17 @@ class RailClientConfigTest {
     }
 
     @Test
+    void onlyDemoModeCanAnswerForThePayer() {
+        for (String mode : new String[] {"embedded", "http"}) {
+            ApplicationContextRunner inMode = contexts.withPropertyValues("ledgerline.processor.mode=" + mode);
+            inMode.withPropertyValues("ledgerline.sim.enabled=false")
+                    .run(context -> assertThat(context).doesNotHaveBean(SimulatedPayer.class));
+            inMode.withPropertyValues("ledgerline.sim.enabled=true").run(context -> assertThat(context)
+                    .hasSingleBean(SimulatedPayer.class).hasSingleBean(RailClient.class));
+        }
+    }
+
+    @Test
     void itFollowsTheProcessorToHttp() {
         contexts.withPropertyValues("ledgerline.processor.mode=http").run(context -> {
             assertThat(context.getBean(RailClient.class)).isInstanceOf(HttpRailClient.class);
