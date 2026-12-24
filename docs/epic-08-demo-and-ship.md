@@ -79,7 +79,10 @@ body for `422 idempotency_key_reused`, confirms `pm_test_visa` for a `10,000` CA
 balance is zero for CAD, USD and EUR across POSTED, PENDING and ENCUMBERED. `--inject-breaks`
 adds a second fresh day with one charge, turns on phantom + duplicate + skew, and asserts
 `breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1`. Every line it prints is part of the
-definition of done and the script fails on any other answer.
+definition of done and the script fails on any other answer. `./scripts/smoke.sh --<mode>` runs the
+clean lifecycle and then `scripts/smoke/modes/<mode>.mjs`, whose `run(ctx)` gets a second fresh
+merchant, a signed-in session and the shared helpers from `scripts/smoke/lib/stack.mjs`; an unknown
+mode is refused before the stack is contacted, with a list of the modes that exist.
 
 **The end-to-end job (issue #102).** `e2e` in `ci.yml` runs the same path in CI, on a GitHub-hosted
 `ubuntu-latest` runner. On a pull request it starts the stack only when the PR has the `run-e2e`
