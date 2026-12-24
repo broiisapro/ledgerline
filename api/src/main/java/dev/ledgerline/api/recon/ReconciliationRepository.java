@@ -40,14 +40,15 @@ import org.springframework.stereotype.Component;
  * bookkeeping columns of those tables plus the reconciliation tables themselves.
  *
  * <p>{@link #claimRun(LocalDate, String, Instant)} is the run's database guard: a concurrent
- * second run for the same date waits for the first to commit and then gets its row, so two runs for
- * one date can never both import and settle the same file.
+ * second card run for the same date waits for the first to commit and then gets its row, so two of
+ * them can never both import and settle the same file.
  */
 @Component
 class ReconciliationRepository {
 
     private static final String RECON_RUN_CURSOR_PREFIX = "rr:";
     private static final String RECON_BREAK_CURSOR_PREFIX = "brk:";
+    private static final String CARD_RUN = "card";
     private static final int MIN_LIMIT = 1;
     private static final int MAX_LIMIT = 100;
 
@@ -59,12 +60,15 @@ class ReconciliationRepository {
         this.ids = Objects.requireNonNull(ids, "ids");
     }
 
-    /** Creates the run or, when the date already has one, returns that run's id. */
+    /**
+     * Creates the date's card run or, when it already has one, returns that run's id. The bank rail
+     * sends its own settlement file, so a rail run of the same date is never taken for this one.
+     */
     String claimRun(LocalDate settlementDate, String fileSha256, Instant now) {
         dsl.insertInto(RECON_RUNS)
-                .columns(RECON_RUNS.ID, RECON_RUNS.SETTLEMENT_DATE, RECON_RUNS.STATUS,
+                .columns(RECON_RUNS.ID, RECON_RUNS.SETTLEMENT_DATE, RECON_RUNS.RUN_TYPE, RECON_RUNS.STATUS,
                         RECON_RUNS.FILE_SHA256, RECON_RUNS.STARTED_AT)
-                .values(ids.next("rr"), settlementDate, "running", fileSha256, offsetDateTime(now))
+                .values(ids.next("rr"), settlementDate, CARD_RUN, "running", fileSha256, offsetDateTime(now))
                 // names no index, so it works with whichever unique rule the table has; the insert
                 // waits for a concurrent run of the same date to commit or roll back
                 .onConflictDoNothing()
@@ -72,6 +76,7 @@ class ReconciliationRepository {
         // a separate statement, so it sees the row that run committed; the lock keeps it to one run
         String id = dsl.select(RECON_RUNS.ID).from(RECON_RUNS)
                 .where(RECON_RUNS.SETTLEMENT_DATE.eq(settlementDate))
+                .and(RECON_RUNS.RUN_TYPE.eq(CARD_RUN))
                 .forUpdate()
                 .fetchOne(RECON_RUNS.ID);
         return Objects.requireNonNull(id, "the date must have a run after claiming it");
