@@ -17,6 +17,7 @@ public record CreditTransferInitiation(String messageId, Instant createdAt, Loca
                                        Money amount) {
 
     static final int MAX_ID = 35;
+    static final int MAX_ACCOUNT = 34;
     static final int MAX_NAME = 140;
 
     /** Someone who pays or is paid, with the account the simulated bank knows them by. */
@@ -24,7 +25,7 @@ public record CreditTransferInitiation(String messageId, Instant createdAt, Loca
 
         public Party {
             requireText(name, MAX_NAME, "a party's name");
-            requireText(account, MAX_ID - 1, "an account");
+            requireText(account, MAX_ACCOUNT, "an account");
         }
     }
 
