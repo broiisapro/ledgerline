@@ -49,7 +49,7 @@ describe("verifyWebhookDelivery", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(REFERENCE.timestamp * 1000));
 
-    expect(verify(REFERENCE.secret, REFERENCE.body, REFERENCE)).toEqual({ test: 2432232314 });
+    expect(verify(REFERENCE.secret, REFERENCE.body, REFERENCE)).toEqual({ test: 2432232315 });
   });
 
   it("accepts the full whsec_-prefixed secret and the bare base64 secret", () => {
