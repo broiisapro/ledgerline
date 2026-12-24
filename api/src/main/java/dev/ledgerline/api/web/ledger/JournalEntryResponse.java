@@ -18,7 +18,7 @@ public record JournalEntryResponse(String id, String merchantId, String type, St
                                    String reversedByEntryId, List<PostingResponse> postings,
                                    FxConversion fx, Map<String, String> metadata) {
 
-    static JournalEntryResponse from(JournalEntry entry, MerchantId merchant, Optional<EntryId> reversedBy) {
+    public static JournalEntryResponse from(JournalEntry entry, MerchantId merchant, Optional<EntryId> reversedBy) {
         return new JournalEntryResponse(entry.id().value(), merchant.value(), entry.type().name(), entry.description(),
                 OffsetDateTime.ofInstant(entry.effectiveAt(), ZoneOffset.UTC),
                 OffsetDateTime.ofInstant(entry.createdAt(), ZoneOffset.UTC),

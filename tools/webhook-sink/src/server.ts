@@ -63,7 +63,8 @@ function sendNoContent(res: ServerResponse): void {
  * - `PUT /config/secret` replaces the verification secret at runtime. This is test tooling, not a
  *   production API: compose and CI use it so a freshly created webhook endpoint's `whsec_` value
  *   (returned once by the merchant API) can be handed to the sink without restarting it. The
- *   request body is `{"secret": "whsec_..."}`; the secret is never echoed back.
+ *   request body is `{"secret": "whsec_..."}`; the secret is never echoed back. After a rotation,
+ *   add the API's `previous_secret_expires_at` and the replaced secret verifies until then.
  * - `PUT /config/clock` moves the time the signature's five-minute tolerance is checked against.
  *   The demo runs on a simulated clock that is ahead of wall time, so its signed deliveries are
  *   "too new" for the reference verifier; the seed and the smoke set the sink's clock to the API's
@@ -78,6 +79,8 @@ export function createSinkServer(options: SinkOptions): Server {
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
   // Mutable because PUT /config/secret replaces it; verification always reads the current value.
   let secret = options.secret;
+  // Secrets replaced by a rotation, which still verify until they expire.
+  let replaced: { secret: string; expiresAt: number }[] = [];
   // The offset between the demo's simulated clock and wall time, for PUT /config/clock.
   let clockOffsetMs = 0;
 
@@ -140,10 +143,21 @@ export function createSinkServer(options: SinkOptions): Server {
         });
         return;
       }
+      const expiry = (next as { previous_secret_expires_at?: unknown }).previous_secret_expires_at;
+      const expiresAt = typeof expiry === "string" ? Date.parse(expiry) : Number.NaN;
+      if (expiry !== undefined && Number.isNaN(expiresAt)) {
+        sendJson(res, 400, {
+          error: "invalid_expiry",
+          detail: "previous_secret_expires_at must be an RFC 3339 instant",
+        });
+        return;
+      }
       if (value === secret) {
         sendJson(res, 200, { configured: true, changed: false });
         return;
       }
+      // without an expiry this is a new endpoint's secret, and nothing older is valid any more
+      replaced = expiry === undefined ? [] : [{ secret, expiresAt }, ...replaced];
       secret = value;
       console.log("[webhook-sink] verification secret replaced through PUT /config/secret");
       sendJson(res, 200, { configured: true, changed: true });
@@ -211,7 +225,8 @@ export function createSinkServer(options: SinkOptions): Server {
         const realNow = Date.now;
         Date.now = () => realNow() + clockOffsetMs;
         try {
-          event = verifyWebhookDelivery(rawBody, req.headers, secret);
+          const unexpired = replaced.filter(({ expiresAt }) => Date.now() < expiresAt);
+          event = verifyWebhookDelivery(rawBody, req.headers, [secret, ...unexpired.map((old) => old.secret)]);
         } finally {
           Date.now = realNow;
         }
