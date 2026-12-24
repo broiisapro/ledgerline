@@ -44,7 +44,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * The Postgres write path of issue #23: a single post round-trips, the funds guard and effective
  * time behave exactly like the in-memory reference model, and the transaction rules hold — a post
  * joins the caller's transaction, a standalone post retries its own, and a conflict inside a
- * caller's transaction propagates instead of retrying underneath it.
+ * caller's transaction propagates instead of retrying underneath it. Under the pessimistic strategy
+ * both writes wait for the lock instead, and succeed at the first attempt.
  */
 class LedgerWritePathIT extends PostgresIT {
 
@@ -306,8 +307,12 @@ class LedgerWritePathIT extends PostgresIT {
             blocker.shutdownNow();
         }
 
-        assertTrue(localMetrics.counter("ledgerline.concurrency.retries").count() >= 1.0,
-                "the first attempt must lose the version race and be retried");
+        double retries = localMetrics.counter("ledgerline.concurrency.retries").count();
+        if (strategy == ConcurrencyStrategy.PESSIMISTIC) {
+            assertEquals(0.0, retries, "a post that waited for the lock has nothing to retry");
+        } else {
+            assertTrue(retries >= 1.0, "the first attempt must lose the race and be retried");
+        }
         assertEquals(1, jdbc.queryForObject("select count(*) from journal_entries where merchant_id = ? "
                 + "and type = 'TRANSFER'", Integer.class, merchant.value()));
         assertEquals(900L, postedMinor(source.id()));
@@ -333,14 +338,21 @@ class LedgerWritePathIT extends PostgresIT {
             }));
             assertTrue(lockHeld.await(10, TimeUnit.SECONDS), "the competing transaction must hold the row lock");
 
-            assertThrows(ConcurrencyConflictException.class, () -> transactions.inTransaction(
-                    () -> ledger.post(transfer(source.id(), sink.id(), 100))));
+            if (strategy == ConcurrencyStrategy.PESSIMISTIC) {
+                assertInstanceOf(PostResult.Posted.class, transactions.inTransaction(
+                        () -> ledger.post(transfer(source.id(), sink.id(), 100))));
+                assertEquals(3L, version(source.id()), "opening, competing update and post, one after the other");
+            } else {
+                assertThrows(ConcurrencyConflictException.class, () -> transactions.inTransaction(
+                        () -> ledger.post(transfer(source.id(), sink.id(), 100))));
+            }
             held.get(10, TimeUnit.SECONDS);
         } finally {
             blocker.shutdownNow();
         }
 
-        assertEquals(0, jdbc.queryForObject("select count(*) from journal_entries where merchant_id = ? "
+        int committed = strategy == ConcurrencyStrategy.PESSIMISTIC ? 1 : 0;
+        assertEquals(committed, jdbc.queryForObject("select count(*) from journal_entries where merchant_id = ? "
                 + "and type = 'TRANSFER'", Integer.class, merchant.value()),
                 "the transaction owner's rollback discards the failed attempt");
     }

@@ -72,6 +72,13 @@ services:
       - redpanda
       - start
       - --mode=dev-container
+      # The dev mode confirms a message while it is only in memory. The relay never sends a confirmed
+      # message again, so the broker has to write it to disk first.
+      # The second setting is stored on a broker's first start. Switch an older one over with
+      # `docker compose exec redpanda rpk cluster config set write_caching_default disabled`.
+      - --unsafe-bypass-fsync=false
+      - --set
+      - redpanda.write_caching_default=disabled
       - --smp=1
       - --memory=512M
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
