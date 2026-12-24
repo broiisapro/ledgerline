@@ -44,4 +44,8 @@ tasks.register<JavaExec>("jooqCodegen") {
     systemProperty("ledgerline.generated.dir", layout.projectDirectory.dir("src/generated/java").asFile.absolutePath)
     systemProperty("ledgerline.roles.script", rolesScript.asFile.absolutePath)
     systemProperty("ledgerline.postgres.image", postgresImage)
+    // PostgreSQL prints a timestamp default in the session's time zone, which the driver takes from
+    // the JVM. A fixed zone gives the same output on every machine; this is the one the committed
+    // classes were generated in.
+    systemProperty("user.timezone", "America/Toronto")
 }
