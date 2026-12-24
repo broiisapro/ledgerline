@@ -9,12 +9,17 @@ import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.ledger.JooqLedgerService;
 import dev.ledgerline.api.ledger.LedgerWriter;
 import dev.ledgerline.core.LedgerService;
+import dev.ledgerline.db.jooq.DefaultSchema;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import org.jooq.Table;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,9 +74,13 @@ class ApplicationContextIT extends PostgresIT {
                     "migrations run as the schema owner, never as the application role");
         }
 
-        assertEquals(27, jdbc.queryForObject(
-                "select count(*) from information_schema.tables where table_schema = 'public' "
-                        + "and table_name <> 'flyway_schema_history'", Integer.class));
+        Set<String> generated = DefaultSchema.DEFAULT_SCHEMA.getTables().stream()
+                .map(Table::getName)
+                .collect(Collectors.toCollection(TreeSet::new));
+        assertEquals(generated, new TreeSet<>(jdbc.queryForList(
+                "select table_name from information_schema.tables where table_schema = 'public' "
+                        + "and table_name <> 'flyway_schema_history'", String.class)),
+                "the migrations and the committed database classes must describe the same tables");
     }
 
     @Test

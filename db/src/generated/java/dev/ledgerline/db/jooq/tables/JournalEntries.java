@@ -10,7 +10,9 @@ import dev.ledgerline.db.jooq.Keys;
 import dev.ledgerline.db.jooq.tables.Disputes.DisputesPath;
 import dev.ledgerline.db.jooq.tables.FxQuotes.FxQuotesPath;
 import dev.ledgerline.db.jooq.tables.Holds.HoldsPath;
+import dev.ledgerline.db.jooq.tables.LedgerBrokerOffsets.LedgerBrokerOffsetsPath;
 import dev.ledgerline.db.jooq.tables.Merchants.MerchantsPath;
+import dev.ledgerline.db.jooq.tables.MoneyRequests.MoneyRequestsPath;
 import dev.ledgerline.db.jooq.tables.PaymentIntents.PaymentIntentsPath;
 import dev.ledgerline.db.jooq.tables.Payouts.PayoutsPath;
 import dev.ledgerline.db.jooq.tables.Postings.PostingsPath;
@@ -305,6 +307,45 @@ public class JournalEntries extends TableImpl<Record> {
             _holdsReleaseEntryIdFkey = new HoldsPath(this, null, Keys.HOLDS__HOLDS_RELEASE_ENTRY_ID_FKEY.getInverseKey());
 
         return _holdsReleaseEntryIdFkey;
+    }
+
+    private transient LedgerBrokerOffsetsPath _ledgerBrokerOffsets;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>ledger_broker_offsets</code> table
+     */
+    public LedgerBrokerOffsetsPath ledgerBrokerOffsets() {
+        if (_ledgerBrokerOffsets == null)
+            _ledgerBrokerOffsets = new LedgerBrokerOffsetsPath(this, null, Keys.LEDGER_BROKER_OFFSETS__LEDGER_BROKER_OFFSETS_ENTRY_ID_FKEY.getInverseKey());
+
+        return _ledgerBrokerOffsets;
+    }
+
+    private transient MoneyRequestsPath _moneyRequestsEntryIdFkey;
+
+    /**
+     * Get the implicit to-many join path to the <code>money_requests</code>
+     * table, via the <code>money_requests_entry_id_fkey</code> key
+     */
+    public MoneyRequestsPath moneyRequestsEntryIdFkey() {
+        if (_moneyRequestsEntryIdFkey == null)
+            _moneyRequestsEntryIdFkey = new MoneyRequestsPath(this, null, Keys.MONEY_REQUESTS__MONEY_REQUESTS_ENTRY_ID_FKEY.getInverseKey());
+
+        return _moneyRequestsEntryIdFkey;
+    }
+
+    private transient MoneyRequestsPath _moneyRequestsPostedEntryIdFkey;
+
+    /**
+     * Get the implicit to-many join path to the <code>money_requests</code>
+     * table, via the <code>money_requests_posted_entry_id_fkey</code> key
+     */
+    public MoneyRequestsPath moneyRequestsPostedEntryIdFkey() {
+        if (_moneyRequestsPostedEntryIdFkey == null)
+            _moneyRequestsPostedEntryIdFkey = new MoneyRequestsPath(this, null, Keys.MONEY_REQUESTS__MONEY_REQUESTS_POSTED_ENTRY_ID_FKEY.getInverseKey());
+
+        return _moneyRequestsPostedEntryIdFkey;
     }
 
     private transient PaymentIntentsPath _paymentIntentsCaptureEntryIdFkey;

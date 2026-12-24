@@ -40,7 +40,7 @@ class JournalImmutableIT {
     @ParameterizedTest
     @MethodSource("mutatingStatements")
     void theOwnerCannotMutateTheJournalEither(String sql) throws Exception {
-        seedBalancedEntry();
+        PostgresSupport.balancedEntry();
 
         try (Connection connection = PostgresSupport.asOwner();
              Statement statement = connection.createStatement()) {
@@ -66,7 +66,7 @@ class JournalImmutableIT {
 
     @Test
     void deletingOneEntriesPostingsIsRejectedToo() throws Exception {
-        String entryId = seedBalancedEntry();
+        String entryId = PostgresSupport.balancedEntry();
 
         try (Connection connection = PostgresSupport.asOwner();
              PreparedStatement statement = connection.prepareStatement("DELETE FROM postings WHERE entry_id = ?")) {
@@ -75,38 +75,5 @@ class JournalImmutableIT {
 
             assertTrue(failure.getMessage().contains("ledgerline: journal is append-only"), failure.getMessage());
         }
-    }
-
-    /** Inserts a committed, balanced two-posting entry as the owner and returns its id. */
-    private static String seedBalancedEntry() throws SQLException {
-        String entryId = PostgresSupport.id("je");
-        try (Connection connection = PostgresSupport.asOwner()) {
-            connection.setAutoCommit(false);
-            String debit = PostgresSupport.account(connection, "CAD");
-            String credit = PostgresSupport.account(connection, "CAD");
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO journal_entries (id, type, description, effective_at)
-                    VALUES (?, 'TRANSFER', 'append-only fixture', now())
-                    """)) {
-                statement.setString(1, entryId);
-                statement.executeUpdate();
-            }
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO postings (id, entry_id, account_id, currency, layer, amount_minor, effective_at)
-                    VALUES (?, ?, ?, 'CAD', 'POSTED', ?, now())
-                    """)) {
-                statement.setString(1, PostgresSupport.id("pst"));
-                statement.setString(2, entryId);
-                statement.setString(3, debit);
-                statement.setLong(4, 250);
-                statement.executeUpdate();
-                statement.setString(1, PostgresSupport.id("pst"));
-                statement.setString(3, credit);
-                statement.setLong(4, -250);
-                statement.executeUpdate();
-            }
-            connection.commit();
-        }
-        return entryId;
     }
 }
