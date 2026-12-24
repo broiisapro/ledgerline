@@ -1,238 +1,42 @@
 #!/usr/bin/env node
 /**
- * The PRD §12 smoke check against the compose stack.
+ * The smoke check against the compose stack.
  *
  * It provisions a fresh merchant for itself (so it is repeatable on a seeded database), then
  * exercises the public API end to end: a payment, an idempotent replay, a reused key, a signed
  * webhook delivery verified by the sink's reference Standard Webhooks verifier, a partial refund,
  * settlement reconciliation, a paid payout and a zero trial balance. With `--inject-breaks` it adds
  * a second, fresh business day with exactly one charge and turns on phantom + duplicate + skew
- * settlement corruption, expecting exactly one break of each kind.
+ * settlement corruption, expecting exactly one break of each kind. Any other `--<name>` runs the
+ * same lifecycle and then `modes/<name>.mjs` with a second fresh merchant.
  *
  * Every line it prints is part of the definition of done and must keep its exact shape. A mismatch
  * prints the reason and exits non-zero.
  */
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
-
-const BASE_URL = stripSlash(process.env.LEDGERLINE_BASE_URL ?? "http://localhost:8080");
-const SINK_URL = stripSlash(
-  process.env.LEDGERLINE_WEBHOOK_SINK_URL
-    ?? `http://localhost:${process.env.LEDGERLINE_WEBHOOK_SINK_PORT ?? "8090"}`,
-);
-const WEBHOOK_ENDPOINT_URL = process.env.LEDGERLINE_WEBHOOK_ENDPOINT_URL
-  ?? "http://webhook-sink:8090/hooks";
-const COMPOSE_PROJECT = process.env.LEDGERLINE_COMPOSE_PROJECT ?? "ledgerline";
-const DEMO_PASSWORD = process.env.LEDGERLINE_DEMO_PASSWORD ?? "demo-password";
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const INJECT_BREAKS = process.argv.includes("--inject-breaks");
-const UNKNOWN_ARGUMENT = process.argv.slice(2).find((arg) => arg !== "--inject-breaks");
-
-function stripSlash(value) {
-  return value.replace(/\/+$/, "");
-}
-
-function idempotencyKey() {
-  return `ik_${randomUUID().replaceAll("-", "")}`;
-}
-
-function fail(message) {
-  console.error(`[smoke] FAIL ${message}`);
-  process.exit(1);
-}
-
-function assert(condition, message) {
-  if (!condition) {
-    fail(message);
-  }
-}
-
-function sleep(milliseconds) {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-async function request(method, url, { body, headers = {} } = {}) {
-  const init = { method, headers: { Accept: "application/json, application/problem+json", ...headers } };
-  if (body !== undefined) {
-    init.body = typeof body === "string" ? body : JSON.stringify(body);
-    init.headers["Content-Type"] = "application/json";
-  }
-  const response = await fetch(url, init);
-  const text = await response.text();
-  let parsed;
-  try {
-    parsed = text === "" ? undefined : JSON.parse(text);
-  } catch {
-    parsed = undefined;
-  }
-  return {
-    status: response.status,
-    headers: Object.fromEntries(response.headers.entries()),
-    cookies: response.headers.getSetCookie?.() ?? [],
-    text,
-    body: parsed,
-  };
-}
-
-function api(method, path, options) {
-  return request(method, `${BASE_URL}${path}`, options);
-}
-
-function expect(response, statuses, what) {
-  if (!statuses.includes(response.status)) {
-    const code = response.body?.code ? ` ${response.body.code}` : "";
-    fail(`${what} answered ${response.status}${code}: ${response.text.slice(0, 500)}`);
-  }
-  return response;
-}
-
-/** A bearer-authenticated call with a fresh idempotency key for mutations. */
-async function keyed(method, path, body) {
-  const headers = {};
-  if (method !== "GET") {
-    headers["Idempotency-Key"] = idempotencyKey();
-  }
-  const response = await api(method, path, { body, headers });
-  return expect(response, method === "GET" ? [200] : [200, 201], `${method} ${path}`);
-}
-
-function merchantHeaders(apiKey) {
-  return { Authorization: `Bearer ${apiKey}` };
-}
-
-async function bearer(method, path, apiKey, body) {
-  const headers = merchantHeaders(apiKey);
-  if (method !== "GET") {
-    headers["Idempotency-Key"] = idempotencyKey();
-  }
-  const response = await api(method, path, { body, headers });
-  return expect(response, method === "GET" ? [200] : [200, 201], `${method} ${path}`);
-}
-
-/** Provisions a merchant through the compose seed service and logs it in for /sim-control. */
-async function provision() {
-  if (process.env.LEDGERLINE_SMOKE_API_KEY) {
-    const email = process.env.LEDGERLINE_SMOKE_EMAIL ?? "demo@ledgerline.test";
-    const password = process.env.LEDGERLINE_SMOKE_PASSWORD ?? DEMO_PASSWORD;
-    return { apiKey: process.env.LEDGERLINE_SMOKE_API_KEY, email, password };
-  }
-  const email = `smoke+${Date.now()}-${randomUUID().slice(0, 8)}@ledgerline.test`;
-  const password = `smoke-${randomUUID()}`;
-  const args = [
-    "compose", "-p", COMPOSE_PROJECT, "run", "--rm", "--no-deps", "-T",
-    "-e", "LEDGERLINE_SEED_MODE=provision",
-    "-e", `LEDGERLINE_SEED_EMAIL=${email}`,
-    "-e", `LEDGERLINE_SEED_PASSWORD=${password}`,
-    "seed",
-  ];
-  let output;
-  try {
-    output = execFileSync("docker", args, {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-      env: process.env,
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch (error) {
-    fail(`cannot provision a merchant through docker compose: ${error.stderr ?? error.message}`);
-  }
-  const line = output.split(/\r?\n/).reverse().find((item) => item.startsWith("SEED RESULT: "));
-  if (line === undefined) {
-    fail(`the seed did not print a merchant: ${output.slice(-1000)}`);
-  }
-  const result = JSON.parse(line.slice("SEED RESULT: ".length));
-  return { apiKey: result.api_key, email: result.email, password };
-}
-
-/** Logs in and returns the cookie header plus the CSRF token mutating session calls require. */
-async function login(email, password) {
-  const response = expect(
-    await api("POST", "/auth/login", { body: { email, password } }),
-    [200],
-    "POST /auth/login",
-  );
-  const csrfToken = response.body?.csrf_token;
-  assert(typeof csrfToken === "string" && csrfToken.length > 0, "login returned no csrf_token");
-  const cookies = new Map();
-  for (const header of response.cookies) {
-    const pair = header.split(";")[0];
-    const equals = pair.indexOf("=");
-    if (equals > 0) {
-      cookies.set(pair.slice(0, equals).trim(), pair.slice(equals + 1).trim());
-    }
-  }
-  assert(cookies.has("ll_session"), "login set no ll_session cookie");
-  const cookieHeader = [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
-  return { cookies: cookieHeader, csrfToken };
-}
-
-async function session(sessionState, method, path, body) {
-  const response = await api(method, path, {
-    body,
-    headers: {
-      Cookie: sessionState.cookies,
-      "X-CSRF-Token": sessionState.csrfToken,
-    },
-  });
-  return expect(response, [200], `${method} ${path}`);
-}
-
-async function advanceSeconds(sessionState, seconds) {
-  const response = await session(sessionState, "POST", "/sim-control/clock/advance", {
-    duration_seconds: seconds,
-  });
-  const now = new Date(response.body.now);
-  // The demo's clock is ahead of wall time; the sink's reference verifier needs the same time for
-  // its five-minute tolerance.
-  expect(
-    await request("PUT", `${SINK_URL}/config/clock`, { body: { now: now.toISOString() } }),
-    [200],
-    "PUT /config/clock",
-  );
-  return now;
-}
-
-/** The next UTC midnight plus six hours, the demo's fixed daily start. */
-function nextDayAtSix(date) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1, 6, 0, 0));
-}
-
-async function advanceTo(sessionState, from, target) {
-  const seconds = Math.round((target.getTime() - from.getTime()) / 1000);
-  assert(seconds >= 1, `cannot move the simulated clock backwards to ${target.toISOString()}`);
-  return advanceSeconds(sessionState, seconds);
-}
-
-function businessDate(date) {
-  return date.toISOString().slice(0, 10);
-}
-
-async function waitForApi() {
-  let last = "";
-  for (let attempt = 0; attempt < 60; attempt++) {
-    try {
-      const response = await api("GET", "/actuator/health");
-      if (response.status === 200 && response.body?.status === "UP") {
-        return;
-      }
-      last = `status ${response.status} ${response.text.slice(0, 200)}`;
-    } catch (error) {
-      last = String(error);
-    }
-    await sleep(1000);
-  }
-  fail(`the API is not healthy: ${last}`);
-}
-
-async function accountId(apiKey, name) {
-  const page = await bearer("GET", "/v1/ledger/accounts?currency=CAD&limit=100", apiKey);
-  const account = page.body.data.find((item) => item.name === name);
-  assert(account !== undefined, `the chart of accounts has no ${name}`);
-  return account.id;
-}
+import { loadMode, parseArguments } from "./lib/modes.mjs";
+import {
+  SINK_URL,
+  WEBHOOK_ENDPOINT_URL,
+  idempotencyKey,
+  fail,
+  assert,
+  sleep,
+  request,
+  api,
+  expect,
+  merchantHeaders,
+  bearer,
+  provision,
+  login,
+  session,
+  advanceSeconds,
+  nextDayAtSix,
+  advanceTo,
+  businessDate,
+  waitForApi,
+  accountId,
+  modeContext,
+} from "./lib/stack.mjs";
 
 /** A balanced opening entry that gives the fresh merchant available funds for its refund. */
 async function fundMerchant(apiKey) {
@@ -350,8 +154,14 @@ function setFaults(sessionState, { phantom, duplicate, skew }) {
 }
 
 async function main() {
-  if (UNKNOWN_ARGUMENT) {
-    fail(`unknown argument ${UNKNOWN_ARGUMENT} (only --inject-breaks is accepted)`);
+  let injectBreaks;
+  let mode;
+  try {
+    const parsed = parseArguments(process.argv.slice(2));
+    injectBreaks = parsed.injectBreaks;
+    mode = parsed.mode === undefined ? undefined : await loadMode(parsed.mode);
+  } catch (error) {
+    fail(error.message);
   }
 
   await waitForApi();
@@ -434,7 +244,7 @@ async function main() {
   });
   assert(run.body.matched_count === 2, `the clean reconciliation matched ${run.body.matched_count}, expected 2`);
   assert(run.body.breaks_count === 0, `the clean reconciliation has ${run.body.breaks_count} break(s)`);
-  if (!INJECT_BREAKS) {
+  if (!injectBreaks) {
     console.log(`[smoke] reconciliation ${cleanDate} matched=${run.body.matched_count} `
       + `breaks=${run.body.breaks_count}`);
   }
@@ -446,7 +256,7 @@ async function main() {
   await assertTrialBalanceZero(merchant.apiKey);
   console.log("[smoke] trial balance zero: CAD USD EUR x POSTED PENDING ENCUMBERED");
 
-  if (INJECT_BREAKS) {
+  if (injectBreaks) {
     clock = await advanceTo(sessionState, clock, nextDayAtSix(clock));
     const breakDate = businessDate(clock);
     const breakIntent = expect(
@@ -471,6 +281,10 @@ async function main() {
     console.log(`[smoke] reconciliation ${breakDate} breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 `
       + "AMOUNT_MISMATCH=1");
     await setFaults(sessionState, { phantom: 0, duplicate: 0, skew: 0 });
+  }
+
+  if (mode !== undefined) {
+    await mode.run(await modeContext());
   }
 
   console.log("SMOKE OK");
