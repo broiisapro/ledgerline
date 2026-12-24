@@ -8,7 +8,7 @@ import java.util.List;
  */
 public class InvalidRiskRulesException extends RuntimeException {
 
-    private final transient List<String> problems;
+    private final List<String> problems;
 
     public InvalidRiskRulesException(List<String> problems) {
         super("invalid risk rules: " + String.join("; ", problems));
