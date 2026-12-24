@@ -104,7 +104,7 @@ the response's `next_cursor` rather than inventing an offset, every mutation use
 with its idempotency key, and every failure renders the problem document's `detail` through
 `problemDetail`, so a `409`, `422` or `503` reaches the user as the API phrased it.
 
-**Playwright coverage.** `dashboard/e2e/` holds eleven Playwright 1.64 tests and
+**Playwright coverage.** `dashboard/e2e/` holds fourteen Playwright tests and
 `playwright.config.ts`; `pnpm -C dashboard test:e2e` runs them against
 `LEDGERLINE_E2E_BASE_URL`. The tests cover sign-in and the compliance footer, a wrong-password
 problem detail, the signed-in sections being reachable, session survival across a reload, the
@@ -143,22 +143,22 @@ demo stack, with demo mode on, because the seed and the smoke check use the simu
   `MerchantProvisioner` and `ChartOfAccounts` would insert, with fixed ids and `ON CONFLICT DO
   NOTHING`, so repeated runs are no-ops; the demo seed replaces it without changing the specs.
 - **The webhook resend spec delivers to a probe receiver.** The compose `webhook-sink` verifies
-  signatures against a secret fixed at container start, while the API mints a new endpoint secret
-  per registration; the sink learns that secret in a later change. The
+  signatures against one secret at a time, while the API mints a new endpoint secret per
+  registration. The smoke check hands the sink its secret through `PUT /config/secret`; this suite
+  uses its own receiver instead, so it doesn't change the secret the demo endpoint relies on. The
   probe receiver answers 204 on an ephemeral host port, so the delivery succeeds and the resend
   path is exercised (the API refuses to retry a delivery that is still pending). Signature
   verification itself is covered by `WebhookSignatureTest` and the sink's own suite.
-- **One Playwright worker.** The specs share one merchant and one database, and CI runs on one
-  core; ordering within a file is explicit and cross-file state is not relied on.
+- **One Playwright worker.** The specs share one merchant and one database; ordering within a file is explicit and cross-file state is not relied on.
 - **Dialogs are a single primitive.** Focus trapping, Escape handling and focus restoration live
   in `Dialog`, so every page gets the accessibility behaviour the axe suite asserts.
 
 ## Verification
 
-- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 82 component
-  tests in 12 files, webhook-sink 21 tests in 2 files.
-- `pnpm -C dashboard test:e2e` against `docker compose -p ll-agent-d up -d --build --wait` on a
-  fresh volume — 11 Playwright tests pass.
+- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 87 component
+  tests in 12 files, webhook-sink 25 tests in 2 files.
+- `pnpm -C dashboard test:e2e` against `docker compose up -d --build --wait` on a fresh volume:
+  14 Playwright tests pass.
 - `pnpm openapi:lint` reports zero errors; `pnpm openapi:types && git diff --exit-code
   dashboard/src/api/schema.d.ts` reports no drift.
 - CI runs the same commands in the `dashboard` and `openapi` jobs; the `e2e` job runs the compose
