@@ -50,11 +50,7 @@ class Pain001Test {
         assertThat(Pain001.read(Pain001.write(INSTRUCTION))).isEqualTo(INSTRUCTION);
         SplittableRandom random = new SplittableRandom(20261224L);
         for (int index = 0; index < 1_000; index++) {
-            CurrencyCode currency = CurrencyCode.values()[random.nextInt(CurrencyCode.values().length)];
-            CreditTransferInitiation any = new CreditTransferInitiation("msg_" + index,
-                    Instant.ofEpochSecond(random.nextLong(0, 4_000_000_000L), random.nextInt(1_000_000) * 1_000L),
-                    LocalDate.ofEpochDay(random.nextLong(0, 40_000)), party(random), "bank " + index, party(random),
-                    "e2e_" + index, Money.of(random.nextLong(0, 1_000_000_000_000_000_000L), currency));
+            CreditTransferInitiation any = instruction(random, index);
             assertThat(Pain001.read(Pain001.write(any))).isEqualTo(any);
         }
     }
@@ -113,6 +109,15 @@ class Pain001Test {
 
         assertThatThrownBy(() -> read(document)).isInstanceOf(Iso20022Exception.class)
                 .hasMessageContaining("document type");
+    }
+
+    /** Any instruction the writer accepts, with awkward names, any currency and any amount that fits. */
+    static CreditTransferInitiation instruction(SplittableRandom random, int index) {
+        CurrencyCode currency = CurrencyCode.values()[random.nextInt(CurrencyCode.values().length)];
+        return new CreditTransferInitiation("msg_" + index,
+                Instant.ofEpochSecond(random.nextLong(0, 4_000_000_000L), random.nextInt(1_000_000) * 1_000L),
+                LocalDate.ofEpochDay(random.nextLong(0, 40_000)), party(random), "bank " + index, party(random),
+                "e2e_" + index, Money.of(random.nextLong(0, 1_000_000_000_000_000_000L), currency));
     }
 
     private static Party party(SplittableRandom random) {
