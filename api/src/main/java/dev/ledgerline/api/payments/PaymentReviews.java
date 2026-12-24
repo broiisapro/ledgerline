@@ -84,8 +84,8 @@ public class PaymentReviews {
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent block(MerchantId merchant, String intentId, PaymentConfirmations.ConfirmCommand command) {
         recordCard(merchant, intentId, command);
-        intents.transition(intentId, PiAction.CONFIRM, "api", "Confirmation accepted");
-        intents.recordRiskFailure(intentId, "risk_blocked", null);
+        PaymentIntent confirmed = intents.transition(intentId, PiAction.CONFIRM, "api", "Confirmation accepted");
+        intents.recordRiskFailure(confirmed, "risk_blocked", null);
         return intents.transition(intentId, PiAction.FAIL, "system", "Blocked by the risk check");
     }
 
@@ -93,8 +93,9 @@ public class PaymentReviews {
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent hold(MerchantId merchant, String intentId, PaymentConfirmations.ConfirmCommand command) {
         recordCard(merchant, intentId, command);
-        intents.transition(intentId, PiAction.CONFIRM, "api", "Held for review by the risk check");
-        return intents.recordReview(intentId, ReviewStatus.PENDING);
+        PaymentIntent confirmed = intents.transition(intentId, PiAction.CONFIRM, "api",
+                "Held for review by the risk check");
+        return intents.recordReview(confirmed, ReviewStatus.PENDING);
     }
 
     /**
@@ -108,7 +109,7 @@ public class PaymentReviews {
                 return Optional.empty();
             }
             requirePending(intent);
-            intents.recordReview(intentId, ReviewStatus.APPROVED);
+            intents.recordReview(intent, ReviewStatus.APPROVED);
             return Optional.of(confirmations.openAttempt(merchant, intent,
                     confirmations.tokenFor(intent.pmBrand(), intent.pmLast4())));
         });
@@ -122,7 +123,7 @@ public class PaymentReviews {
             return intent;
         }
         requirePending(intent);
-        intents.recordRiskFailure(intentId, "risk_rejected", ReviewStatus.REJECTED);
+        intents.recordRiskFailure(intent, "risk_rejected", ReviewStatus.REJECTED);
         return intents.transition(intentId, PiAction.FAIL, "api", "Rejected in review");
     }
 

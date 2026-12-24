@@ -306,34 +306,38 @@ public class PaymentIntents {
         return updateChargeFields(id, null, null, null, "unknown", null);
     }
 
-    /** Records where a held payment stands in its review. */
+    /**
+     * Records where a held payment stands in its review. Fails with a conflict when the payment has
+     * changed since {@code intent} was read, so a decision can't be made on an outdated state.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentIntent recordReview(String id, ReviewStatus status) {
-        return updateRiskFields(id, null, status);
+    public PaymentIntent recordReview(PaymentIntent intent, ReviewStatus status) {
+        return updateRiskFields(intent, null, status);
     }
 
     /**
      * Records why the risk check failed a payment. The processor was never asked, so its outcome
-     * stays empty. {@code status} is null for a payment that was blocked without a review.
+     * stays empty. {@code status} is null for a payment that was blocked without a review. Fails
+     * with a conflict when the payment has changed since {@code intent} was read.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentIntent recordRiskFailure(String id, String failureCode, ReviewStatus status) {
-        return updateRiskFields(id, failureCode, status);
+    public PaymentIntent recordRiskFailure(PaymentIntent intent, String failureCode, ReviewStatus status) {
+        return updateRiskFields(intent, failureCode, status);
     }
 
-    private PaymentIntent updateRiskFields(String id, String failureCode, ReviewStatus status) {
-        Record row = requireRow(id);
+    private PaymentIntent updateRiskFields(PaymentIntent intent, String failureCode, ReviewStatus status) {
         int updated = dsl.update(PAYMENT_INTENTS)
                 .set(PAYMENT_INTENTS.FAILURE_CODE, failureCode)
                 .set(PAYMENT_INTENTS.REVIEW_STATUS, status == null ? null : status.wireName())
                 .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
                 .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
-                .where(PAYMENT_INTENTS.ID.eq(id).and(PAYMENT_INTENTS.VERSION.eq(row.get(PAYMENT_INTENTS.VERSION))))
+                .where(PAYMENT_INTENTS.ID.eq(intent.id()).and(PAYMENT_INTENTS.VERSION.eq(intent.version())))
                 .execute();
         if (updated == 0) {
-            throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
+            throw new ConcurrencyConflictException(
+                    "payment intent " + intent.id() + " changed version since it was read");
         }
-        return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
+        return require(intent.merchantId(), intent.id());
     }
 
     private PaymentIntent updateChargeFields(String id, Long feeMinor, Long amountCapturedMinor,

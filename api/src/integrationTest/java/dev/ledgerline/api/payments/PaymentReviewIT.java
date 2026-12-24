@@ -5,7 +5,7 @@ import static dev.ledgerline.db.jooq.Tables.OUTBOX_EVENTS;
 import static dev.ledgerline.db.jooq.Tables.PROCESSOR_ATTEMPTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -19,6 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import dev.ledgerline.api.PostgresIT;
+import dev.ledgerline.api.common.TransactionHelper;
+import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.payments.risk.PaymentContext;
 import dev.ledgerline.api.payments.risk.RiskDecisionView;
 import dev.ledgerline.api.payments.risk.RiskDecisions;
@@ -31,6 +33,7 @@ import dev.ledgerline.api.support.ContractValidation;
 import dev.ledgerline.core.CurrencyCode;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,6 +45,7 @@ import java.util.concurrent.Future;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -75,6 +79,12 @@ class PaymentReviewIT extends PostgresIT {
 
     @Autowired
     private DSLContext dsl;
+
+    @Autowired
+    private PaymentIntents intents;
+
+    @Autowired
+    private TransactionHelper transactions;
 
     @Autowired
     private StubGate gate;
@@ -175,26 +185,46 @@ class PaymentReviewIT extends PostgresIT {
         assertEquals(List.of("payment_intent.succeeded"), events(id));
     }
 
-    @Test
+    @RepeatedTest(10)
     void approvalsAtTheSameTimeChargeOnce() throws Exception {
         String id = heldPayment("pm_test_visa");
-        int callers = 8;
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<Integer>> answers = new ArrayList<>();
-        try (ExecutorService pool = Executors.newFixedThreadPool(callers)) {
-            for (int i = 0; i < callers; i++) {
-                answers.add(pool.submit(() -> {
-                    start.await();
-                    return review(id, key(), "approve").andReturn().getResponse().getStatus();
-                }));
-            }
-            start.countDown();
-            for (Future<Integer> answer : answers) {
-                assertEquals(200, answer.get());
-            }
-        }
+
+        List<Integer> answers = decideAtTheSameTime(id, Collections.nCopies(8, "approve"));
 
         assertChargedOnce(id);
+        assertEquals(Collections.nCopies(8, 200), answers);
+    }
+
+    /** What decides the races above, without the race: someone else approved after this caller looked. */
+    @Test
+    void aDecisionOnAnOutdatedPaymentIsAConflict() throws Exception {
+        String id = heldPayment("pm_test_visa");
+        PaymentIntent outdated = intents.require(merchant.merchantId(), id);
+        review(id, key(), "approve").andExpect(status().isOk());
+
+        assertThrows(ConcurrencyConflictException.class, () -> transactions.inTransaction(
+                () -> intents.recordReview(outdated, ReviewStatus.APPROVED)));
+        assertThrows(ConcurrencyConflictException.class, () -> transactions.inTransaction(
+                () -> intents.recordRiskFailure(outdated, "risk_rejected", ReviewStatus.REJECTED)));
+
+        assertEquals("approved", intents.require(merchant.merchantId(), id).reviewStatus().wireName());
+    }
+
+    @RepeatedTest(10)
+    void onlyOneOfTwoOppositeDecisionsWins() throws Exception {
+        String id = heldPayment("pm_test_visa");
+
+        List<Integer> answers = decideAtTheSameTime(id, List.of("approve", "reject", "approve", "reject"));
+
+        if (answers.get(0) == 200) {
+            assertEquals(List.of(200, 409, 200, 409), answers);
+            assertChargedOnce(id);
+            assertEquals(List.of("payment_intent.succeeded"), events(id));
+        } else {
+            assertEquals(List.of(409, 200, 409, 200), answers);
+            assertNeverCharged(id);
+            assertEquals(List.of("payment_intent.failed"), events(id));
+        }
     }
 
     @ParameterizedTest
@@ -290,6 +320,26 @@ class PaymentReviewIT extends PostgresIT {
                 .andExpect(jsonPath("$.state").value("processing"))
                 .andExpect(jsonPath("$.review_status").value("pending"));
         return id;
+    }
+
+    /** Sends every decision from its own thread, all released together; the statuses in the same order. */
+    private List<Integer> decideAtTheSameTime(String id, List<String> decisions) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Integer>> answers = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(decisions.size())) {
+            for (String decision : decisions) {
+                answers.add(pool.submit(() -> {
+                    start.await();
+                    return review(id, key(), decision).andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+        }
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> answer : answers) {
+            statuses.add(answer.get());
+        }
+        return statuses;
     }
 
     private void assertNeverCharged(String id) {
