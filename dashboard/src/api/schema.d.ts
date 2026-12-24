@@ -2712,6 +2712,7 @@ export interface components {
              * @example 2026-10-16
              */
             settlement_date: string;
+            run_type?: components["schemas"]["ReconciliationRunType"];
         };
         ReconciliationBreak: {
             id: components["schemas"]["ReconciliationBreakId"];

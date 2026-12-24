@@ -72,6 +72,25 @@ public final class EmbeddedRailClient implements RailClient {
         }
     }
 
+    /** The payer's side of the same engine; a separate object, so this client can't act as the payer. */
+    static SimulatedPayer payer(RailEngine engine) {
+        return new SimulatedPayer() {
+            @Override
+            public Optional<Answer> accept(String railRef) {
+                return engine.accept(railRef).map(this::answer);
+            }
+
+            @Override
+            public Optional<Answer> decline(String railRef) {
+                return engine.decline(railRef).map(this::answer);
+            }
+
+            private Answer answer(RailEngine.Result result) {
+                return new Answer(status(result.request()), result.applied());
+            }
+        };
+    }
+
     private static RailStatus status(RailEngine.MoneyRequest request) {
         return new RailStatus(request.railRef(), State.valueOf(request.status().name()), request.declineCode(),
                 request.resolvedAt());

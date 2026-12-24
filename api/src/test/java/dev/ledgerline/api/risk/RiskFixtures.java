@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.springframework.core.io.ClassPathResource;
 
 /** A payment no rule minds, which each test then spoils in one way. */
 final class RiskFixtures {
@@ -12,6 +13,11 @@ final class RiskFixtures {
     static final Instant NOW = Instant.parse("2026-12-24T12:00:00Z");
 
     private RiskFixtures() {
+    }
+
+    /** The rules this build ships. */
+    static RiskRules shippedRules() {
+        return RiskRulesLoader.read(new ClassPathResource("risk/rules.yaml"));
     }
 
     static RiskFeatures ordinary() {

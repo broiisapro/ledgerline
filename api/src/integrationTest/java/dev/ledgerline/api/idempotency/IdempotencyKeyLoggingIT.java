@@ -54,6 +54,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
         "ledgerline.payments.recovery.enabled=false",
         "ledgerline.recon.scheduler.enabled=false",
         "ledgerline.payouts.scheduler.enabled=false",
+        "ledgerline.rail.worker.enabled=false",
         "ledgerline.processor.events.enabled=false",
         "ledgerline.ledger.holds.expiry.enabled=false"
 })

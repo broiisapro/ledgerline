@@ -1,7 +1,8 @@
 name: nightly
 
 # The long-running suites: the million-operation property tests, in memory and on PostgreSQL, the
-# `@Tag("slow")` integration tests, and a Schemathesis fuzz run against a freshly built and seeded
+# `@Tag("slow")` integration tests, the suites that a pull request leaves out (the broker, the
+# failover and each locking strategy), and a Schemathesis fuzz run against a freshly built and seeded
 # stack. They never run on pull requests: a weekly schedule starts them on Sunday at 13:17 UTC, and
 # `workflow_dispatch` starts them on demand.
 
@@ -44,6 +45,48 @@ jobs:
             api/build/test-results/
             ledger-core/build/reports/tests/
             ledger-core/build/test-results/
+          if-no-files-found: ignore
+
+  suites:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      # One suite failing says nothing about the others.
+      fail-fast: false
+      matrix:
+        include:
+          - name: streaming
+            arguments: ":api:integrationTest -Pledgerline.streaming=true"
+          - name: failover
+            arguments: ":api:integrationTest -Pledgerline.failover=true --tests *AcknowledgedWriteSurvivesFailoverIT"
+          - name: concurrency-optimistic
+            arguments: ":api:integrationTest :api:propertyTest -Pledgerline.concurrency=optimistic"
+          - name: concurrency-serializable
+            arguments: ":api:integrationTest :api:propertyTest -Pledgerline.concurrency=serializable"
+          - name: concurrency-pessimistic
+            arguments: ":api:integrationTest :api:propertyTest -Pledgerline.concurrency=pessimistic"
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+      - name: Install Java and restore the dependencies
+        uses: ./.github/actions/gradle
+      - name: Run the suite
+        shell: bash
+        env:
+          ARGUMENTS: ${{ matrix.arguments }}
+        run: |
+          set -euo pipefail
+          read -ra arguments <<< "${ARGUMENTS}"
+          ./gradlew "${arguments[@]}" --no-daemon --no-build-cache
+      - name: Upload the test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-test-reports
+          path: |
+            api/build/reports/tests/
+            api/build/test-results/
           if-no-files-found: ignore
 
   schemathesis:
