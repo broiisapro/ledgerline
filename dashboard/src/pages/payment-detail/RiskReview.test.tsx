@@ -238,7 +238,8 @@ describe("risk check", () => {
 
     expect(screen.queryByRole("region", { name: "Risk check" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Review" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/risk|allow/i)).not.toBeInTheDocument();
+    // only the page itself: the navigation has a link to the risk backtest
+    expect(within(screen.getByRole("main")).queryByText(/risk|allow/i)).not.toBeInTheDocument();
   });
 
   it("keeps the risk check of the first page when the next page has none", async () => {
