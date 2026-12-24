@@ -14,6 +14,7 @@ import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.common.IdGenerator;
 import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.common.TransactionHelper;
+import dev.ledgerline.api.webhooks.WebhookSecretCipher;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
@@ -56,7 +57,7 @@ class OutboxAtomicityIT extends PostgresIT {
     /**
      * The clock every Linux CI run has and macOS does not: microsecond storage resolution with a
      * nanosecond tail. It makes the comparison below fail on a Mac the way it failed on the hosted
-     * runner (decision K56) instead of only after the code moves to Linux.
+     * runner instead of only after the code moves to Linux.
      */
     @TestConfiguration(proxyBeanMethods = false)
     static class NanosecondClockConfiguration {
@@ -94,6 +95,9 @@ class OutboxAtomicityIT extends PostgresIT {
 
     @Autowired
     private MeterRegistry metrics;
+
+    @Autowired
+    private WebhookSecretCipher cipher;
 
     private MerchantId merchant;
 
@@ -289,7 +293,9 @@ class OutboxAtomicityIT extends PostgresIT {
                 .columns(WEBHOOK_ENDPOINTS.ID, WEBHOOK_ENDPOINTS.MERCHANT_ID, WEBHOOK_ENDPOINTS.URL,
                         WEBHOOK_ENDPOINTS.ENABLED_EVENTS, WEBHOOK_ENDPOINTS.STATUS, WEBHOOK_ENDPOINTS.SECRET_ENC)
                 .values(id, owner.value(), "https://merchant.example.test/hooks/" + id,
-                        subscribedTypes, status, new byte[] {1, 2, 3})
+                        subscribedTypes, status,
+                        // a real one: the database is shared, and another test may dispatch the delivery
+                        cipher.encrypt(new byte[] {1, 2, 3}))
                 .execute();
         return id;
     }
