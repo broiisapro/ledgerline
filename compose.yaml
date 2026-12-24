@@ -136,9 +136,10 @@ services:
       # (94,500/min at the 1,575/s run): the former 100,000/min budget was itself the 429
       # `rate_limited` class in one measured run, so the local budget is far above the profile.
       LEDGERLINE_DEMO_RATE_LIMIT_PER_MINUTE: "10000000"
-      # FR-1.28: a transfer acquires a connection for the API-key lookup, its last-used update,
-      # the idempotency claim and the business transaction, so Hikari's default of 10 connections
-      # was 90-100% busy at 64 users and queued 22-46 ms per acquisition. 24 halves that wait and
+      # FR-1.28: a transfer acquires a connection for the API-key lookup, the idempotency claim
+      # and the business transaction (the key's last-used update adds one at most once a minute). With
+      # Hikari's default of 10 the pool was 90-100% busy at 64 users and queued 22-46 ms per
+      # acquisition, measured when that update still ran on every request. 24 halves that wait and
       # keeps the database fed without changing its share of the machine.
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "24"
       # Optional features. Every value here is the default, so the stack needs none of them set; a
