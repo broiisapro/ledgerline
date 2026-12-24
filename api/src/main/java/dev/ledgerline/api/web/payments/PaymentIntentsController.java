@@ -10,6 +10,7 @@ import dev.ledgerline.api.payments.PaymentConfirmations;
 import dev.ledgerline.api.payments.PaymentException;
 import dev.ledgerline.api.payments.PaymentIntent;
 import dev.ledgerline.api.payments.PaymentIntents;
+import dev.ledgerline.api.payments.PaymentReviews;
 import dev.ledgerline.api.payments.PaymentTimeline;
 import dev.ledgerline.api.payments.PaymentsListQuery;
 import dev.ledgerline.core.Cursor;
@@ -27,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -41,7 +43,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Payment intents (FR-1.10, FR-1.11): create, read, list, cancel and confirm.
+ * Payment intents (FR-1.10, FR-1.11): create, read, list, cancel, confirm and review.
  *
  * <p>The first four responses are canonical (LATEST) objects the versioning advice renders down to
  * the request's version. Confirm is {@link IdempotencyManaged}: the handler owns tx1, the processor
@@ -56,6 +58,7 @@ public class PaymentIntentsController {
     private final PaymentIntents intents;
     private final PaymentsListQuery listQuery;
     private final PaymentConfirmations confirmations;
+    private final PaymentReviews reviews;
     private final PaymentTimeline timeline;
     private final MerchantLedgers ledgers;
     private final LedgerAccounts accounts;
@@ -64,12 +67,13 @@ public class PaymentIntentsController {
     private final CurrentMerchant currentMerchant;
 
     public PaymentIntentsController(PaymentIntents intents, PaymentsListQuery listQuery,
-            PaymentConfirmations confirmations, PaymentTimeline timeline, MerchantLedgers ledgers,
-            LedgerAccounts accounts, IdempotencyContext idempotencyContext, PaymentResponseRenderer responses,
-            CurrentMerchant currentMerchant) {
+            PaymentConfirmations confirmations, PaymentReviews reviews, PaymentTimeline timeline,
+            MerchantLedgers ledgers, LedgerAccounts accounts, IdempotencyContext idempotencyContext,
+            PaymentResponseRenderer responses, CurrentMerchant currentMerchant) {
         this.intents = intents;
         this.listQuery = listQuery;
         this.confirmations = confirmations;
+        this.reviews = reviews;
         this.timeline = timeline;
         this.ledgers = ledgers;
         this.accounts = accounts;
@@ -133,8 +137,9 @@ public class PaymentIntentsController {
     }
 
     /**
-     * {@code POST /v1/payment_intents/{id}/confirm} (FR-1.11, FR-1.12). Managed idempotency, the
-     * two-transaction flow: tx1 records {@code processing} and the attempt, the charge runs outside
+     * {@code POST /v1/payment_intents/{id}/confirm} (FR-1.11, FR-1.12). The risk check comes first,
+     * outside any transaction. What it allows takes the two-transaction flow with managed
+     * idempotency: tx1 records {@code processing} and the attempt, the charge runs outside
      * any transaction, and tx2 records the outcome, posts the capture entry, moves the intent and
      * stores the byte-exact response.
      */
@@ -145,11 +150,41 @@ public class PaymentIntentsController {
         MerchantId merchant = currentMerchant.require();
         PaymentConfirmations.ConfirmCommand command = new PaymentConfirmations.ConfirmCommand(
                 request.paymentMethod(), request.cardExpMonth(), request.cardExpYear(), request.cardCvc());
-        PaymentConfirmations.ChargeAttempt attempt = confirmations.begin(merchant, id, command);
+        return switch (reviews.assess(merchant, id, command)) {
+            case ALLOW -> chargeAndAnswer(confirmations.begin(merchant, id, command));
+            case REVIEW -> inTransactionAndAnswer(() -> reviews.hold(merchant, id, command));
+            case BLOCK -> inTransactionAndAnswer(() -> reviews.block(merchant, id, command));
+        };
+    }
+
+    /**
+     * {@code POST /v1/payment_intents/{id}/review}: decides a payment the risk check has held. An
+     * approval takes the same way as a confirmation from the processor attempt on; repeating a
+     * decision answers with the payment as it is now.
+     */
+    @IdempotencyManaged
+    @PostMapping("/{id}/review")
+    public ResponseEntity<byte[]> review(@PathVariable String id,
+            @Valid @RequestBody ReviewPaymentIntentRequest request) {
+        MerchantId merchant = currentMerchant.require();
+        return switch (request.decision()) {
+            case "approve" -> reviews.approve(merchant, id)
+                    .map(this::chargeAndAnswer)
+                    .orElseGet(() -> inTransactionAndAnswer(() -> intents.require(merchant, id)));
+            case "reject" -> inTransactionAndAnswer(() -> reviews.reject(merchant, id));
+            default -> throw PaymentException.invalidRequest("`decision` must be approve or reject.");
+        };
+    }
+
+    private ResponseEntity<byte[]> chargeAndAnswer(PaymentConfirmations.ChargeAttempt attempt) {
         PaymentConfirmations.ChargeCall call = confirmations.charge(attempt);
+        return inTransactionAndAnswer(() -> confirmations.finish(attempt, call));
+    }
+
+    /** Runs the last step and stores its rendered answer in the same transaction. */
+    private ResponseEntity<byte[]> inTransactionAndAnswer(Supplier<PaymentIntent> lastStep) {
         return ledgers.inRetryingTransaction(() -> {
-            PaymentIntent finished = confirmations.finish(attempt, call);
-            byte[] body = responses.render("PaymentIntent", PaymentIntentResponse.from(finished),
+            byte[] body = responses.render("PaymentIntent", PaymentIntentResponse.from(lastStep.get()),
                     currentMerchant.apiVersion());
             return idempotencyContext.complete(ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
@@ -200,6 +235,10 @@ public class PaymentIntentsController {
     public record ConfirmPaymentIntentRequest(@NotBlank String paymentMethod,
             @Min(1) @Max(12) Integer cardExpMonth, Integer cardExpYear,
             @Pattern(regexp = "\\d{3,4}") String cardCvc) {
+    }
+
+    /** The contract's {@code ReviewPaymentIntentRequest}. */
+    public record ReviewPaymentIntentRequest(@NotBlank String decision) {
     }
 
     /**
