@@ -32,15 +32,22 @@ drawer and the `GET`/`PUT /v1/payout_schedule` editor. Webhooks creates endpoint
 secret is shown once), lists the delivery log with every attempt's status code, latency and
 response excerpt, and resends a delivery. API keys creates, rolls and revokes keys, revealing a new
 secret exactly once. Reconciliation lists runs with break counts by type, filters and pages the
-breaks, links them to ledger entries and downloads the CSV. The simulator console is reachable only
-when the session says the API is in demo mode; it creates a test payment with any documented test
-token, advances the simulated clock, writes a settlement file, runs reconciliation, edits the
-processor fault injection and starts a fresh demo merchant epoch without deleting or editing the
-older epochs in the append-only journal. `LoginScreen` is the auth shell rather than a routed page:
-a 401 from `GET /auth/me` renders it instead of the navigation, and the home route redirects to the
-payments list. On a cold hosted demo the shell shows a non-blocking "Waking up the server (free
-tier)…" status after three seconds of an unanswered `/actuator/health` probe; a warm stack answers
-in milliseconds, so the banner stays invisible.
+breaks, links them to ledger entries and downloads the CSV. Money requests lists, creates and cancels
+requests to a payer, and offers the `pacs.008` document of an accepted one. The risk backtest runs
+edited rules on past payments and shows what would change, with precision and recall. Reports shows a
+daily summary per currency as totals, a chart and a table, with a badge for the delay of the read
+models when they are on. The payment detail also shows the risk check with every rule's inputs and
+limits, and approves or rejects a payment in review. Webhooks also rotates an endpoint's secret.
+
+The simulator console is reachable only when the session says the API is in demo mode; it creates a
+test payment with any documented test token, advances the simulated clock, writes a settlement file,
+runs reconciliation, edits the processor fault injection, answers money requests as the payer and
+starts a fresh demo merchant epoch without deleting or editing the older epochs in the append-only
+journal. `LoginScreen` is the auth shell rather than a routed page: a 401 from `GET /auth/me`
+renders it instead of the navigation, and the home route redirects to the payments list. On a cold
+hosted demo the shell shows a non-blocking "Waking up the server (free tier)…" status after three
+seconds of an unanswered `/actuator/health` probe; a warm stack answers in milliseconds, so the
+banner stays invisible.
 
 **Routing through per-page route modules.** A page never edits a shared route table. Each
 `pages/<page>/route.ts` exports `meta` (path, label, order, `nav`, `demoOnly`) and `route` (a
@@ -85,15 +92,15 @@ credit-normal account shows the same economic movement as a positive figure. `Ti
 the viewer's local time and puts the UTC instant in the `title` attribute, as FR-1.29 asks. Money is
 never parsed into a floating-point value for arithmetic; only presentation divides by the exponent.
 
-**Accessibility and UX.** Every page is exercised by `src/test/a11y.test.tsx` with axe-core: the
-login screen, all nine signed-in pages, an open create-key dialog and the payout drawer must report
-zero violations. The same suite proves the `Dialog` primitive traps focus, wraps at both ends,
-closes on Escape and restores focus to its trigger, and that the skip link focuses `#main`. Every
-form control has a label, tables have captions or accessible names, status messages use
-`role="status"` and errors `role="alert"`, and pages are navigable by keyboard. Tailwind's
-`dark:` variants follow `prefers-color-scheme`, and the palette's contrast pairings are reviewed
-against WCAG AA; jsdom has no layout engine, so axe reports contrast as incomplete rather than
-passing it.
+**Accessibility and UX.** The first nine pages are exercised by `src/test/a11y.test.tsx` with
+axe-core; the newer pages run axe in their own tests. In the shared suite the login screen, all nine
+signed-in pages, an open create-key dialog and the payout drawer must report zero violations. The
+same suite proves the `Dialog` primitive traps focus, wraps at both ends, closes on Escape and
+restores focus to its trigger, and that the skip link focuses `#main`. Every form control has a
+label, tables have captions or accessible names, status messages use `role="status"` and errors
+`role="alert"`, and pages are navigable by keyboard. Tailwind's `dark:` variants follow
+`prefers-color-scheme`, and the palette's contrast pairings are reviewed against WCAG AA; jsdom has
+no layout engine, so axe reports contrast as incomplete rather than passing it.
 
 **Live wiring.** In development `vite.config.ts` proxies `/v1`, `/auth`, `/docs` and
 `/openapi.yaml` to `LEDGERLINE_API_URL` (default `http://localhost:8080`), so the SPA and the API
@@ -104,21 +111,22 @@ the response's `next_cursor` rather than inventing an offset, every mutation use
 with its idempotency key, and every failure renders the problem document's `detail` through
 `problemDetail`, so a `409`, `422` or `503` reaches the user as the API phrased it.
 
-**Playwright coverage.** `dashboard/e2e/` holds fourteen Playwright tests and
-`playwright.config.ts`; `pnpm -C dashboard test:e2e` runs them against
-`LEDGERLINE_E2E_BASE_URL`. The tests cover sign-in and the compliance footer, a wrong-password
-problem detail, the signed-in sections being reachable, session survival across a reload, the
-payments list and a confirmed payment's timeline (the payment is created through the real API with
-the browser's session cookie and CSRF token), balances with the as-of picker, the ledger explorer's
-account cursor and all-zero trial balance, a webhook endpoint's delivery and resend, and API key
-create/roll/revoke with the reveal-once secret proven absent from the DOM afterwards. The stack is
-external: `globalSetup` provisions a fixed demo merchant by piping a SQL fixture into the compose
-Postgres until the demo seed replaces it. CI's `e2e` job starts its own compose project with
-per-run host ports, runs the suite, and always tears the stack down; on a pull request it runs only
-when `docker/`, `compose.yaml`, `dashboard/e2e/` or `.github/` changed, or when the PR carries the
-`run-e2e` label, and on a push to `main` it always runs. The CI stack is the local
-demo stack, with demo mode on, because the seed and the smoke check use the simulator controls;
-`compose.yaml` raises the demo rate limit so the suite's mutations are not throttled.
+**Playwright coverage.** `dashboard/e2e/` holds 23 Playwright tests in 11 files and
+`playwright.config.ts`; `pnpm -C dashboard test:e2e` runs them against `LEDGERLINE_E2E_BASE_URL`.
+The tests cover sign-in and the compliance footer, a wrong-password problem detail, the signed-in
+sections being reachable, session survival across a reload, the payments list and a confirmed
+payment's timeline (the payment is created through the real API with the browser's session cookie
+and CSRF token), balances with the as-of picker, the ledger explorer's account cursor and all-zero
+trial balance, a webhook endpoint's delivery, resend and secret rotation, approving and rejecting a
+held payment, money requests, reports, the risk backtest, and API key create/roll/revoke with the
+reveal-once secret proven absent from the DOM afterwards. The stack is external: `globalSetup`
+provisions a fixed demo merchant by piping a SQL fixture into the compose Postgres until the demo
+seed replaces it. CI's `e2e` job starts its own compose project with per-run host ports, runs the
+suite, and always tears the stack down; on a pull request it runs only when `docker/`,
+`compose.yaml`, `dashboard/e2e/` or `.github/` changed, or when the PR carries the `run-e2e` label,
+and on a push to `main` it always runs. The CI stack is the local demo stack, with demo mode on,
+because the seed and the smoke check use the simulator controls; `compose.yaml` raises the demo rate
+limit so the suite's mutations are not throttled.
 
 ## Key decisions and reasoning
 
@@ -156,10 +164,10 @@ demo stack, with demo mode on, because the seed and the smoke check use the simu
 
 ## Verification
 
-- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 87 component
-  tests in 12 files, webhook-sink 25 tests in 2 files.
+- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 223 component
+  tests in 20 files, webhook-sink 29 tests in 2 files.
 - `pnpm -C dashboard test:e2e` against `docker compose up -d --build --wait` on a fresh volume:
-  14 Playwright tests pass.
+  23 Playwright tests pass.
 - `pnpm openapi:lint` reports zero errors; `pnpm openapi:types && git diff --exit-code
   dashboard/src/api/schema.d.ts` reports no drift.
 - CI runs the same commands in the `dashboard` and `openapi` jobs; the `e2e` job runs the compose
