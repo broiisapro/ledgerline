@@ -9,7 +9,7 @@ import org.springframework.test.web.servlet.ResultMatcher;
 /**
  * Validates a MockMvc exchange — request and response — against the committed contract
  * ({@code openapi/ledgerline.yaml}) with the Atlassian OpenAPI validator, so a controller that
- * drifts from the spec fails its own test instead of a downstream consumer (FR-1.23).
+ * drifts from the spec fails its own test instead of a downstream consumer.
  *
  * <p>Both directions are checked: the request must match the operation's parameters, request body
  * schema and required headers (including {@code Idempotency-Key} on mutating {@code POST}s), and

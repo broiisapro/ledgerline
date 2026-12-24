@@ -34,8 +34,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * The merchant balances of FR-1.4 (issue #91): per currency, pending / posted / available in
- * normal-side presentation, with an inclusive {@code as_of} read (FR-1.7). The clock is moved by
+ * The merchant balances (issue #91): per currency, pending / posted / available in
+ * normal-side presentation, with an inclusive {@code as_of} read. The clock is moved by
  * hand, so the point-in-time boundary is asserted without sleeping.
  */
 @AutoConfigureMockMvc

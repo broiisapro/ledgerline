@@ -21,14 +21,14 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.apache.tomcat.util.http.InvalidParameterException;
 
 /**
- * Turns exceptions into RFC 9457 problem+json documents (FR-1.22). Anything a controller throws is
+ * Turns exceptions into RFC 9457 problem+json documents. Anything a controller throws is
  * answered with the same five fields plus the request id, so a client never has to parse a stack
  * trace or an HTML error page.
  *
  * <p>The framework's own client-error exceptions are mapped explicitly. Without them the last
  * handler below would turn every unsupported media type, bad parameter type or missing header into
  * a 500, which is both wrong and indistinguishable from a real server fault in monitoring and in
- * fuzzing (FR-1.27).
+ * fuzzing.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -61,7 +61,7 @@ public class GlobalExceptionHandler {
     /**
      * Tomcat reports a malformed query string (bad percent-encoding, an empty parameter name other
      * than one it can chunk) as this exception when a handler first reads a parameter. It is a
-     * client error, not a server fault (FR-1.27).
+     * client error, not a server fault.
      */
     @ExceptionHandler(InvalidParameterException.class)
     public ProblemDetail malformedQueryString(InvalidParameterException failure, HttpServletRequest request) {

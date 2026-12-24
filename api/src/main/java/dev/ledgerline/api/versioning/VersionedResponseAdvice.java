@@ -14,7 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Renders every {@code /v1} response at the request's API version (FR-1.21): controllers return
+ * Renders every {@code /v1} response at the request's API version: controllers return
  * canonical (LATEST) objects and this advice applies the {@link ApiVersionRenderer} chain down to
  * {@link CurrentMerchant#apiVersion()} before the body is written.
  *
@@ -22,9 +22,9 @@ import tools.jackson.databind.ObjectMapper;
  * (errors are version-independent), the published docs and actuator are left exactly as they are.
  * A request already at LATEST is returned untouched, so the common path costs nothing.
  *
- * <p><strong>Ordering with the idempotency filter (decision K12):</strong> the transformation
- * happens inside the MVC layer, before the response is written, so agent-c's filter must capture
- * the bytes <em>after</em> this advice has run (it wraps the request and records the rendered
+ * <p><strong>Ordering with the idempotency filter:</strong> the transformation happens inside the
+ * MVC layer, before the response is written, so the idempotency filter must capture the bytes
+ * <em>after</em> this advice has run (it wraps the request and records the rendered
  * response). The stored replay is therefore already at the request's API version.
  */
 @ControllerAdvice

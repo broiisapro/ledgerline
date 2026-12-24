@@ -3,7 +3,7 @@ package dev.ledgerline.api.auth;
 import dev.ledgerline.api.common.MerchantId;
 
 /**
- * Tenant scoping for a tenant-agnostic domain (decision K10): the {@code LedgerService} port knows
+ * Tenant scoping for a tenant-agnostic domain: the {@code LedgerService} port knows
  * nothing about merchants, so every lookup goes through this helper.
  *
  * <p>Usage, in a controller or service that just loaded an object:

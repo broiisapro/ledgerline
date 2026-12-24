@@ -3,8 +3,7 @@ package dev.ledgerline.api.webhooks;
 import java.util.List;
 
 /**
- * Signs and verifies webhook deliveries with the Standard Webhooks scheme (FR-1.20). Frozen for
- * Phase 1.
+ * Signs and verifies webhook deliveries with the Standard Webhooks scheme.
  *
  * <p>The signature header is {@code v1,<base64(HMAC-SHA256(secret, "{msgId}.{timestamp}.{body}"))>},
  * space-delimited when several secrets are active during a rotation. Verification compares in

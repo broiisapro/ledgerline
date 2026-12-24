@@ -22,9 +22,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * FR-1.1: provisioning creates the merchant and its owner user and calls every
+ * Provisioning creates the merchant and its owner user and calls every
  * {@link MerchantCreatedListener} in one transaction, writing {@code default_api_version}
- * explicitly (decision K9).
+ * explicitly.
  */
 class MerchantProvisionerIT extends PostgresIT {
 
@@ -49,7 +49,7 @@ class MerchantProvisionerIT extends PostgresIT {
                 merchantId.value());
         assertEquals("Provisioned Co", merchant.get("name"));
         assertEquals("2027-02-01", merchant.get("default_api_version"),
-                "new merchants pin LATEST explicitly (decision K9)");
+                "new merchants pin LATEST explicitly");
 
         assertEquals(1, jdbc.queryForObject("select count(*) from users where merchant_id = ?",
                 Integer.class, merchantId.value()));

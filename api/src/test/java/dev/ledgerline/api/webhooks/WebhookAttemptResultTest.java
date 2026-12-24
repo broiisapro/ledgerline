@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** The FR-1.20 classification of an attempt: only 2xx succeeded; anything else retries. */
+/** The classification of an attempt: only 2xx succeeded; anything else retries. */
 class WebhookAttemptResultTest {
 
     @Test

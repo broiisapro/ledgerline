@@ -5,9 +5,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs a unit of work in one database transaction, which is the boundary FR-1.17 draws around a
+ * Runs a unit of work in one database transaction, which is the boundary drawn around a
  * business effect: the entry, the postings, the projection updates, the outbox row and the stored
- * idempotency response either all commit or none do (FR-1.19).
+ * idempotency response either all commit or none do.
  *
  * <p>Nothing that talks to the outside world (processor, bank rail, webhook) may run inside it.
  */

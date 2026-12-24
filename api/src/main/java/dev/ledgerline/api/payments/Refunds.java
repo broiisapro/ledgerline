@@ -46,14 +46,14 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Refunds (FR-1.15), the managed-idempotency flow of decision K12: {@link #prepare} validates the
+ * Refunds, the managed-idempotency flow: {@link #prepare} validates the
  * state, the cumulative limit and the funds guard and <em>reserves</em> the amount under the
  * intent's optimistic version — so two concurrent refunds can never both pass the limit check —
  * then writes the refund row (status {@code pending}) and its processor attempt in the same
  * transaction, publishing {@code refund.created} with that pending object; {@link #submit} calls
  * the processor outside any transaction with the deterministic key
  * {@code <re_id>:attempt_<n>}; {@link #finish} posts the PENDING refund entry (Dr
- * {@code merchant_balance} / Cr {@code processor_receivable}, decision K31), moves the intent to
+ * {@code merchant_balance} / Cr {@code processor_receivable}), moves the intent to
  * {@code partially_refunded} or {@code refunded}, moves the refund to {@code succeeded} and
  * publishes {@code refund.succeeded} — one transaction the caller also stores the idempotency
  * response in.
@@ -62,9 +62,9 @@ import org.springframework.transaction.annotation.Transactional;
  * its {@code failure_code}; the contract has no {@code refund.failed} event type, so the decline
  * updates the row and the {@code refund.created} event that already went out stands. An unknown
  * outcome keeps the reservation (conservative: the refund may exist at the rail) and leaves the
- * refund {@code pending}; the frozen {@code ProcessorClient.lookup} answers charges only, so Phase 1
- * does not auto-resolve unknown refunds — a documented gap. Reconciliation only moves the refund's
- * entry from PENDING to POSTED; it never changes the status (decision K38).
+ * refund {@code pending}; {@code ProcessorClient.lookup} answers charges only, so nothing
+ * auto-resolves unknown refunds — a documented gap. Reconciliation only moves the refund's
+ * entry from PENDING to POSTED; it never changes the status.
  */
 @Component
 public class Refunds {
@@ -105,7 +105,7 @@ public class Refunds {
     /**
      * The whole flow in one call, for non-HTTP callers (tests, internal jobs): prepare, processor,
      * finish. The HTTP path drives the three steps itself so the idempotency response commits in
-     * the final transaction (decision K12).
+     * the final transaction.
      */
     public Refund create(MerchantId merchant, String paymentIntentId, Long amountMinor, String reason) {
         RefundPreparation preparation = prepare(merchant, paymentIntentId, amountMinor, reason);

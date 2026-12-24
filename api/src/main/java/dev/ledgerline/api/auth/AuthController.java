@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The dashboard session (FR-1.22): sign in, sign out, and who am I.
+ * The dashboard session: sign in, sign out, and who am I.
  *
  * <p>Login verifies the Argon2id password hash and stores a {@link MerchantPrincipal} in the HTTP
  * session through the same {@link SecurityContextRepository} the filter chain uses, so subsequent
@@ -80,7 +80,7 @@ public class AuthController {
         http.changeSessionId();
         sessions.saveContext(context, http, response);
 
-        // reading the token materializes the deferred one, which writes the ll_csrf cookie (K26)
+        // reading the token materializes the deferred one, which writes the ll_csrf cookie
         response.setHeader("X-CSRF-Token", csrfToken.getToken());
         return session(user, csrfToken.getToken());
     }

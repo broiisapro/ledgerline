@@ -4,7 +4,7 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Webhook configuration (FR-1.20, decision K23).
+ * Webhook configuration.
  *
  * @param tolerance the accepted clock skew of a delivery timestamp; the spec's default is 5 minutes
  * @param secretsKey base64 of the 32-byte AES-256 key that encrypts endpoint signing secrets

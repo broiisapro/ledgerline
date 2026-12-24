@@ -45,7 +45,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * FR-1.11/FR-1.12 over HTTP with the embedded simulator: approval and the PENDING capture entry
+ * Confirming a payment over HTTP with the embedded simulator: approval and the PENDING capture entry
  * (gross receivable, merchant balance net of fee, fee revenue), decline, unknown outcome,
  * {@code test_mode_only}, the JPY exponent, the deterministic processor key, byte-identical replay
  * and the reduction of a PAN to brand and last four.

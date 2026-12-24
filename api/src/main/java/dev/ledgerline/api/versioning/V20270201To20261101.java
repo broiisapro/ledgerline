@@ -9,7 +9,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Renders the canonical {@link ApiVersion#V_2027_02_01} representation down to
- * {@link ApiVersion#V_2026_11_01} (FR-1.21).
+ * {@link ApiVersion#V_2026_11_01}.
  *
  * <p>Two differences define the older version:
  *

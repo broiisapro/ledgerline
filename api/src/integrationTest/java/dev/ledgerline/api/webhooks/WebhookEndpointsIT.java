@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * Contract-validated integration tests for {@code /v1/webhook_endpoints*} (FR-1.20): the secret is
+ * Contract-validated integration tests for {@code /v1/webhook_endpoints*}: the secret is
  * returned exactly once and stored encrypted, updates map to the contract's vocabulary, deliveries
  * come with their attempts, a manual retry reuses the same event id, and another merchant's objects
  * are invisible.

@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * The create-time currency guard: a payment intent can only be created in a currency the merchant's
  * chart of accounts covers. Without it the intent is accepted and its confirm fails in the ledger
- * with "no merchant_balance account in JPY", which the fuzzer reported as a 500 (FR-1.27).
+ * with "no merchant_balance account in JPY", which the fuzzer reported as a 500.
  */
 @AutoConfigureMockMvc
 class PaymentCurrencyGuardIT extends PostgresIT {

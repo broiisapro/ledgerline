@@ -1205,7 +1205,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * @description ISO 4217 currency code. Phase 1 supports CAD, USD, EUR and JPY.
+         * @description ISO 4217 currency code. Supported are CAD, USD, EUR and JPY.
          * @example CAD
          * @enum {string}
          */

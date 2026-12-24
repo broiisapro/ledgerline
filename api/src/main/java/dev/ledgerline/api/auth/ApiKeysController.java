@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Dashboard-only API key management (FR-1.22): create, list, roll and revoke.
+ * Dashboard-only API key management: create, list, roll and revoke.
  *
  * <p>Session-only by construction: {@link SecurityConfig} requires the {@code SESSION} authority
  * here, so a bearer key cannot manage keys. All four endpoints are contract-validated in the tests,

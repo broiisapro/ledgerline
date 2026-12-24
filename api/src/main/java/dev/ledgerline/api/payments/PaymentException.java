@@ -10,7 +10,7 @@ import java.util.Set;
 /**
  * A payment-flow rejection that maps to a contract problem code. The web layer turns each
  * {@link Kind} into the matching {@code problem+json} response, and an illegal state transition
- * additionally carries the current state and the actions that would have been allowed (FR-1.10).
+ * additionally carries the current state and the actions that would have been allowed.
  */
 public class PaymentException extends RuntimeException {
 
@@ -19,9 +19,9 @@ public class PaymentException extends RuntimeException {
         TEST_MODE_ONLY,
         /** The action is not legal from the intent's current state. */
         INVALID_STATE_TRANSITION,
-        /** The cumulative refunded amount would exceed the captured amount (FR-1.15). */
+        /** The cumulative refunded amount would exceed the captured amount. */
         REFUND_EXCEEDS_CAPTURED,
-        /** The merchant's available balance does not cover the refund (FR-1.6, FR-1.15). */
+        /** The merchant's available balance does not cover the refund. */
         INSUFFICIENT_FUNDS,
         /** The request is malformed for this operation. */
         INVALID_REQUEST

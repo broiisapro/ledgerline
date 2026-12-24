@@ -4,7 +4,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
 /**
- * Serves the bundled dashboard's client-side routes (decision K6): the API jar carries the
+ * Serves the bundled dashboard's client-side routes: the API jar carries the
  * dashboard's {@code index.html} and assets under {@code classpath:/static}, and a GET whose path
  * looks like a SPA route is forwarded to {@code /index.html} so the router can resolve it in the
  * browser.

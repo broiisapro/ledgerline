@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * The payments problem+json mappings (FR-1.10, FR-1.11, FR-1.15): {@code test_mode_only},
+ * The payments problem+json mappings: {@code test_mode_only},
  * {@code invalid_state_transition} (with the current state and the allowed actions),
  * {@code refund_exceeds_captured} and {@code insufficient_funds}.
  *

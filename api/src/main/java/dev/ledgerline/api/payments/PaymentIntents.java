@@ -35,12 +35,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Payment intents (FR-1.10, FR-1.11): create, read, cancel, and the transition API that
+ * Payment intents: create, read, cancel, and the transition API that
  * disputes, recovery and refunds use. Listing is a separate query, {@link PaymentsListQuery}.
  *
  * <p>{@link #transition(String, PiAction, String, String)} is {@link Propagation#MANDATORY}: the
  * caller owns the transaction that contains the effect, the transition row and the event, so they
- * commit together (FR-1.19). It validates against {@link PaymentIntentStateMachine} — the
+ * commit together. It validates against {@link PaymentIntentStateMachine} — the
  * three-argument form answers {@code dispute_won} from the row's {@code status_before_dispute}
  * — updates the row under its optimistic {@code version}, writes
  * {@code payment_intent_transitions}, and publishes the matching event when the action has one in
@@ -81,7 +81,7 @@ public class PaymentIntents {
         this.rows = Objects.requireNonNull(rows, "rows");
     }
 
-    /** Creates an intent in {@code requires_payment_method} (FR-1.11). */
+    /** Creates an intent in {@code requires_payment_method}. */
     public PaymentIntent create(MerchantId merchant, long amountMinor, CurrencyCode currency, String description,
             Map<String, String> metadata) {
         Objects.requireNonNull(merchant, "merchant");
@@ -140,7 +140,7 @@ public class PaymentIntents {
     }
 
     /**
-     * The one place a payment intent changes state (FR-1.10, decision K29): validate, update under
+     * The one place a payment intent changes state: validate, update under
      * the row's version, record the transition and publish the matching event — all in the caller's
      * transaction.
      *
@@ -226,7 +226,7 @@ public class PaymentIntents {
     /**
      * The canonical (LATEST) representation of an intent, the shape the outbox stores and the
      * versioning layer renders down. Timestamps are RFC 3339 strings and the refund summary is
-     * {@code {total_minor, count}}, matching the contract's {@code PaymentIntent} schema (FR-1.21).
+     * {@code {total_minor, count}}, matching the contract's {@code PaymentIntent} schema.
      */
     public Map<String, Object> canonicalObject(PaymentIntent intent) {
         Map<String, Object> object = new LinkedHashMap<>();
@@ -370,7 +370,7 @@ public class PaymentIntents {
 
     /**
      * Reserves {@code amountMinor} against the intent's remaining refundable amount, under the
-     * row's version so two concurrent refunds can never both pass the limit check (FR-1.15). The
+     * row's version so two concurrent refunds can never both pass the limit check. The
      * reservation happens before the processor is called; a declined refund releases it again.
      *
      * @throws PaymentException with {@code REFUND_EXCEEDS_CAPTURED} when the reservation would exceed

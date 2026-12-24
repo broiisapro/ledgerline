@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * The canonicalisation rules of FR-1.18: sorted keys, no insignificant whitespace, numbers at their
+ * The canonicalisation rules: sorted keys, no insignificant whitespace, numbers at their
  * exact value. A client that reorders keys or respaces its JSON must still find its stored response;
  * a client that changes the body, the path or the version must not.
  */

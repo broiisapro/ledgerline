@@ -7,7 +7,7 @@ import java.util.Objects;
 
 /**
  * A completed response that can be replayed byte for byte: status, the allowlisted headers and the
- * exact body (FR-1.18). The body is a byte array, so equality and the accessor are implemented
+ * exact body. The body is a byte array, so equality and the accessor are implemented
  * explicitly rather than left to array identity.
  */
 public record StoredResponse(int status, Map<String, List<String>> headers, byte[] body) {

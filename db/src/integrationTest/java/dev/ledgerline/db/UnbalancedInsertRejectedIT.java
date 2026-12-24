@@ -11,7 +11,7 @@ import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
 
 /**
- * FR-1.2, database half: an entry that does not balance per currency per layer fails at COMMIT with
+ * Enforced by the database: an entry that does not balance per currency per layer fails at COMMIT with
  * SQLSTATE 23514 and the {@code ledgerline: unbalanced entry} prefix, for the application role and
  * for the schema owner alike, and an entry with fewer than two postings fails the same way.
  */

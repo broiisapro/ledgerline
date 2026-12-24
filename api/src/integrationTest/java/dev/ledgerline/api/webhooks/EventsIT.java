@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * Contract-validated integration tests for {@code /v1/events} (FR-1.20): the feed is exactly what
+ * Contract-validated integration tests for {@code /v1/events}: the feed is exactly what
  * the outbox committed, newest first, filterable by type and aggregate, rendered at the request's
  * API version, and scoped to the authenticated merchant.
  */
@@ -117,7 +117,7 @@ class EventsIT extends PostgresIT {
         String eventId = publish(merchant.merchantId(), "payment_intent.succeeded");
 
         // the committed contract documents the LATEST representation (RFC 3339 timestamps); the
-        // legacy version's Unix-second timestamps are FR-1.21 behaviour, so this call is asserted
+        // legacy version's Unix-second timestamps are versioning behaviour, so this call is asserted
         // structurally instead of through the contract validator
         mockMvc.perform(get("/v1/events/{id}", eventId)
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization())

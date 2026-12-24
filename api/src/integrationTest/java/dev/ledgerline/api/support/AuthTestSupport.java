@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Provisions merchants and API keys for integration tests, so a test can talk to {@code /v1}
- * without going through the dashboard (FR-1.22).
+ * without going through the dashboard.
  *
  * <p>{@link #newMerchant()} creates a merchant with its owner user and a freshly minted key, and
  * returns the merchant id plus the ready-made {@code Authorization} header value. Every call
@@ -83,7 +83,7 @@ public final class AuthTestSupport {
         int number = sequence.incrementAndGet();
         String name = "Test Merchant " + number;
         // the spec's email fields carry a plain pattern, not `format: email`, so the reserved .test
-        // TLD the demo account uses is contract-valid (decision K26)
+        // TLD the demo account uses is contract-valid
         String email = "merchant-" + UUID.randomUUID() + "@ledgerline.test";
 
         MerchantId merchantId = provisioner.create(name, email, PASSWORD, Arrays.asList(currencies));

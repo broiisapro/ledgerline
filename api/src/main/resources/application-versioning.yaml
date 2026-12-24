@@ -1,5 +1,5 @@
-# API versioning configuration (workstream E, Epic 03, FR-1.21).
+# API versioning configuration.
 #
 # Deliberately empty: the default version and the transformer chain are code
 # (ApiVersion.DEFAULT and the ResponseTransformer beans), and the resolution order
-# Ledgerline-Version header > API key pin > DEFAULT is fixed by decision K9.
+# Ledgerline-Version header > API key pin > DEFAULT is fixed in the code.
