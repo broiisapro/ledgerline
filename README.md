@@ -260,3 +260,6 @@ Written by the author; added at release.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The two ISO 20022 schemas in `api/src/test/resources/iso20022/` are not covered by it. They belong to the
+organisations that submitted them; their terms are in [NOTICE.md](api/src/test/resources/iso20022/NOTICE.md).
