@@ -184,7 +184,7 @@ public class DisputeEventListener implements ProcessorEventListener {
                 .set(DISPUTES.RESOLUTION_ENTRY_ID, entry.id().value())
                 .where(DISPUTES.PROCESSOR_DISPUTE_REF.eq(disputeRef))
                 .execute();
-        intents.transition(dispute.get(DISPUTES.PAYMENT_INTENT_ID), PiAction.DISPUTE_WON, "processor",
+        intents.recordDisputeWon(dispute.get(DISPUTES.PAYMENT_INTENT_ID),
                 "Dispute " + disputeRef + " won; the reversal keeps the fee");
     }
 

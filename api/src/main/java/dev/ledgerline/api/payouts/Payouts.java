@@ -5,7 +5,6 @@ import static dev.ledgerline.db.jooq.Tables.PROCESSOR_ATTEMPTS;
 
 import dev.ledgerline.api.common.IdGenerator;
 import dev.ledgerline.api.common.MerchantId;
-import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.Hold;
 import dev.ledgerline.api.ledger.LedgerAccounts;
@@ -72,18 +71,16 @@ public class Payouts {
     private final MerchantLedgers ledgers;
     private final IdGenerator ids;
     private final Clock clock;
-    private final TransactionHelper transactions;
     private final ProcessorClient processor;
 
     public Payouts(DSLContext dsl, LedgerAccounts accounts, LedgerHolds holds, MerchantLedgers ledgers,
-            IdGenerator ids, Clock clock, TransactionHelper transactions, ProcessorClient processor) {
+            IdGenerator ids, Clock clock, ProcessorClient processor) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.holds = Objects.requireNonNull(holds, "holds");
         this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.processor = Objects.requireNonNull(processor, "processor");
     }
 
@@ -106,7 +103,8 @@ public class Payouts {
     /**
      * Submits a created payout to the bank rail and applies the outcome, then runs
      * {@code onSubmitted} inside the final transaction (which is where a caller stores its
-     * idempotency response).
+     * idempotency response). That transaction is repeated on a conflict, so {@code onSubmitted} may
+     * run more than once and must do nothing outside the database; the rail is called only once.
      */
     public <T> T submit(Payout payout, Function<Payout, T> onSubmitted) {
         Objects.requireNonNull(payout, "payout");
@@ -114,7 +112,7 @@ public class Payouts {
         PayoutOutcome outcome = processor.payout(new ProcessorClient.PayoutRequest(payout.id(),
                 payout.amountMinor(), payout.currency(), payout.merchantId().value(), "Payout " + payout.id()),
                 processorKey(payout.id()));
-        return transactions.inTransaction(() -> {
+        return ledgers.inRetryingTransaction(() -> {
             Payout submitted = recordSubmission(payout, outcome);
             recordAttemptOutcome(payout.id(), outcome);
             return onSubmitted.apply(submitted);
@@ -145,7 +143,7 @@ public class Payouts {
             try {
                 submit(payout);
                 submitted++;
-            } catch (ProcessorClientException | PayoutException failure) {
+            } catch (ProcessorClientException | PayoutException | ConcurrencyConflictException failure) {
                 LOG.warn("could not submit pending payout {}; the next pass retries", payout.id(), failure);
             }
         }

@@ -2,7 +2,8 @@ package dev.ledgerline.api.payments;
 
 import static dev.ledgerline.db.jooq.Tables.PROCESSOR_ATTEMPTS;
 
-import dev.ledgerline.api.common.TransactionHelper;
+import dev.ledgerline.api.ledger.ConcurrencyConflictException;
+import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.core.PaymentIntentStateMachine;
 import java.time.Clock;
@@ -18,6 +19,8 @@ import java.util.Optional;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,6 +39,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class PaymentRecovery {
 
+    private static final Logger LOG = LoggerFactory.getLogger(PaymentRecovery.class);
+
     /**
      * A {@code pending} attempt is only recoverable after this grace: a live request between tx1 and
      * tx2 may still be in flight (the processor read timeout is 10 s), and the worker must not race
@@ -49,27 +54,28 @@ public class PaymentRecovery {
     private final ProcessorClient processor;
     private final PaymentIntents intents;
     private final PaymentConfirmations confirmations;
-    private final TransactionHelper transactions;
+    private final MerchantLedgers ledgers;
     private final PaymentsProperties properties;
 
     public PaymentRecovery(DSLContext dsl, Clock clock, ProcessorClient processor, PaymentIntents intents,
-            PaymentConfirmations confirmations, TransactionHelper transactions, PaymentsProperties properties) {
+            PaymentConfirmations confirmations, MerchantLedgers ledgers, PaymentsProperties properties) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.processor = Objects.requireNonNull(processor, "processor");
         this.intents = Objects.requireNonNull(intents, "intents");
         this.confirmations = Objects.requireNonNull(confirmations, "confirmations");
-        this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
         this.properties = Objects.requireNonNull(properties, "properties");
     }
 
     /**
-     * One recovery pass: claim due attempts, look each up, complete the resolvable ones.
+     * One recovery pass: claim due attempts, look each up, complete the resolvable ones. One that
+     * keeps losing to concurrent transactions is left for a later pass and doesn't stop the others.
      *
      * @return the number of attempts resolved to a terminal outcome
      */
     public int recoverDue() {
-        List<Claimed> due = transactions.inTransaction(this::claimDue);
+        List<Claimed> due = ledgers.inRetryingTransaction(this::claimDue);
         int resolved = 0;
         for (Claimed claimed : due) {
             Optional<ProcessorClient.ChargeStatus> status = processor.lookup(claimed.processorKey());
@@ -81,10 +87,15 @@ public class PaymentRecovery {
                     && found.outcome() != ProcessorClient.ProcessorOutcome.DECLINED) {
                 continue;
             }
-            PaymentIntent intent = transactions.inTransaction(
-                    () -> confirmations.resolve(claimed.completion(), found));
-            if (intent != null) {
-                resolved++;
+            try {
+                PaymentIntent intent = ledgers.inRetryingTransaction(
+                        () -> confirmations.resolve(claimed.completion(), found));
+                if (intent != null) {
+                    resolved++;
+                }
+            } catch (ConcurrencyConflictException conflict) {
+                LOG.warn("could not complete payment {} from the processor's answer; a later pass retries",
+                        claimed.completion().intentId(), conflict);
             }
         }
         return resolved;
