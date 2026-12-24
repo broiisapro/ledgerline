@@ -149,7 +149,8 @@ demo stack, with demo mode on, because the seed and the smoke check use the simu
   probe receiver answers 204 on an ephemeral host port, so the delivery succeeds and the resend
   path is exercised (the API refuses to retry a delivery that is still pending). Signature
   verification itself is covered by `WebhookSignatureTest` and the sink's own suite.
-- **One Playwright worker.** The specs share one merchant and one database; ordering within a file is explicit and cross-file state is not relied on.
+- **One Playwright worker.** The specs share one merchant and one database; ordering within a file is
+  explicit and cross-file state is not relied on.
 - **Dialogs are a single primitive.** Focus trapping, Escape handling and focus restoration live
   in `Dialog`, so every page gets the accessibility behaviour the axe suite asserts.
 
