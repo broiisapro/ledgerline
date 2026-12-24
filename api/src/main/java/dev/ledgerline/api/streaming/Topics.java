@@ -19,6 +19,7 @@ public final class Topics {
 
     private static final Map<String, String> BY_AGGREGATE_TYPE = Map.of(
             "payment_intent", PAYMENTS,
+            "payment_intent_state", PAYMENTS,
             "refund", PAYMENTS,
             "dispute", PAYMENTS,
             "money_request", PAYMENTS,
