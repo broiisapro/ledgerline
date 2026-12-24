@@ -261,7 +261,7 @@ public class SettlementRecords extends TableImpl<Record> {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("settlement_records_currency_check"), "((currency = ANY (ARRAY['CAD'::bpchar, 'USD'::bpchar, 'EUR'::bpchar, 'JPY'::bpchar])))", true),
             Internal.createCheck(this, DSL.name("settlement_records_record_no_check"), "(((record_no IS NULL) OR (record_no >= 0)))", true),
-            Internal.createCheck(this, DSL.name("settlement_records_record_type_check"), "((record_type = ANY (ARRAY['CHARGE'::text, 'REFUND'::text, 'DISPUTE'::text, 'DISPUTE_REVERSAL'::text, 'PAYOUT'::text])))", true)
+            Internal.createCheck(this, DSL.name("settlement_records_record_type_check"), "((record_type = ANY (ARRAY['CHARGE'::text, 'REFUND'::text, 'DISPUTE'::text, 'DISPUTE_REVERSAL'::text, 'PAYOUT'::text, 'MONEY_REQUEST'::text])))", true)
         );
     }
 
