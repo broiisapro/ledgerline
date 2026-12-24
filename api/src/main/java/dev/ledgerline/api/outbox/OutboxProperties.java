@@ -3,14 +3,18 @@ package dev.ledgerline.api.outbox;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Outbox configuration (decision K4): the relay polls in batches, oldest {@code seq} first.
+ * Outbox configuration: the relays poll in batches, oldest {@code seq} first.
  *
- * @param relay relay settings
+ * @param mode where committed events are sent
+ * @param relay settings both relays share
  */
 @ConfigurationProperties(prefix = "ledgerline.outbox")
-public record OutboxProperties(Relay relay) {
+public record OutboxProperties(OutboxMode mode, Relay relay) {
 
     public OutboxProperties {
+        if (mode == null) {
+            mode = OutboxMode.WEBHOOKS;
+        }
         if (relay == null) {
             relay = new Relay(true, 100, 500);
         }

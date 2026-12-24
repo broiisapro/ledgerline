@@ -1,0 +1,13 @@
+# The optional Kafka-compatible broker. Nothing connects to it unless ledgerline.outbox.mode sends
+# events there.
+ledgerline:
+  streaming:
+    bootstrap-servers: ${LEDGERLINE_KAFKA_BOOTSTRAP:localhost:19092}
+    # How many partitions a topic gets when the relay creates it. Changing it later moves keys to
+    # other partitions, so the order of older and newer messages of one key is no longer certain.
+    partitions: 3
+    # How long one message may take, including the client's own retries.
+    delivery-timeout: 30s
+    # How long after it was first seen an event number may still be followed by a lower one: the
+    # number is taken before the commit. Must be longer than any transaction takes.
+    settle-time: 10m
