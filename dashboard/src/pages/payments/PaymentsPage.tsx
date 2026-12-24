@@ -23,9 +23,9 @@ const CELL = "px-3 py-2 text-sm";
  * The payments list: the contract's `GET /v1/payment_intents` with status and currency filters
  * and cursor pagination. The table is TanStack Table; the page only ever echoes `next_cursor`.
  *
- * In demo mode the created-to filter defaults to the end of the API's current UTC business day
- * (decision K49): the simulated clock is the demo's "now", and the upper bound is the day's end
- * rather than the exact instant so a payment created moments later is never filtered out.
+ * In demo mode the created-to filter defaults to the end of the API's current UTC business day,
+ * because the simulated clock is the demo's "now". The upper bound is the day's end rather than
+ * the exact instant, so a payment created moments later is never filtered out.
  */
 export function PaymentsPage() {
   const clock = useApiNow();
@@ -47,7 +47,7 @@ export function PaymentsPage() {
   const intents = useQuery({
     queryKey: ["payment-intents", { cursor, status, currency, createdFromInstant, createdToInstant, search }],
     placeholderData: keepPreviousData,
-    // The default created-to comes from the API clock (K49), which resolves a moment after the
+    // The default created-to comes from the API clock, which resolves a moment after the
     // session does. Fetching before it is known would request the same page twice — once without
     // the filter and once with it — and `keepPreviousData` would show the first answer while the
     // second request is in flight, leaving the pager disabled and dropping a click that lands in
