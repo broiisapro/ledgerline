@@ -15,9 +15,13 @@ import dev.ledgerline.core.Layer;
 import dev.ledgerline.core.TrialBalance;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -42,6 +46,7 @@ class ReconciliationRerunIdempotentIT extends PostgresIT {
     private static final LocalDate RERUN_DATE = LocalDate.of(2026, 10, 5);
     private static final LocalDate RACE_DATE_A = LocalDate.of(2026, 10, 6);
     private static final LocalDate RACE_DATE_B = LocalDate.of(2026, 10, 7);
+    private static final LocalDate SAME_DATE = LocalDate.of(2026, 10, 8);
 
     @Autowired
     private ReconciliationService service;
@@ -155,6 +160,43 @@ class ReconciliationRerunIdempotentIT extends PostgresIT {
                 .map(row -> row.get(0, Integer.class));
         assertEquals(1, matched.stream().mapToInt(Integer::intValue).sum(),
                 "one run matches the charge; the other reports it as a duplicate");
+    }
+
+    /**
+     * Several runs of one date at once: one imports and settles the file, the others wait for it and
+     * report the same run.
+     */
+    @Test
+    void concurrentRunsOfOneDateShareOneRunAndSettleOnce() throws Exception {
+        AuthTestSupport.NewMerchant merchant = fixtures.merchant();
+        Instant now = SAME_DATE.atTime(10, 0).toInstant(java.time.ZoneOffset.UTC);
+        clock.set(now);
+        fixtures.charge(merchant, 10000, CAD, 320, now);
+        clock.set(ReconTestConfiguration.DEFAULT_NOW);
+        int runs = 6;
+        CountDownLatch start = new CountDownLatch(1);
+
+        ExecutorService pool = Executors.newFixedThreadPool(runs);
+        Set<ReconRun> reports = new HashSet<>();
+        try {
+            List<Future<ReconRun>> results = new ArrayList<>();
+            for (int index = 0; index < runs; index++) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return service.run(SAME_DATE);
+                }));
+            }
+            start.countDown();
+            for (Future<ReconRun> result : results) {
+                reports.add(result.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(1, reports.size(), "every caller gets the same stored report");
+        assertEquals(1, reports.iterator().next().matchedCount());
+        assertEquals(1, settlementEntryCount(merchant.merchantId()));
     }
 
     private String settlementEntryOfIntent(String paymentIntentId) {
