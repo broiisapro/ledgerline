@@ -99,12 +99,10 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-      - name: Install Java
-        uses: actions/setup-java@v6
+      - name: Install Java and restore the dependencies
+        uses: ./.github/actions/gradle
         with:
-          distribution: temurin
-          java-version: "25"
-          cache: gradle
+          save: ${{ github.ref == 'refs/heads/main' }}
       - name: Build and test
         # Downloaded dependencies are cached, test results are not: every run executes every test.
         run: ./gradlew check --no-daemon --no-build-cache
@@ -262,13 +260,9 @@ jobs:
             dashboard/src/api/enums.generated.ts \
             dashboard/src/api/currency-exponents.generated.ts \
             dashboard/src/mocks/handlers.generated.ts
-      - name: Install Java
+      - name: Install Java and restore the dependencies
         if: needs.changes.outputs.jooq == 'true'
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: gradle
+        uses: ./.github/actions/gradle
       - name: Regenerate the jOOQ classes and fail on drift
         if: needs.changes.outputs.jooq == 'true'
         shell: bash
