@@ -5,6 +5,7 @@
 #
 #   ./scripts/verify-dod.sh 1             # everything; the million-operation run alone takes most of an hour
 #   ./scripts/verify-dod.sh 1 --no-load   # without the load test, whose floors need an idle machine
+#   ./scripts/verify-dod.sh 3             # the bank rail and the ISO 20022 messages; needs xmllint
 #   ./scripts/verify-dod.sh 4             # the risk engine
 #   ./scripts/verify-dod.sh 5             # the failover drill
 #
@@ -20,7 +21,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
 usage() {
-  echo "usage: ./scripts/verify-dod.sh 1 [--no-load] | 4 | 5" >&2
+  echo "usage: ./scripts/verify-dod.sh 1 [--no-load] | 3 | 4 | 5" >&2
   exit 2
 }
 
@@ -29,7 +30,7 @@ load=true
 for argument in "$@"; do
   case "${argument}" in
     --no-load) load=false ;;
-    1 | 4 | 5) [[ -z "${phase}" ]] || usage; phase="${argument}" ;;
+    1 | 3 | 4 | 5) [[ -z "${phase}" ]] || usage; phase="${argument}" ;;
     *) usage ;;
   esac
 done
@@ -39,6 +40,7 @@ done
 tools=(docker java node curl git)
 [[ "${phase}" == 5 ]] || tools+=(pnpm)
 [[ "${phase}" != 1 ]] || tools+=(gitleaks)
+[[ "${phase}" != 3 ]] || tools+=(xmllint)
 for tool in "${tools[@]}"; do
   command -v "${tool}" >/dev/null 2>&1 || { echo "verify-dod: ${tool} is required" >&2; exit 2; }
 done
@@ -252,6 +254,28 @@ phase_1() {
   step compose-down "docker compose down -v"
   step gitleaks "gitleaks detect --source . --log-opts=--all"
   prints 'no leaks found' "no leaks found"
+}
+
+phase_3() {
+  step iso20022-schemas "./scripts/fetch-iso20022-xsd.sh"
+  prints 'pain\.001\.001\.13.* checksum ok$' "pain.001.001.13 checksum ok"
+  prints 'pacs\.008\.001\.14.* checksum ok$' "pacs.008.001.14 checksum ok"
+  step rails-tests "./gradlew :api:test --tests '*Iso20022*' --tests '*MoneyRequest*' --tests '*Pain001*' --tests '*Pacs008*' --rerun --no-build-cache --console=plain"
+  prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
+  ran :api:test Iso20022AmountFormatTest
+  ran :api:test MoneyRequestStateMachineTest
+  ran :api:test Pain001SchemaTest
+  ran :api:test Pacs008Test
+
+  step pnpm-install "pnpm install --frozen-lockfile"
+  start_stack
+  step smoke-rails "./scripts/smoke.sh --rails"
+  prints "^\[smoke\] money request mr_${id} accepted; pain\.001 valid against XSD\$" \
+    "[smoke] money request mr_<id> accepted; pain.001 valid against XSD"
+  prints "^\[smoke\] rail reconciliation ${date} matched=[1-9][0-9]* breaks=0; pacs\.008 valid against XSD\$" \
+    "[smoke] rail reconciliation <date> matched=<n> breaks=0; pacs.008 valid against XSD"
+  prints '^SMOKE OK$' "SMOKE OK"
+  step compose-down "docker compose down -v"
 }
 
 phase_4() {
