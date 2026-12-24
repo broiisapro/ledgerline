@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -159,6 +160,14 @@ public class MoneyRequests {
                 .where(condition)
                 .orderBy(MONEY_REQUESTS.CREATED_AT.asc(), MONEY_REQUESTS.ID.asc())
                 .limit(limit)
+                .fetch(MoneyRequests::toMoneyRequest);
+    }
+
+    /** Those of the given requests that are still open; unknown ids are ignored. */
+    List<MoneyRequest> openAmong(Collection<String> ids) {
+        return dsl.selectFrom(MONEY_REQUESTS)
+                .where(MONEY_REQUESTS.ID.in(ids)
+                        .and(MONEY_REQUESTS.STATUS.eq(MoneyRequestStatus.REQUESTED.wireName())))
                 .fetch(MoneyRequests::toMoneyRequest);
     }
 
