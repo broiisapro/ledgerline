@@ -185,7 +185,7 @@ public class ReconRuns extends TableImpl<Record> {
 
     @Override
     public List<UniqueKey<Record>> getUniqueKeys() {
-        return Arrays.asList(Keys.RECON_RUNS_SETTLEMENT_DATE_KEY, Keys.RECON_RUNS_SETTLEMENT_DATE_RUN_TYPE_KEY);
+        return Arrays.asList(Keys.RECON_RUNS_SETTLEMENT_DATE_RUN_TYPE_KEY);
     }
 
     private transient ReconBreaksPath _reconBreaks;
