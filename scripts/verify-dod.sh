@@ -191,6 +191,7 @@ prints "^\[smoke\] reconciliation ${date} breaks=3 MISSING_IN_LEDGER=1 DUPLICATE
 prints '^SMOKE OK$' "SMOKE OK"
 
 step schemathesis "./scripts/schemathesis.sh"
+prints '^ *([0-9]+) generated, \1 passed$' "<n> generated, <n> passed"
 
 step property-nightly "./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000 --console=plain --rerun-tasks --no-build-cache"
 property_run :ledger-core:propertyTestNightly 1000000
