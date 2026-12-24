@@ -30,6 +30,7 @@ describe("AppLayout and routing", () => {
       "API keys",
       "Reconciliation",
       "Risk backtest",
+      "Reports",
       "Simulator",
     ]);
   });
