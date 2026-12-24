@@ -94,6 +94,11 @@ class EventConsumer implements AutoCloseable {
         }
     }
 
+    /** False after a failure, and while a topic doesn't exist. */
+    boolean isConnected() {
+        return connection != null;
+    }
+
     private long handle(TopicPartition partition, List<ConsumerRecord<String, byte[]>> messages) {
         lockPosition(partition);
         Instant lastEventAt = Instant.MIN;
