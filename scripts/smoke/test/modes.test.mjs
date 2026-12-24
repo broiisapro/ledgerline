@@ -34,6 +34,8 @@ test("a mode is loaded by name and runs with the context", async () => {
   await mode.run({
     baseUrl: "http://api.test",
     merchant: { apiKey: "sk_test_x" },
+    call: async () => ({ body: { data: [] } }),
+    advanceSeconds: async () => new Date(),
     assert: (condition, message) => assert.ok(condition, message),
     log: (line) => lines.push(line),
   });

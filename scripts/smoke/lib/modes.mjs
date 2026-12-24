@@ -1,12 +1,16 @@
 /**
  * Command-line arguments and mode files. `--<name>` loads `scripts/smoke/modes/<name>.mjs`, which
- * exports `async function run(ctx)`; adding a mode needs no change here.
+ * exports `async function run(ctx)`; adding a mode needs no change here. LEDGERLINE_SMOKE_MODES names
+ * another folder, which is how CI runs the example mode from the tests against a real stack.
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const MODES_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../modes");
+const MODES_DIRECTORY = path.resolve(
+  process.env.LEDGERLINE_SMOKE_MODES
+    ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../modes"),
+);
 const MODE_FLAG = /^--([a-z][a-z0-9-]*)$/;
 
 /** `{ injectBreaks, mode }`; `mode` is undefined when only the built-in checks run. */
