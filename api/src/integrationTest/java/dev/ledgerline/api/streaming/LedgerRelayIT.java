@@ -1,6 +1,7 @@
 package dev.ledgerline.api.streaming;
 
 import static dev.ledgerline.db.jooq.Tables.LEDGER_BROKER_OFFSETS;
+import static dev.ledgerline.db.jooq.Tables.WORKER_CURSORS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -262,8 +263,8 @@ class LedgerRelayIT extends PostgresIT {
     }
 
     private String cursor() {
-        return jdbc.queryForList("select cursor from worker_cursors where name = ?", String.class,
-                LedgerRelay.CURSOR_NAME).stream().findFirst().orElse(null);
+        return dsl.select(WORKER_CURSORS.CURSOR).from(WORKER_CURSORS)
+                .where(WORKER_CURSORS.NAME.eq(LedgerRelay.CURSOR_NAME)).fetchOne(WORKER_CURSORS.CURSOR);
     }
 
     private static void awaitUninterrupted(CountDownLatch latch) {
