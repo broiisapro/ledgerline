@@ -14,7 +14,7 @@ import java.util.SplittableRandom;
  * record, skew the gross amount of exactly one record (and recompute its net, so the file stays
  * internally consistent but disagrees with the ledger — an {@code AMOUNT_MISMATCH} break for
  * reconciliation), and add phantom records whose processor reference exists nowhere in the ledger
- * (the {@code MISSING_IN_LEDGER} break of decision K39). The decisions are derived from the master
+ * (the {@code MISSING_IN_LEDGER} break). The decisions are derived from the master
  * seed, the business date and the record's own reference, so the same seed and inputs always
  * corrupt the same file the same way.
  */

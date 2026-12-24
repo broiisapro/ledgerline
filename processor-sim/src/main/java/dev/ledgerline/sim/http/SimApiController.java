@@ -81,7 +81,7 @@ import org.springframework.web.bind.annotation.RestController;
  *       {@code {now, advanced_seconds}} and makes due disputes, payouts and settlement dates
  *       visible. {@code GET /sim/v1/clock} answers the current instant as {@code {now}} without
  *       moving anything, so a restarted api can bring the simulator forward to its restored demo
- *       clock only when it is behind (decision K45).
+ *       clock only when it is behind.
  * </ul>
  *
  * <p>A timeout-injected call holds the response for {@code processor-sim.delays.timeout-hold-ms}
