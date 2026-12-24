@@ -141,8 +141,8 @@ class BrokerKillMidBatchIT extends PostgresIT {
             return outcome;
         };
         OutboxProperties outbox = new OutboxProperties(OutboxMode.BOTH, new OutboxProperties.Relay(true, BATCH, 50));
-        BrokerRelayWorker worker = new BrokerRelayWorker(new BrokerRelay(dsl, dataSource, transactions, killing,
-                envelopes, clock, outbox, settings), outbox);
+        BrokerRelayWorker worker = new BrokerRelayWorker(List.of(new BrokerRelay(dsl, dataSource,
+                transactions, killing, envelopes, clock, outbox, settings)), outbox);
         worker.start();
         try {
             await("the broker's death", () -> rounds.get() >= KILL_AT_ROUND);
