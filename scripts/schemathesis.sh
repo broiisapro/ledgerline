@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # FR-1.27: fuzz the running composed API with Schemathesis 4.31.1 against the committed
-# openapi/ledgerline.yaml. Exits non-zero on any `not_a_server_error` or
-# `response_schema_conformance` failure, so the nightly job and the DoD command both fail on a
-# regression instead of printing a report nobody reads.
+# openapi/ledgerline.yaml. Exits non-zero on any server error and on any response that doesn't match
+# the contract, so the nightly job and the DoD command both fail on a regression instead of printing
+# a report nobody reads. The one server error it accepts is `501 not_implemented` from an operation
+# whose contract lists 501: agreed on, but not built yet (scripts/schemathesis/schemathesis_hooks.py).
 #
 # Prerequisites: a composed stack with the demo merchant seeded. The fuzz run provisions its own
 # throwaway merchant through the compose `seed` service's `provision` mode (the way the smoke check
@@ -68,7 +69,7 @@ fi
 reports_dir="loadtest/build/reports/schemathesis"
 mkdir -p "${reports_dir}"
 
-echo "schemathesis: ${base_url} checks=not_a_server_error,response_schema_conformance"
+echo "schemathesis: ${base_url} checks=no_unplanned_server_error,response_schema_conformance"
 echo "schemathesis: max_examples=${max_examples} seed=${seed}"
 
 # The image sets SCHEMATHESIS_COVERAGE=true; its tracecov report handler expects CLI params this
@@ -90,7 +91,7 @@ docker run --rm \
   "${image}" \
   --config-file /schemathesis/schemathesis.toml \
   run /spec/ledgerline.yaml \
-  --checks not_a_server_error,response_schema_conformance \
+  --checks no_unplanned_server_error,response_schema_conformance \
   --max-examples "${max_examples}" \
   --seed "${seed}" \
   --report json,junit \
