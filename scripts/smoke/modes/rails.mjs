@@ -30,8 +30,10 @@ export async function run(ctx) {
 }
 
 async function acceptedRequest(ctx) {
+  const now = await ctx.advanceSeconds(1);
   const created = (await ctx.call("POST", "/v1/money_requests", {
     payer_handle: "payer@example.test", amount_minor: AMOUNT_MINOR, currency: "CAD", memo: "Smoke check",
+    expires_at: new Date(now.getTime() + DAY_MS).toISOString(),
   })).body;
   ctx.assert(created.status === "requested", `the new money request is ${created.status}`);
   await ctx.session("POST", `/sim-control/rail/requests/${created.id}/accept`);
