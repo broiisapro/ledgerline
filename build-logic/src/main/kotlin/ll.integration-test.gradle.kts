@@ -38,7 +38,7 @@ dependencies {
 fun Test.configurePostgres() {
     maxHeapSize = "768m"
     systemProperty("ledgerline.postgres.image",
-            "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24")
+            "postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0")
     systemProperty("ledgerline.roles.script",
             rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql").asFile.absolutePath)
 }

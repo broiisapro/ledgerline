@@ -5,7 +5,7 @@
 # Build from the repository root:
 #   docker build -f docker/Dockerfile.sim -t ledgerline-processor-sim .
 
-FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae3688ffe578f4f92767a AS build
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 
 WORKDIR /workspace
 # The next layers are the same in Dockerfile.api, line for line, so a build of both images runs them
@@ -31,7 +31,7 @@ COPY . .
 RUN ./gradlew :processor-sim:bootJar --no-daemon --offline
 
 
-FROM eclipse-temurin:25-jre@sha256:79605dbd43984ded68dd0628983e46f773a47b08d4b70a4f270be7034b4062b5 AS runtime
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS runtime
 
 WORKDIR /app
 COPY --from=build /workspace/processor-sim/build/libs/processor-sim.jar /app/app.jar
