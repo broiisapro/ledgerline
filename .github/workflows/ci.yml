@@ -12,7 +12,7 @@ name: ci
 #   java      build-logic/, gradle/, any *.gradle.kts or *.lockfile, gradle.properties,
 #             ledger-core/, db/, api/, processor-sim/, loadtest/, openapi/, docker/
 #             (the roles script the integration tests mount), .github/
-#   dashboard dashboard/, tools/, package.json, pnpm-*, openapi/, .github/
+#   dashboard dashboard/, tools/, scripts/smoke/, package.json, pnpm-*, openapi/, .github/
 #   openapi   openapi/, dashboard/src/api/, the generated mocks, db/, build-logic/, redocly.yaml,
 #             .github/ (its jOOQ drift step only when db/ or build-logic/ changed)
 #   e2e       always runs, but starts the stack only for docker/, compose.yaml, dashboard/e2e/,
@@ -74,7 +74,7 @@ jobs:
           if matches '^(build-logic|gradle|ledger-core|db|api|processor-sim|loadtest|openapi|docker)/|\.gradle\.kts$|\.lockfile$|^gradle\.properties$|^\.github/'; then
             java=true
           else java=false; fi
-          if matches '^(dashboard|tools)/|^package\.json$|^pnpm-|^openapi/|^\.github/'; then
+          if matches '^(dashboard|tools|scripts/smoke)/|^package\.json$|^pnpm-|^openapi/|^\.github/'; then
             dashboard=true
           else dashboard=false; fi
           if matches '^(openapi|build-logic)/|^dashboard/src/(api|mocks)/|^db/|^redocly\.yaml$|^\.github/'; then
@@ -304,6 +304,7 @@ jobs:
           pnpm -r lint
           pnpm -r typecheck
           pnpm -r test
+          pnpm test:smoke
           pnpm -r build
 
   # End-to-end tests against the compose stack. The stack takes minutes to build, so on a pull
@@ -390,6 +391,7 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/smoke.sh
+          LEDGERLINE_SMOKE_MODES=scripts/smoke/test/modes ./scripts/smoke.sh --example
           ./scripts/smoke.sh --inject-breaks
       - name: Run Playwright against the stack
         if: steps.scope.outputs.run == 'true'
