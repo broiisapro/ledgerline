@@ -4,6 +4,7 @@
 #
 #   ./scripts/smoke.sh                  # the clean lifecycle
 #   ./scripts/smoke.sh --inject-breaks  # the clean lifecycle plus the three-break day
+#   ./scripts/smoke.sh --<mode>         # the clean lifecycle plus scripts/smoke/modes/<mode>.mjs
 #
 # It runs against LEDGERLINE_BASE_URL (default http://localhost:8080) and provisions its own fresh
 # merchant through the compose `seed` service, so it is repeatable on a seeded database.
