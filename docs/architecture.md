@@ -80,14 +80,14 @@ every one of those paths is a `404`.
 | Projections equal raw postings | Same-transaction projection update; `GET /v1/ledger/integrity` | `ProjectionConsistencyPropertyTest` |
 | Point-in-time correctness | Monotone server-assigned `effective_at`; inclusive `<=` query | `PointInTimeBoundaryTest` |
 | UTC business days | `Clock` + UTC `LocalDate` everywhere | `SettlementCutoffTest` |
-| A settlement date reconciles exactly once | Unique `recon_runs.settlement_date` claim; conditional `settlement_entry_id IS NULL` updates; replay returns the stored report | `ReconciliationRerunIdempotentIT`, `ReconciliationRunIT` |
+| A settlement date reconciles exactly once per run type (`card`, `rail`) | Unique `recon_runs (settlement_date, run_type)` claim; conditional `settlement_entry_id IS NULL` updates; replay returns the stored report | `ReconciliationRerunIdempotentIT`, `ReconciliationRunIT` |
 | Webhook authenticity | HMAC-SHA256 per Standard Webhooks, constant-time compare, 5-minute tolerance, cross-verified with the reference library | `WebhookSignatureTest`, `tools/webhook-sink` tests |
 | No secrets in logs | Card data reduced to brand/last4 before persistence or logging; keys stored as peppered HMAC | `NoSecretsInLogsIT` |
 | Contract fidelity | Every MockMvc request/response validated against the spec; Schemathesis fuzzing; dashboard type drift check | contract suite, `schemathesis.sh`, CI `openapi` job |
 
 ## 5. Key decisions and alternatives considered
 
-**Concurrency control — optimistic versioning on a balance projection.** Alternatives: `SELECT … FOR UPDATE` in ascending id order (pessimistic), and `SERIALIZABLE` isolation with retries. Optimistic versioning keeps the hot path to plain inserts plus one conditional update per touched account, makes the classic lost-update bug testable by removing one predicate, and does not hold row locks across the validation step. Its weakness is retry thrash on hot accounts; bounded full-jitter retries cap it, the race tests assert invariants rather than success counts, and Phase 2 benchmarks all three strategies on the same invariant suite.
+**Concurrency control — optimistic versioning on a balance projection.** Alternatives: `SELECT … FOR UPDATE` in ascending id order (pessimistic), and `SERIALIZABLE` isolation with retries. Optimistic versioning keeps the hot path to plain inserts plus one conditional update per touched account, makes the classic lost-update bug testable by removing one predicate, and does not hold row locks across the validation step. Its weakness is retry thrash on hot accounts; bounded full-jitter retries cap it, the race tests assert invariants rather than success counts. All three strategies are built and pass the same invariant suite; [the benchmark](benchmarks/concurrency-comparison.md) compares what each one costs, and optimistic versioning stays the default.
 
 **Database-level balance enforcement — deferred row-level constraint trigger.** PostgreSQL constraint triggers can only be `FOR EACH ROW`, and transition tables are not allowed on them, so a statement-level check cannot be deferred to commit. The trigger function therefore re-checks the whole entry (indexed on `postings(entry_id)`); with two postings per transfer this is two cheap indexed sums per commit. A second deferred constraint trigger on `journal_entries` rejects entries with fewer than two postings. Alternative considered: an `entries_complete` marker row written last and checked by an immediate trigger; kept as the fallback if load tests show the deferred trigger is a bottleneck.
 
@@ -117,7 +117,20 @@ every one of those paths is a `404`.
 
 ## 6. Data model
 
-`merchants`, `users`, `api_keys`, `accounts (UNIQUE(id, currency))`, `journal_entries (reverses_entry_id UNIQUE NULL)`, `postings (amount_minor <> 0, FK (account_id, currency) → accounts(id, currency))`, `account_balances (account_id PK, posted, pending_delta, encumbered, version, last_effective_at)`, `holds`, `payment_intents`, `payment_intent_transitions`, `processor_attempts`, `refunds`, `disputes`, `payouts`, `payout_schedules`, `fx_quotes`, `idempotency_keys (PK(merchant_id, key))`, `outbox_events`, `webhook_endpoints`, `webhook_deliveries`, `webhook_attempts`, `recon_runs`, `recon_breaks`, `settlement_records`, `worker_cursors`, `system_settings`, `demo_clock (one row, V301: simulated_at, offset_micros)`. Roles: `ledgerline_owner` (migrations), `ledgerline_app` (DML; no UPDATE/DELETE/TRUNCATE on journal tables). Later migrations use reserved ranges: ledger V100–199, correctness infrastructure V200–299, payments V300–399, reconciliation V400–499, Phase 2+ V500+.
+`merchants`, `users`, `api_keys`, `accounts (UNIQUE(id, currency))`, `journal_entries (reverses_entry_id UNIQUE NULL)`, `postings (amount_minor <> 0, FK (account_id, currency) → accounts(id, currency))`, `account_balances (account_id PK, posted, pending_delta, encumbered, version, last_effective_at)`, `holds`, `payment_intents (review_status, V530)`, `payment_intent_transitions`, `processor_attempts`, `refunds`, `disputes`, `payouts`, `payout_schedules`, `fx_quotes`, `idempotency_keys (PK(merchant_id, key))`, `outbox_events`, `webhook_endpoints`, `webhook_deliveries`, `webhook_attempts`, `recon_runs (UNIQUE(settlement_date, run_type), V581)`, `recon_breaks`, `settlement_records`, `worker_cursors`, `system_settings`, `demo_clock (one row, V301: simulated_at, offset_micros)`.
+
+Added for the optional broker, the bank rail and the risk check:
+
+| Tables | Migration | Hold |
+|---|---|---|
+| `outbox_broker_offsets`, `ledger_broker_offsets` | V500 | Where the broker put each relayed event and journal entry; a row without a record still has to be sent |
+| `consumer_dedupe (PK(consumer, event_id))`, `consumer_offsets (PK(consumer, topic, partition_no))` | V500 | Which events a consumer already has, and where it continues after a restart |
+| `rm_payments_list`, `rm_merchant_daily_summary (PK(merchant_id, summary_date, currency))` | V501 | Read models built from the event stream, which can be emptied and built again |
+| `money_requests (rail_ref UNIQUE)` | V580 | A merchant's requests for money over the bank rail |
+| `risk_decisions` | V600 | Every answer of the risk check with its reasons; the card only as a fingerprint |
+| `risk_labels` | V601 | What a simulated payment really was, for backtests |
+
+Roles: `ledgerline_owner` (migrations), `ledgerline_app` (DML; no UPDATE/DELETE/TRUNCATE on journal tables). Later migrations use reserved ranges: ledger V100–199, correctness infrastructure V200–299, payments V300–399, reconciliation V400–499, Phase 2+ V500+.
 
 ## 7. Deployment
 
