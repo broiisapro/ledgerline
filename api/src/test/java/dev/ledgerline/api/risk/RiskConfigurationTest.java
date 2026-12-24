@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import dev.ledgerline.api.common.IdGenerator;
-import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.payments.risk.AllowAllRiskGate;
 import dev.ledgerline.api.payments.risk.RiskDecisions;
 import dev.ledgerline.api.payments.risk.RiskDefaults;
@@ -21,6 +20,7 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Which gate stands in front of the payments, with the application's own configuration files. */
 class RiskConfigurationTest {
@@ -29,7 +29,7 @@ class RiskConfigurationTest {
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withBean(RiskFeatureReader.class, () -> mock(RiskFeatureReader.class))
             .withBean(RiskDecisionStore.class, () -> mock(RiskDecisionStore.class))
-            .withBean(TransactionHelper.class, () -> mock(TransactionHelper.class))
+            .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
             .withBean(IdGenerator.class, () -> mock(IdGenerator.class))
             .withBean(Clock.class, Clock::systemUTC)
             .withUserConfiguration(PaymentDefaults.class, RiskConfiguration.class);
