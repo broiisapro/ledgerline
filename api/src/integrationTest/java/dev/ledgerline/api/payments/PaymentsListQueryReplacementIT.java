@@ -89,7 +89,7 @@ class PaymentsListQueryReplacementIT extends PostgresIT {
         public Page<PaymentIntent> list(MerchantId merchant, PaymentIntents.Filter filter, Cursor cursor, int limit) {
             lastCall = new Call(merchant, filter, cursor, limit);
             PaymentIntent intent = new PaymentIntent(INTENT_ID, merchant, 4200, CurrencyCode.CAD, "from the replacement",
-                    PiState.SUCCEEDED, null, null, null, null, null, null, null, 0, 0, 0, null, null, null,
+                    PiState.SUCCEEDED, null, null, null, null, null, null, null, null, 0, 0, 0, null, null, null,
                     Map.of(), 1, CREATED, CREATED);
             return Page.of(List.of(intent), Cursor.of(INTENT_ID));
         }
