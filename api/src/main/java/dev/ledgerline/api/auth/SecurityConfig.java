@@ -9,7 +9,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -21,7 +20,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Authentication and CSRF for the API (decisions K11, K14).
+ * Authentication and CSRF for the API.
  *
  * <p>Two credentials, two authorities: a bearer API key authenticates every {@code /v1} path
  * except the dashboard-only ones ({@code /v1/api_keys}, {@code /auth/me}, {@code /auth/logout}),
@@ -33,6 +32,10 @@ import tools.jackson.databind.ObjectMapper;
  * {@link ApiVersionHeaderFilter} (which applies the version header to session principals). The
  * session itself is loaded from the {@link SecurityContextRepository} by the chain's own
  * {@code SecurityContextHolderFilter}; login stores it there.
+ *
+ * <p>Only login creates a session. A bearer key is sent and checked on every request, so storing its
+ * authentication would grow the session store with each call and hand out a cookie that keeps
+ * working after the key is revoked.
  *
  * <p>CSRF applies to mutating session requests only: bearer requests are exempt because the
  * credential is not ambient, and {@code /auth/login} is exempt because no session (and therefore
@@ -64,7 +67,10 @@ public class SecurityConfig {
                         // plain token, not the XOR/BREACH encoding: the SPA submits the raw cookie value
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .requireCsrfProtectionMatcher(SecurityConfig::requiresCsrf))
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                // Login saves its own session. Setting a creation policy here, even the default one, adds
+                // a filter that saves every authenticated request into a session, API keys included; with
+                // this line, adding a policy later stops the application from starting.
+                .sessionManagement(session -> session.requireExplicitAuthenticationStrategy(true))
                 .securityContext(context -> context.securityContextRepository(sessions))
                 // anonymous requests must not create a session just to remember where they were going
                 .requestCache(AbstractHttpConfigurer::disable)
