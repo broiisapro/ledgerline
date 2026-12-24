@@ -6,7 +6,7 @@ import java.time.Instant;
 
 /**
  * The contract's {@code Refund}: the canonical (LATEST) representation. {@code status} becomes
- * {@code succeeded} when the processor approves the refund (decision K38), {@code failed} with a
+ * {@code succeeded} when the processor approves the refund, {@code failed} with a
  * {@code failure_code} when it declines, and stays {@code pending} while the outcome is unknown.
  * Reconciliation only moves the refund's entry from PENDING to POSTED.
  */

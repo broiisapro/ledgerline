@@ -29,10 +29,10 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The payouts surface (FR-1.16): {@code POST} starts a payout run for one currency, {@code GET}
+ * The payouts surface: {@code POST} starts a payout run for one currency, {@code GET}
  * lists and reads them.
  *
- * <p>The POST is {@link IdempotencyManaged} (decision K12): creating the payout, holding its funds
+ * <p>The POST is {@link IdempotencyManaged}: creating the payout, holding its funds
  * and inserting its row is one transaction, the bank rail call runs outside every transaction, and
  * the final transaction applies the rail's answer and stores the rendered response — so the effect
  * and the replayable response commit together.
@@ -85,7 +85,7 @@ public class PayoutController {
                 page.next().map(Cursor::value).orElse(null));
     }
 
-    /** {@code GET /v1/payouts/{id}}; another merchant's payout is a 404 (FR-1.22). */
+    /** {@code GET /v1/payouts/{id}}; another merchant's payout is a 404. */
     @GetMapping("/{id}")
     public PayoutResponse get(@PathVariable String id) {
         return payouts.find(currentMerchant.require(), id)

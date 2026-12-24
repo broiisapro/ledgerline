@@ -4,8 +4,8 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Idempotency configuration (decision K3): how long a key stays replayable
- * ({@code ledgerline.idempotency.ttl}, 24 h per FR-1.18) and the default lease a claim holds it for
+ * Idempotency configuration: how long a key stays replayable
+ * ({@code ledgerline.idempotency.ttl}, 24 h by default) and the default lease a claim holds it for
  * before a crashed request's key becomes reclaimable ({@code ledgerline.idempotency.lease}).
  */
 @ConfigurationProperties(prefix = "ledgerline.idempotency")

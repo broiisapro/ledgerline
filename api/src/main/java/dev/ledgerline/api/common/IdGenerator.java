@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 
 /**
- * Mints the prefixed, time-ordered identifiers of decision K5:
+ * Mints the prefixed, time-ordered identifiers of every object:
  * {@code <prefix>_<26 lowercase Crockford base32 characters of a UUIDv7>}, built from the injected
  * {@link Clock} and {@link java.security.SecureRandom}.
  *

@@ -36,11 +36,11 @@ import org.jooq.Record;
 import org.springframework.stereotype.Component;
 
 /**
- * The webhook dispatcher of FR-1.20.
+ * The webhook dispatcher.
  *
  * <p>Delivery is claimed in a short transaction ({@code FOR UPDATE SKIP LOCKED} over due pending
  * deliveries) which pushes {@code next_attempt_at} past the send timeout, so the HTTP call itself
- * runs <em>outside any transaction</em> (decision A6). Recording the attempt, the next scheduled
+ * runs <em>outside any transaction</em>. Recording the attempt, the next scheduled
  * time, the endpoint failure counter and any {@code endpoint.disabled} event then commits in a
  * second transaction. A crash between send and record loses nothing: the claim expires and the
  * delivery is retried with the same {@code webhook-id}, which is the event id — consumers dedupe.
@@ -54,7 +54,7 @@ public class WebhookDispatcher {
     static final String ACTIVE = "active";
     static final String DISABLED = "disabled";
 
-    /** Five consecutive failed deliveries disable the endpoint (FR-1.20). */
+    /** Five consecutive failed deliveries disable the endpoint. */
     static final int DISABLE_AFTER_CONSECUTIVE_FAILURES = 5;
     static final Duration SEND_TIMEOUT = Duration.ofSeconds(10);
     static final Duration CLAIM_LEASE = SEND_TIMEOUT.plusSeconds(5);

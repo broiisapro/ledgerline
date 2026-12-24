@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Which response headers are part of a stored idempotent response (FR-1.18). Everything else —
+ * Which response headers are part of a stored idempotent response. Everything else —
  * {@code Date}, connection headers, server banners — is either regenerated per response or
  * meaningless on a replay, so it is deliberately not persisted.
  */

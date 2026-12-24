@@ -43,13 +43,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Payment intents (FR-1.10, FR-1.11): create, read, list, cancel, confirm and review.
+ * Payment intents: create, read, list, cancel, confirm and review.
  *
  * <p>The first four responses are canonical (LATEST) objects the versioning advice renders down to
  * the request's version. Confirm is {@link IdempotencyManaged}: the handler owns tx1, the processor
- * call and tx2 (decision K12), renders the response itself at the request's version and completes
+ * call and tx2, renders the response itself at the request's version and completes
  * the idempotency record inside tx2, so the effect, the event and the stored response commit
- * together (FR-1.18, FR-1.19).
+ * together.
  */
 @RestController
 @RequestMapping("/v1/payment_intents")
@@ -137,7 +137,7 @@ public class PaymentIntentsController {
     }
 
     /**
-     * {@code POST /v1/payment_intents/{id}/confirm} (FR-1.11, FR-1.12). The risk check comes first,
+     * {@code POST /v1/payment_intents/{id}/confirm}. The risk check comes first,
      * outside any transaction. What it allows takes the two-transaction flow with managed
      * idempotency: tx1 records {@code processing} and the attempt, the charge runs outside
      * any transaction, and tx2 records the outcome, posts the capture entry, moves the intent and

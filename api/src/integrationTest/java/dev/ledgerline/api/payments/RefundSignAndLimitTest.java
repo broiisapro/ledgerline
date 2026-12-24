@@ -24,8 +24,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 
 /**
- * FR-1.15's two invariants under stress: a refund <em>debits</em> the merchant (Dr
- * {@code merchant_balance} / Cr {@code processor_receivable} in the PENDING layer, decision K31),
+ * The two refund invariants under stress: a refund <em>debits</em> the merchant (Dr
+ * {@code merchant_balance} / Cr {@code processor_receivable} in the PENDING layer),
  * and no sequence of partial refunds — random, or raced from two threads — can ever exceed the
  * captured amount. The concurrent case is the classic bug: without the versioned reservation in
  * {@code Refunds.prepare}, both threads pass the limit check and the cumulative refunded amount
@@ -64,7 +64,7 @@ class RefundSignAndLimitTest extends RefundTestBase {
             }
             long amount = 1 + random.nextInt((int) Math.min(remaining, 2500));
             Refund refund = refunds.create(merchant.merchantId(), intentId, amount, "requested_by_customer");
-            assertEquals("succeeded", refund.status(), "the processor approved the refund (K38)");
+            assertEquals("succeeded", refund.status(), "the processor approved the refund");
             assertNotNull(refund.processorRef());
             partials++;
             refunded += amount;

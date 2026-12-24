@@ -40,8 +40,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A request body that is empty, a single newline or spaces is "no JSON body", not a server fault
- * (FR-1.18). The idempotency filter fingerprints every mutating {@code /v1} request before the
+ * A request body that is empty, a single newline or spaces is "no JSON body", not a server fault.
+ * The idempotency filter fingerprints every mutating {@code /v1} request before the
  * controller sees it; the canonicaliser used to throw on Jackson's {@code MissingNode} for a
  * whitespace-only body, so two endpoints answered 500 before their own validation could run.
  *
@@ -53,8 +53,8 @@ import tools.jackson.databind.json.JsonMapper;
  * covers every operation the filter wraps: the first blank answer is stored under the key, the same
  * body replays byte-for-byte with {@code Idempotent-Replayed: true}, and a real body under that key
  * is {@code 422 idempotency_key_reused}. The four {@code @IdempotencyManaged} handlers (payment
- * confirm, refunds, payouts, reconciliation) own their transactions and store their own responses
- * (decision K12), so a body that fails before the handler runs leaves no completed claim: the same
+ * confirm, refunds, payouts, reconciliation) own their transactions and store their own responses,
+ * so a body that fails before the handler runs leaves no completed claim: the same
  * request is served again with the same problem document, which is what the test asserts for them.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -118,7 +118,7 @@ class BlankBodyIT extends PostgresIT {
         for (Operation operation : documentedOperations()) {
             if (!operation.idempotent()) {
                 // /auth/login and /sim-control are outside the filter; PUT /v1/payout_schedule is
-                // declared with the header but is an upsert the filter does not wrap (Epic 04)
+                // declared with the header but is an upsert the filter does not wrap
                 continue;
             }
             String key = newKey();
@@ -131,7 +131,7 @@ class BlankBodyIT extends PostgresIT {
             assertEquals(first.statusCode(), replay.statusCode(), operation + " replay status");
             if (operation.managed()) {
                 // A managed handler owns its transactions and stores its own response; a body that
-                // fails before the handler runs leaves no completed claim to replay (decision K12),
+                // fails before the handler runs leaves no completed claim to replay,
                 // so the same request is served again with the same problem document (only the
                 // per-request request_id differs). The blank body is still a clean 400, never a 500.
                 for (String field : List.of("type", "title", "code", "detail")) {

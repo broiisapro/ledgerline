@@ -13,8 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Records when an API key was last used, at most once per key per minute (issue #185, decision
- * K57).
+ * Records when an API key was last used, at most once per key per minute (issue #185).
  *
  * <p>Every {@code /v1} request authenticates, and the authentication used to commit a
  * {@code last_used_at} update unconditionally. That was one of the four Hikari acquisitions a

@@ -1,7 +1,7 @@
 package dev.ledgerline.api.idempotency;
 
 /**
- * Validates {@code Idempotency-Key} header values against FR-1.18 and the syntax of
+ * Validates {@code Idempotency-Key} header values against the length limit and the syntax of
  * draft-ietf-httpapi-idempotency-key-header-07: 1–255 characters, either an RFC 8941
  * {@code sf-string} ({@code "…"} with only {@code \"} and {@code \\} escapes) or a bare
  * {@code sf-token}.
@@ -11,7 +11,7 @@ package dev.ledgerline.api.idempotency;
  */
 public final class IdempotencyKey {
 
-    /** Upper bound from FR-1.18; the header is rejected above it, never truncated. */
+    /** Upper bound; the header is rejected above it, never truncated. */
     public static final int MAX_LENGTH = 255;
 
     private static final String TOKEN_FIRST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz*";

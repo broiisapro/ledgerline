@@ -5,7 +5,7 @@ import java.time.OffsetDateTime;
 /**
  * The contract's {@code Session} response: the signed-in user, its merchant, the CSRF token a
  * dashboard session must send in {@code X-CSRF-Token} on mutating requests, and whether the API
- * runs in demo mode (decisions K26). Field names render snake_case like the rest of the API.
+ * runs in demo mode. Field names render snake_case like the rest of the API.
  */
 public record SessionResponse(UserView user, MerchantView merchant, String csrfToken, boolean demoMode) {
 

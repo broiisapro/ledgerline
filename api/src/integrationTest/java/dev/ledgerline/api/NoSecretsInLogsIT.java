@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * FR-1.30: no secret ever reaches a log line. The suite runs a representative set of authenticated
+ * No secret ever reaches a log line. The suite runs a representative set of authenticated
  * requests — creating an API key, a failed login, a {@code 501} stub and a request carrying a test
  * PAN — and asserts that nothing matches a card-number or key pattern, in messages or in the
  * logging context. {@link LogCapture} is reusable by any later suite.

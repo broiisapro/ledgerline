@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Refunds (FR-1.15). Creation is {@link IdempotencyManaged} like the confirm flow: the handler
+ * Refunds. Creation is {@link IdempotencyManaged} like the confirm flow: the handler
  * owns the two transactions around the processor call, renders the 201 response at the request's
  * version and completes the idempotency record inside the final transaction, so the PENDING refund
  * entry, the intent transition, the {@code refund.succeeded} event and the stored response commit

@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Payments configuration ({@code ledgerline.payments.*}). The recovery worker's backoff is the
- * FR-1.14 schedule: 1 s, 2 s, 4 s … capped at 60 s on the injected clock.
+ * Retry schedule: 1 s, 2 s, 4 s … capped at 60 s on the injected clock.
  */
 @ConfigurationProperties("ledgerline.payments")
 public record PaymentsProperties(Recovery recovery) {
@@ -14,7 +14,7 @@ public record PaymentsProperties(Recovery recovery) {
         recovery = recovery == null ? Recovery.defaults() : recovery;
     }
 
-    /** The unknown-outcome recovery worker (FR-1.14). */
+    /** The unknown-outcome recovery worker. */
     public record Recovery(boolean enabled, long pollIntervalMs, int batchSize, long initialBackoffMs,
                            long maxBackoffMs) {
 

@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves the committed design-first contract at {@code /openapi.yaml} (FR-1.30).
+ * Serves the committed design-first contract at {@code /openapi.yaml}.
  *
  * <p>The file is the repository's single copy, packaged from {@code openapi/ledgerline.yaml} by
  * the {@code processResources} task at build time — there is no second copy under {@code api/} to

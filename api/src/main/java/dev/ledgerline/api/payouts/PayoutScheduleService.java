@@ -16,7 +16,7 @@ import org.jooq.Record;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads and writes a merchant's payout schedule (FR-1.16). New merchants get a {@code manual} row
+ * Reads and writes a merchant's payout schedule. New merchants get a {@code manual} row
  * in the provisioning transaction ({@link PayoutScheduleDefaults}); a merchant that predates that
  * row reads as {@code manual} without one being written, so a GET never mutates.
  *
