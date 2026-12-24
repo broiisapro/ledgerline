@@ -31,7 +31,7 @@ use.
 the `processor-sim` image, the `api` image with the built dashboard copied into the jar, the
 `webhook-sink` reference consumer, and a one-shot `seed` service. Every pulled image and every
 Dockerfile base image is pinned by tag and index digest (decision S10); every service has a health
-check; memory and CPU limits keep the stack shareable with the other worktrees and the CI runner.
+check; memory and CPU limits keep the stack small enough to run beside a build on a laptop.
 The API serves the SPA at `/`, so the session cookie is first-party and no CORS or second web server
 exists (decision K6). Host ports come from `LEDGERLINE_*_PORT`, so several stacks can run at once;
 CI always picks its own compose project.
@@ -81,12 +81,13 @@ adds a second fresh day with one charge, turns on phantom + duplicate + skew, an
 `breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1`. Every line it prints is part of the
 definition of done and the script fails on any other answer.
 
-**The end-to-end job (issue #102).** `e2e` in `ci.yml` runs the same path in CI. It starts only when
-the PR has the `run-e2e` label or touched `docker/`, `compose.yaml`, `dashboard/e2e/` or `.github/`;
-otherwise every heavy step is skipped and the job concludes successfully, which keeps the
-single-core runner free (decision K27). When it runs, it copies `.env.example` to `.env` (the exact
-fresh-clone path), picks a per-run project name `ll-${GITHUB_RUN_ID}-${JOB}` and host ports derived
-from the run id, brings the stack up with `--wait`, runs `./scripts/smoke.sh` and
+**The end-to-end job (issue #102).** `e2e` in `ci.yml` runs the same path in CI, on a GitHub-hosted
+`ubuntu-latest` runner. On a pull request it starts the stack only when the PR has the `run-e2e`
+label or touched `docker/`, `compose.yaml`, `dashboard/e2e/` or `.github/`; otherwise every heavy
+step is skipped and the job concludes successfully. On a push to `main` it always runs. When it
+runs, it copies `.env.example` to `.env` (the exact fresh-clone path), picks a per-run project name
+`ll-${GITHUB_RUN_ID}-${JOB}` and host ports derived from the run id, brings the stack up with
+`--wait`, runs `./scripts/smoke.sh` and
 `./scripts/smoke.sh --inject-breaks`, installs Chromium and runs `pnpm -C dashboard test:e2e`, and
 always tears the stack down with `down -v`. The Playwright suite has one worker because the specs
 share one merchant and one database; it covers login and the compliance footer, a wrong-password
@@ -173,11 +174,11 @@ appears. Both wrappers check for their tools (`node`, `ffmpeg`, `ffprobe`, `gifs
 `asciinema`, `agg`) and fail with a clear message; they install nothing and trim only console
 decoration, never the build output that proves the line.
 
-**Secret scanning (decision K52, issue #164).** The `secrets` job runs `gitleaks` 8.30.1 on every PR
-over the commits the PR adds (`origin/${BASE_REF}..HEAD`), with `--redact` and a ten-minute timeout,
-and no path filter; it is the check the orchestrator makes required once it has reported
-(decision H1), so a new commit cannot merge with a credential in it. `.gitleaks.toml` allowlists
-exactly two paths — the generated `dashboard/src/api/schema.d.ts` and
+**Secret scanning (issue #164).** The `secrets` job downloads the `gitleaks` 8.30.1 release binary,
+checks it against its published SHA-256 and runs it over the commits a pull request or a push to
+`main` adds, with `--redact`, a ten-minute timeout and no path filter. It is one of the jobs the
+`required` check depends on, so a new commit cannot merge with a credential in it.
+`.gitleaks.toml` allowlists exactly two paths — the generated `dashboard/src/api/schema.d.ts` and
 `dashboard/src/mocks/handlers.generated.ts` — because they are byte-identical outputs of the
 contract and therefore cannot carry inline `gitleaks:allow` markers; every other path is scanned.
 The definition-of-done command `gitleaks detect --source . --log-opts="--all"` covers the whole
@@ -190,9 +191,7 @@ decisions" prose in the README and the "Design notes" prose in `docs/architectur
 verbatim in a dedicated PR); and approves the release. The orchestrator then fills the README's
 load row from the idle-machine `summary.json`, updates the required checks only after each new job
 has reported (decision H1), and tags `v1.0.0` with the measured numbers, the seeds and the Gatling
-report as release assets. The human removes the self-hosted runners and merges the prepared
-GitHub-hosted runner draft PR (decision K52/G7) at that point, so the hosted jobs report before the
-old runner is retired.
+report as release assets.
 
 ## Key decisions and reasoning
 
@@ -234,9 +233,9 @@ old runner is retired.
   the protection at demo volume. Loopback is exempt so the local scripts never throttle themselves.
 - **The wake banner does not gate rendering.** The probe is fire-and-forget and disappears on any
   answer, so a slow free-tier start is explained without making a healthy stack wait.
-- **The e2e job is path-filtered.** The compose stack is the single most expensive job on a
-  one-core runner; running it on a documentation-only PR would delay every other workstream for no
-  coverage. The `run-e2e` label is the manual override.
+- **The e2e job is path-filtered.** Building and seeding the compose stack is the most
+  expensive job; running it on a documentation-only PR would add minutes and no coverage. Every push
+  to `main` still runs it. The `run-e2e` label is the manual override.
 - **gitleaks scans the PR range, not the history, on every PR.** Every new commit is gated before
   merge; the full-history scan stays the release command, so the per-PR cost does not grow with the
   repository.
@@ -273,9 +272,8 @@ old runner is retired.
 - **A partially seeded database is not repaired in place.** Because the journal is append-only,
   the honest recovery is `docker compose down -v` and a fresh seed; the seed detects the condition
   and says so rather than writing a second half.
-- **The seed is a demo, not a fixture.** It takes a few minutes on the one-core runner and its
-  payment mix is deliberately small (500 intents); tests that need precise data use fixtures, not
-  the seed.
+- **The seed is a demo, not a fixture.** It takes a few minutes and its payment mix is deliberately
+  small (500 intents); tests that need precise data use fixtures, not the seed.
 - **The demo rate limiter is per instance.** A multi-instance deployment would need a shared counter;
   the hosted demo is one Render service and a restart only resets the window.
 - **The embedded sink is in memory and bounded.** Fifty deliveries, bodies truncated at 4,096
@@ -298,6 +296,5 @@ old runner is retired.
   `seed.done` lives on the bind-mounted `loadtest/build/seed` and the seed clears it only after the
   JVM starts; a fresh clone has no marker, but a developer who reuses a checkout should wait for the
   new `SEED OK` (or remove `loadtest/build/seed/seed.done` before `up`).
-- **The hosted-runner switch and the public repository are ship-time human actions.** The draft PR
-  exists, but merging it, making the repository public and creating the Render/Neon accounts are
-  deliberately outside this epic's automation.
+- **The hosted demo needs accounts this repository cannot create.** Creating the Render and Neon
+  accounts is a manual step.
