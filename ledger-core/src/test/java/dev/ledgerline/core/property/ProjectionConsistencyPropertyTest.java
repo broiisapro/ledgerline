@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * The in-memory half of the projection-consistency property (FR-1.25, FR-1.8): random operation
  * sequences run through the shared stateful harness, which compares every account's balance
  * projection with the sums recomputed from the raw postings after <em>every</em> step. The
- * Postgres half arrives with the Wave 2 tier; a deliberately stale projection makes this fail.
+ * Postgres half runs in the api module's property tier; a deliberately stale projection makes this fail.
  */
 @Tag("property")
 class ProjectionConsistencyPropertyTest {

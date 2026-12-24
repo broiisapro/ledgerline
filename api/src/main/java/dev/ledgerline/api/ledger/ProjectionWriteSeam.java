@@ -6,8 +6,7 @@ import java.util.List;
 /**
  * The seam between the projection read and the version-conditional projection write of
  * {@link JooqLedgerService}. Production binds {@link #NONE}, which does nothing at all: this is not
- * a feature, it is the deterministic interleaving point the lost-update race test needs (decision
- * K54).
+ * a feature, it is the deterministic interleaving point the lost-update race test needs.
  *
  * <p>The test suite binds an implementation that holds the first writers that touch one account
  * until a second writer has also read that account's projection, so two transactions provably read

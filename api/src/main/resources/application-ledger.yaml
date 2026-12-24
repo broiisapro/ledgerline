@@ -1,8 +1,10 @@
-# Ledger engine configuration (workstream A, Epic 01). One file per area so two workstreams never
-# edit the same YAML (decision A10); imported by application.yaml.
+# Ledger engine configuration (Epic 01), imported by application.yaml.
 ledgerline:
   ledger:
-    # Optimistic-concurrency retry (FR-1.17): full-jitter exponential backoff, base 5 ms, cap 200 ms,
+    # How concurrent writes to the same accounts are kept apart: optimistic (version check and
+    # retry), serializable (PostgreSQL detects the conflict, retry) or pessimistic (row locks).
+    concurrency: ${LEDGERLINE_CONCURRENCY:optimistic}
+    # Retry of a write that lost a concurrency race (FR-1.17): full-jitter exponential backoff, base 5 ms, cap 200 ms,
     # at most 8 attempts in total. Defaults live in ConcurrencyRetryPolicy; keys here override them.
     retry:
       base-delay-ms: 5

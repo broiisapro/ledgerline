@@ -12,7 +12,7 @@ import java.util.List;
  * <p>This is the only place that formats settlement bytes; the engine hands it rows that already
  * carry the business date's records.
  */
-final class SettlementCsv {
+public final class SettlementCsv {
 
     static final String HEADER = "settlement_date,record_type,processor_ref,idempotency_key,"
             + "ledgerline_object_id,merchant_ref,currency,gross_minor,processor_fee_minor,net_minor,occurred_at";
@@ -21,7 +21,7 @@ final class SettlementCsv {
     private SettlementCsv() {
     }
 
-    static String write(LocalDate businessDateUtc, List<SettlementRow> rows) {
+    public static String write(LocalDate businessDateUtc, List<SettlementRow> rows) {
         StringBuilder csv = new StringBuilder(HEADER).append(LINE_END);
         for (SettlementRow row : rows) {
             csv.append(field(businessDateUtc.format(DateTimeFormatter.ISO_LOCAL_DATE))).append(',')

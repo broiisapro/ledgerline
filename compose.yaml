@@ -11,7 +11,7 @@ name: ledgerline
 
 services:
   postgres:
-    image: postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${LEDGERLINE_DB_SUPERUSER_PASSWORD:-postgres}
@@ -45,7 +45,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.sim
-    image: ledgerline-processor-sim:local
+    image: ${COMPOSE_PROJECT_NAME}-processor-sim:local
     environment:
       PROCESSOR_SIM_PORT: "8081"
       PROCESSOR_SIM_SEED: ${PROCESSOR_SIM_SEED:-20261017}
@@ -61,11 +61,38 @@ services:
     cpus: 1
     restart: unless-stopped
 
+  # The Kafka-compatible broker, only with `docker compose --profile streaming up`. One node with a
+  # small fixed memory budget; the data lives in the container, because every topic can be rebuilt
+  # from the database. Other containers reach it as redpanda:9092, the host as localhost on
+  # LEDGERLINE_KAFKA_PORT.
+  redpanda:
+    profiles: [streaming]
+    image: redpandadata/redpanda:v26.2.8@sha256:4c1941bf2ed85373bca4fc1a290b0462738e0ef2369c018ef006e56461f77f5d
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${LEDGERLINE_KAFKA_PORT:-19092}
+    ports:
+      - "${LEDGERLINE_KAFKA_PORT:-19092}:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -Eq 'Healthy:.+true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    mem_limit: 768m
+    cpus: 1
+    restart: unless-stopped
+
   api:
     build:
       context: .
       dockerfile: docker/Dockerfile.api
-    image: ledgerline-api:local
+    image: ${COMPOSE_PROJECT_NAME}-api:local
     # The Playwright webhook receiver (dashboard/e2e/receiver.ts) listens on the host and the api
     # has to reach it from inside the container. Docker Desktop resolves host.docker.internal on
     # its own; native Linux Docker does not, so the name is mapped to the bridge gateway here.
@@ -109,9 +136,10 @@ services:
       # (94,500/min at the 1,575/s run): the former 100,000/min budget was itself the 429
       # `rate_limited` class in one measured run, so the local budget is far above the profile.
       LEDGERLINE_DEMO_RATE_LIMIT_PER_MINUTE: "10000000"
-      # FR-1.28: a transfer acquires a connection for the API-key lookup, its last-used update,
-      # the idempotency claim and the business transaction, so Hikari's default of 10 connections
-      # was 90-100% busy at 64 users and queued 22-46 ms per acquisition. 24 halves that wait and
+      # FR-1.28: a transfer acquires a connection for the API-key lookup, the idempotency claim
+      # and the business transaction (the key's last-used update adds one at most once a minute). With
+      # Hikari's default of 10 the pool was 90-100% busy at 64 users and queued 22-46 ms per
+      # acquisition, measured when that update still ran on every request. 24 halves that wait and
       # keeps the database fed without changing its share of the machine.
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "24"
       # Optional features. Every value here is the default, so the stack needs none of them set; a
@@ -166,7 +194,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.webhook-sink
-    image: ledgerline-webhook-sink:local
+    image: ${COMPOSE_PROJECT_NAME}-webhook-sink:local
     environment:
       WEBHOOK_SINK_PORT: "8090"
       # Must match the registered endpoint's whsec_ value to verify deliveries. The default is the
@@ -191,7 +219,7 @@ services:
   # `docker compose run --rm seed` reruns the seed; on a seeded database it detects the demo
   # merchant and exits 0.
   seed:
-    image: ledgerline-api:local
+    image: ${COMPOSE_PROJECT_NAME}-api:local
     depends_on:
       postgres:
         condition: service_healthy

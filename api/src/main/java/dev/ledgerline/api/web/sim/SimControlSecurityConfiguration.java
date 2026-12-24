@@ -13,7 +13,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -22,9 +21,9 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The security chain behind {@code /sim-control/*} (FR-1.29, decision K14): demo mode only, and
+ * The security chain behind {@code /sim-control/*} (FR-1.29): demo mode only, and
  * then a dashboard session for every control except the clock read, which also accepts a bearer
- * API key (decision K45). The rest of the console never accepts a key. Mutating session requests
+ * API key. The rest of the console never accepts a key. Mutating session requests
  * carry the same {@code ll_csrf} cookie / {@code X-CSRF-Token} contract as the rest of the
  * dashboard's paths.
  *
@@ -60,7 +59,8 @@ public class SimControlSecurityConfiguration {
                         // missing session (401) instead of a CSRF failure; only the clock read
                         // accepts their key
                         .requireCsrfProtectionMatcher(SimControlSecurityConfiguration::requiresCsrf))
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                // naming a creation policy instead would save every API key request into a session
+                .sessionManagement(session -> session.requireExplicitAuthenticationStrategy(true))
                 .securityContext(context -> context.securityContextRepository(sessions))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .addFilterBefore(requestIdFilter, UsernamePasswordAuthenticationFilter.class)

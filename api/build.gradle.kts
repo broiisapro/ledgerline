@@ -22,6 +22,9 @@ dependencies {
     implementation(libs.jackson.databind)
     implementation(libs.micrometer.registry.prometheus)
 
+    // The broker relay and the read-model consumers use the plain client, without a Spring layer.
+    implementation(libs.kafka.clients)
+
     // Argon2id password hashing (FR-1.22) and the published API docs (FR-1.30).
     implementation(libs.bouncycastle)
     implementation(libs.springdoc.openapi.starter.webmvc.ui)
@@ -35,6 +38,8 @@ dependencies {
     integrationTestImplementation(libs.spring.boot.starter.jooq.test)
     integrationTestImplementation(libs.spring.boot.starter.flyway.test)
     integrationTestImplementation(libs.awaitility)
+    // Only the tests tagged `streaming` start a broker.
+    integrationTestImplementation(libs.testcontainers.redpanda)
     integrationTestImplementation(libs.openapi.request.validator.mockmvc)
     // The Postgres tier of the FR-1.25 property suite runs from the integrationTest source set and
     // reuses ledger-core's generators, commands and harness; the fixtures export jetCheck (#84).
@@ -65,7 +70,7 @@ tasks.withType<Test>().matching { it.name == "propertyTest" || it.name == "prope
     // the same pinned image and roles script ll.integration-test sets, because PostgresIT starts
     // the container from these system properties
     systemProperty("ledgerline.postgres.image",
-        "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24")
+        "postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0")
     systemProperty("ledgerline.roles.script",
         rootProject.layout.projectDirectory.file("docker/postgres/init/01-roles.sql").asFile.absolutePath)
 }

@@ -5,13 +5,14 @@
 # Build from the repository root:
 #   docker build -f docker/Dockerfile.sim -t ledgerline-processor-sim .
 
-FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae3688ffe578f4f92767a AS build
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 
 WORKDIR /workspace
-# The wrapper first, in its own layer: `./gradlew --version` downloads gradle-9.8.1-bin.zip into
-# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change.
-# Then the build files and lockfiles in a second layer, which resolves the
-# simulator's compile classpath with no sources present, so the dependency jars are cached too.
+# The next layers are the same in Dockerfile.api, line for line, so a build of both images runs them
+# once. The wrapper comes first: `./gradlew --version` downloads the Gradle distribution. Then the
+# build files and lockfiles, which are all it takes to download every jar the applications need.
+# Docker reuses both layers until one of those files changes. The build after them is offline, so a
+# jar missing from the layer stops the build instead of being downloaded again on every change.
 COPY gradlew gradlew.bat ./
 COPY gradle/wrapper gradle/wrapper
 RUN chmod +x gradlew && ./gradlew --version
@@ -24,13 +25,13 @@ COPY db/build.gradle.kts db/gradle.lockfile db/
 COPY processor-sim/build.gradle.kts processor-sim/gradle.lockfile processor-sim/
 COPY api/build.gradle.kts api/gradle.lockfile api/
 COPY loadtest/build.gradle.kts loadtest/gradle.lockfile loadtest/
-RUN ./gradlew :processor-sim:compileJava --no-daemon
+RUN ./gradlew :ledger-core:downloadDependencies :db:downloadDependencies :processor-sim:downloadDependencies :api:downloadDependencies --no-daemon
 
 COPY . .
-RUN ./gradlew :processor-sim:bootJar --no-daemon
+RUN ./gradlew :processor-sim:bootJar --no-daemon --offline
 
 
-FROM eclipse-temurin:25-jre@sha256:79605dbd43984ded68dd0628983e46f773a47b08d4b70a4f270be7034b4062b5 AS runtime
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a AS runtime
 
 WORKDIR /app
 COPY --from=build /workspace/processor-sim/build/libs/processor-sim.jar /app/app.jar

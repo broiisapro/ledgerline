@@ -57,6 +57,9 @@ class PointInTimePerformanceIT extends PostgresIT {
     private ConcurrencyRetryPolicy retryPolicy;
 
     @Autowired
+    private ConcurrencyStrategy strategy;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -64,7 +67,7 @@ class PointInTimePerformanceIT extends PostgresIT {
         MerchantId merchant = ids.merchantId();
         jdbc.update("INSERT INTO merchants (id, name) VALUES (?, ?)", merchant.value(), "point in time performance");
         JooqLedgerService ledger = new JooqLedgerService(dsl, writer, Clock.systemUTC(), retryPolicy,
-                transactions, ids, metrics).forMerchant(merchant);
+                transactions, ids, metrics, strategy).forMerchant(merchant);
         Account account = ledger.createAccount(new NewAccount("hot", AccountType.ASSET, CAD, "hot account"));
         Account contra = ledger.createAccount(new NewAccount("hot_contra", AccountType.EQUITY, CAD, "contra"));
         bulkInsert(merchant, account.id().value(), contra.id().value());

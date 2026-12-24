@@ -11,8 +11,7 @@ import java.util.Objects;
 /**
  * One fully-decided ledger operation the property suite can execute against a
  * {@link dev.ledgerline.core.LedgerService}: create an account, post an entry or reverse one. The
- * op is plain data so the same operations can be replayed against the Postgres-backed ledger in
- * Wave 2.
+ * op is plain data so the same operations can be replayed against the Postgres-backed ledger.
  *
  * <p>Accounts are referenced by their index in the {@link LedgerSession}'s creation order rather
  * than by id, so one generated sequence can run against any implementation (each implementation

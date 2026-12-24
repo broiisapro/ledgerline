@@ -70,10 +70,13 @@ class LedgerWritePathIT extends PostgresIT {
     private ConcurrencyRetryPolicy retryPolicy;
 
     @Autowired
+    private ConcurrencyStrategy strategy;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     private JooqLedgerService engine(Clock clock, MerchantId merchant) {
-        return new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics)
+        return new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics, strategy)
                 .forMerchant(merchant);
     }
 
@@ -278,7 +281,7 @@ class LedgerWritePathIT extends PostgresIT {
         SimpleMeterRegistry localMetrics = new SimpleMeterRegistry();
         ConcurrencyRetryPolicy localRetryPolicy = new ConcurrencyRetryPolicy(5, 200, 8, Thread::sleep, localMetrics);
         JooqLedgerService ledger = new JooqLedgerService(dsl, writer, Clock.systemUTC(), localRetryPolicy,
-                transactions, ids, localMetrics).forMerchant(merchant);
+                transactions, ids, localMetrics, strategy).forMerchant(merchant);
         Account source = newAccount(ledger, "source", AccountType.ASSET, CAD);
         Account sink = newAccount(ledger, "sink", AccountType.ASSET, CAD);
         Account equity = newAccount(ledger, "opening_equity", AccountType.EQUITY, CAD);

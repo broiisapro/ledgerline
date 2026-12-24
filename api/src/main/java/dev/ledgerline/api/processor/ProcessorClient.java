@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The port to the simulated card processor and bank rail (PRD section 9). Frozen for Phase 1:
- * signature changes need orchestrator approval through a contract PR.
+ * The port to the simulated card processor and bank rail (PRD section 9). Its signatures
+ * are a contract between modules: change them in a pull request of their own.
  *
  * <p>Every call is made outside any database transaction (FR-1.19) and carries a deterministic
  * processor idempotency key, so an unknown outcome is resolved by {@link #lookup(String)} and never

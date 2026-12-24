@@ -3,6 +3,7 @@ package dev.ledgerline.api.processor.events;
 import static dev.ledgerline.db.jooq.Tables.WORKER_CURSORS;
 
 import dev.ledgerline.api.common.TransactionHelper;
+import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.api.processor.ProcessorClient.EventPage;
 import dev.ledgerline.api.processor.ProcessorClient.ProcessorEvent;
@@ -19,7 +20,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * The one processor feed consumer (decision K29): it reads {@code ProcessorClient.events(cursor,
+ * The one processor feed consumer: it reads {@code ProcessorClient.events(cursor,
  * limit)} with the cursor persisted in {@code worker_cursors}, applies each event through the
  * {@link ProcessorEventListener} that claims its type, and advances the cursor in the same
  * transaction as the effects — so a crash re-delivers a page and the listeners' per-event
@@ -41,18 +42,20 @@ public class ProcessorEventConsumer {
     private final ProcessorClient processor;
     private final DSLContext dsl;
     private final TransactionHelper transactions;
+    private final ConcurrencyRetryPolicy retryPolicy;
     private final List<ProcessorEventListener> listeners;
     private final Clock clock;
     private final int batchSize;
     private final int maxPagesPerPoll;
 
     public ProcessorEventConsumer(ProcessorClient processor, DSLContext dsl, TransactionHelper transactions,
-            List<ProcessorEventListener> listeners, Clock clock,
+            ConcurrencyRetryPolicy retryPolicy, List<ProcessorEventListener> listeners, Clock clock,
             @Value("${ledgerline.processor.events.batch-size:100}") int batchSize,
             @Value("${ledgerline.processor.events.max-pages-per-poll:10}") int maxPagesPerPoll) {
         this.processor = Objects.requireNonNull(processor, "processor");
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
         this.listeners = List.copyOf(Objects.requireNonNull(listeners, "listeners"));
         this.clock = Objects.requireNonNull(clock, "clock");
         if (batchSize < 1 || batchSize > 100) {
@@ -87,11 +90,16 @@ public class ProcessorEventConsumer {
             if (events.isEmpty()) {
                 return applied;
             }
-            transactions.inTransaction(() -> {
-                for (ProcessorEvent event : events) {
-                    dispatch(event);
-                }
-                saveCursor(events.getLast().id());
+            // two pollers can apply the same page at once; the one that loses applies it again, and the
+            // listeners skip what the other one committed
+            retryPolicy.retry(() -> {
+                transactions.inTransaction(() -> {
+                    for (ProcessorEvent event : events) {
+                        dispatch(event);
+                    }
+                    saveCursor(events.getLast().id());
+                });
+                return null;
             });
             applied += events.size();
             if (events.size() < batchSize) {
