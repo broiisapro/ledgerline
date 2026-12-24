@@ -1,15 +1,9 @@
 name: nightly
 
-# The nightly tier (FR-1.25): the million-operation property suites, in-memory and Postgres, plus
-# the `@Tag("slow")` integration tests that stay out of the PR pipeline, and FR-1.27's Schemathesis
-# fuzz run against a freshly composed, seeded stack. It never runs on pull requests:
-# `workflow_dispatch` starts it on demand and a weekly schedule starts it on Sunday morning
-# (13:17 UTC, 08:17/09:17 America/Toronto depending on DST), while the Mac that hosts the single
-# self-hosted runner is awake. The former 03:17 UTC slot fired while the Mac was asleep: the
-# 2026-10-25 scheduled run never reached a runner (both jobs were cancelled while queued, with no
-# step logs), so a missed nightly was indistinguishable from a failed one. The single runner
-# (decision K27) executes the two jobs one at a time; a manual dispatch is the recovery path for a
-# week when the machine was off.
+# The long-running suites: the million-operation property tests, in memory and on PostgreSQL, the
+# `@Tag("slow")` integration tests, and a Schemathesis fuzz run against a freshly built and seeded
+# stack. They never run on pull requests: a weekly schedule starts them on Sunday at 13:17 UTC, and
+# `workflow_dispatch` starts them on demand.
 
 on:
   workflow_dispatch:
@@ -23,24 +17,27 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1
-
 jobs:
   nightly:
     name: nightly
-    runs-on: [self-hosted, macOS, ARM64]
-    # The million-operation Postgres tier is the long pole; the timeout only stops a hang.
-    timeout-minutes: 720
+    runs-on: ubuntu-latest
+    # GitHub stops a job after six hours; this stops a hang a little earlier.
+    timeout-minutes: 350
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: Install Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
       - name: One million property operations and the slow integration tests
         shell: bash
         run: |
           set -euo pipefail
           ./gradlew :api:propertyTestNightly :api:slowTest \
-            -Pledgerline.prop.ops=1000000 --no-daemon --max-workers=1
+            -Pledgerline.prop.ops=1000000 --no-daemon --no-build-cache
       - name: Upload the test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -55,10 +52,8 @@ jobs:
 
   schemathesis:
     name: schemathesis
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    # A dedicated compose project and host ports: the nightly stack runs beside any developer stack
-    # on the shared Mac (decision K27).
     env:
       COMPOSE_PROJECT_NAME: ll-nightly-${{ github.run_id }}
       LEDGERLINE_API_PORT: "18080"
