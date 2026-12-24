@@ -14,8 +14,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * Replays the events of every payment and compares the result with its {@code payment_intents} row,
- * while the API keeps running. It only reports what differs. With {@code --write} it also sets those
- * rows to what the events give, and with {@code --merchant=mch_…} it looks at one merchant only.
+ * while the API keeps running. With {@code --merchant=mch_…} it looks at one merchant only.
+ *
+ * <p>It only reports the rows that differ. With {@code --write} it also sets them to what the events
+ * give. Read the report first: a change that has no event is lost that way.
  *
  * <p>Exit codes: 0 when every row is right in the end, 1 when some are not, 2 for a wrong argument.
  *
@@ -65,7 +67,7 @@ public final class EventSourcedRebuild {
             }
         }
         PaymentEvents.Replayed found = replay(context, payments, write);
-        found.different().forEach(id -> System.err.println("DIFFERENT: " + id));
+        found.different().forEach(payment -> System.err.println("DIFFERENT: " + payment));
         found.withoutEvents().forEach(id -> System.err.println("NO EVENTS: " + id));
         boolean right = found.withoutEvents().isEmpty() && (write || found.different().isEmpty());
         String summary = "%d payments replayed, %d %s, %d without events".formatted(found.payments(),

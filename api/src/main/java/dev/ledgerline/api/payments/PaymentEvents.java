@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,6 +26,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.impl.DSL;
 import org.slf4j.Logger;
@@ -110,28 +112,49 @@ class PaymentEvents {
     /** Sets every column that can change, if the row is still in the expected condition. */
     private int setRow(PaymentIntentAggregate state, Condition expected) {
         return dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.STATUS, state.status().wireName())
-                .set(PAYMENT_INTENTS.PM_BRAND, state.pmBrand())
-                .set(PAYMENT_INTENTS.PM_LAST4, state.pmLast4())
-                .set(PAYMENT_INTENTS.PM_EXP_MONTH, state.pmExpMonth())
-                .set(PAYMENT_INTENTS.PM_EXP_YEAR, state.pmExpYear())
-                .set(PAYMENT_INTENTS.FAILURE_CODE, state.failureCode())
-                .set(PAYMENT_INTENTS.REVIEW_STATUS,
-                        state.reviewStatus() == null ? null : state.reviewStatus().wireName())
-                .set(PAYMENT_INTENTS.PROCESSOR_OUTCOME, state.processorOutcome() == null
-                        ? null
-                        : state.processorOutcome().name().toLowerCase(Locale.ROOT))
-                .set(PAYMENT_INTENTS.FEE_MINOR, state.feeMinor())
-                .set(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR, state.amountCapturedMinor())
-                .set(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR, state.amountRefundedMinor())
-                .set(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE,
-                        state.statusBeforeDispute() == null ? null : state.statusBeforeDispute().wireName())
-                .set(PAYMENT_INTENTS.CAPTURE_ENTRY_ID, state.captureEntryId())
-                .set(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID, state.settlementEntryId())
-                .set(PAYMENT_INTENTS.VERSION, state.version())
-                .set(PAYMENT_INTENTS.UPDATED_AT, utc(state.updatedAt()))
+                .set(columns(state))
                 .where(PAYMENT_INTENTS.ID.eq(state.id()).and(expected))
                 .execute();
+    }
+
+    /** Every column that can change, with the value the events give. */
+    private static Map<Field<?>, Object> columns(PaymentIntentAggregate state) {
+        Map<Field<?>, Object> columns = new LinkedHashMap<>();
+        columns.put(PAYMENT_INTENTS.STATUS, state.status().wireName());
+        columns.put(PAYMENT_INTENTS.PM_BRAND, state.pmBrand());
+        columns.put(PAYMENT_INTENTS.PM_LAST4, state.pmLast4());
+        columns.put(PAYMENT_INTENTS.PM_EXP_MONTH, state.pmExpMonth());
+        columns.put(PAYMENT_INTENTS.PM_EXP_YEAR, state.pmExpYear());
+        columns.put(PAYMENT_INTENTS.FAILURE_CODE, state.failureCode());
+        columns.put(PAYMENT_INTENTS.REVIEW_STATUS,
+                state.reviewStatus() == null ? null : state.reviewStatus().wireName());
+        columns.put(PAYMENT_INTENTS.PROCESSOR_OUTCOME, state.processorOutcome() == null
+                ? null
+                : state.processorOutcome().name().toLowerCase(Locale.ROOT));
+        columns.put(PAYMENT_INTENTS.FEE_MINOR, state.feeMinor());
+        columns.put(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR, state.amountCapturedMinor());
+        columns.put(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR, state.amountRefundedMinor());
+        columns.put(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE,
+                state.statusBeforeDispute() == null ? null : state.statusBeforeDispute().wireName());
+        columns.put(PAYMENT_INTENTS.CAPTURE_ENTRY_ID, state.captureEntryId());
+        columns.put(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID, state.settlementEntryId());
+        columns.put(PAYMENT_INTENTS.VERSION, state.version());
+        columns.put(PAYMENT_INTENTS.UPDATED_AT, utc(state.updatedAt()));
+        return columns;
+    }
+
+    /** The columns in which a row is not what the events give, such as {@code fee_minor: 7, events: 5}. */
+    private static List<String> differences(Record row, PaymentIntentAggregate state) {
+        List<String> differences = new ArrayList<>();
+        columns(state).forEach((column, expected) -> {
+            Object stored = row.get(column) instanceof OffsetDateTime time
+                    ? time.withOffsetSameInstant(ZoneOffset.UTC)
+                    : row.get(column);
+            if (!Objects.equals(stored, expected)) {
+                differences.add(column.getName() + ": " + stored + ", events: " + expected);
+            }
+        });
+        return differences;
     }
 
     /**
@@ -163,8 +186,9 @@ class PaymentEvents {
                 continue;
             }
             PaymentIntentAggregate state = PaymentIntentAggregate.replay(events.get(last));
-            if (!matches(row.getValue(), state)) {
-                different.add(last);
+            List<String> differences = differences(row.getValue(), state);
+            if (!differences.isEmpty()) {
+                different.add(last + " " + String.join("; ", differences));
                 if (write) {
                     setRow(state, DSL.noCondition());
                 }
@@ -173,7 +197,12 @@ class PaymentEvents {
         return new Replayed(rows.size(), last, different, withoutEvents);
     }
 
-    /** What {@link #replayAfter} found: how many payments, the last id, and the ones to look at. */
+    /**
+     * What {@link #replayAfter} found.
+     *
+     * @param different the payments whose rows are not what the events give, with the columns
+     * @param withoutEvents the ids of payments nothing can be said about
+     */
     record Replayed(int payments, String lastId, List<String> different, List<String> withoutEvents) {
     }
 
@@ -189,11 +218,6 @@ class PaymentEvents {
         return new SequencedEvent(row.get(PAYMENT_INTENT_EVENTS.INTENT_ID), row.get(PAYMENT_INTENT_EVENTS.SEQ),
                 row.get(PAYMENT_INTENT_EVENTS.OCCURRED_AT).toInstant(),
                 PaymentEventJson.read(row.get(PAYMENT_INTENT_EVENTS.TYPE), row.get(PAYMENT_INTENT_EVENTS.PAYLOAD)));
-    }
-
-    private static boolean matches(Record row, PaymentIntentAggregate state) {
-        return snapshot(row, state.openRefunds()).equals(snapshot(state))
-                && row.get(PAYMENT_INTENTS.UPDATED_AT).toInstant().equals(state.updatedAt());
     }
 
     private PaymentIntentAggregate catchUp(Record row, PaymentIntentAggregate recorded) {
