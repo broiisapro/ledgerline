@@ -99,7 +99,7 @@ describe("payments list", () => {
   });
 
   /**
-   * K55 regression. The default created-to is the end of the API's simulated business day (K49),
+   * Regression test. The default created-to is the end of the API's simulated business day,
    * which arrives after the session does. The list used to fetch its first page once before that
    * default was known and again once it arrived; `keepPreviousData` kept the first answer on
    * screen while the second request was in flight, so the pager was disabled at the very moment a

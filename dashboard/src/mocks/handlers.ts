@@ -40,7 +40,7 @@ export function problem(status: number, code: Problem["code"], detail: string): 
 
 /**
  * The contract's session example with the dashboard's mock values: the CSRF token from
- * `GET /auth/me` (decision K14) and the `demo_mode` flag that gates the simulator console
+ * `GET /auth/me` and the `demo_mode` flag that gates the simulator console
  * (FR-1.29). The mocks always sign in as a demo merchant, so the console is visible in tests.
  */
 const demoSession: components["schemas"]["Session"] = {

@@ -16,7 +16,7 @@ const CELL = "px-3 py-2 text-sm";
  * The as-of picker turns the chosen local instant into the RFC 3339 UTC `as_of` query parameter
  * and Clear returns to the current balances.
  *
- * In demo mode the picker's default is the API's simulated clock (decision K49), read from the
+ * In demo mode the picker's default is the API's simulated clock, read from the
  * response's own `as_of`: the page's current-balances request is the clock read, so no second
  * request and no separate clock state is involved. The seed can be weeks ahead, and a default
  * taken from the browser would name a day that has not happened yet in the demo's world. Until the

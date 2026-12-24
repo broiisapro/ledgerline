@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 /** How long the free tier may take before the dashboard admits the server is waking up. */
 export const SLOW_SERVER_THRESHOLD_MS = 3000;
 
-/** The API's own readiness endpoint; same origin in every deployment (decision K6). */
+/** The API's own readiness endpoint; same origin in every deployment. */
 export const HEALTH_URL = "/actuator/health";
 
 /**

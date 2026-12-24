@@ -27,7 +27,7 @@ test.describe("merchant balances against the seeded demo", () => {
     expect(cadBalance?.available_minor ?? 0).toBeGreaterThan(0);
     await expect(cad.getByText(/\$[\d,]+\.\d{2}/).first()).toBeVisible();
 
-    // In demo mode the picker's default is the API's simulated clock (decision K49), which the
+    // In demo mode the picker's default is the API's simulated clock, which the
     // seed moved about a month ahead of the browser's clock.
     const asOfInput = page.getByLabel("As of");
     await expect(asOfInput).not.toHaveValue("");
