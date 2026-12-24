@@ -50,7 +50,7 @@ export function newIdempotencyKey(): string {
  * The CSRF token for session-authenticated mutating requests. `auth/session.ts` sets it from the
  * session response whenever `GET /auth/me` resolves and clears it on sign-out; until the contract
  * declares where the token travels, this is the one place the dashboard keeps it. Requests made
- * before a session exists (sign-in) and after sign-out carry no token, which matches decision K14.
+ * before a session exists (sign-in) and after sign-out carry no token: there is no session to protect.
  */
 let csrfToken: string | null = null;
 

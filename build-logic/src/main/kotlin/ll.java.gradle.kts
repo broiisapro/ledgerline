@@ -9,6 +9,7 @@
 // gradle.lockfile of a module after its dependencies change.
 
 import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 
@@ -65,5 +66,21 @@ tasks.register("resolveAndLockAll") {
             "Run this task with --write-locks: ./gradlew resolveAndLockAll --write-locks"
         }
         configurations.filter { it.isCanBeResolved }.forEach { it.resolve() }
+    }
+}
+
+// Downloads the jars needed to compile and run this module, without compiling anything. The image
+// builds run it in a layer of its own that only changes with the build files, so a source change
+// downloads nothing.
+tasks.register("downloadDependencies") {
+    description = "Downloads the external jars of the compile and runtime classpaths."
+    group = "help"
+    val jars = listOf("compileClasspath", "annotationProcessor", "runtimeClasspath").map { name ->
+        configurations.named(name).get().incoming
+            .artifactView { componentFilter { it is ModuleComponentIdentifier } }
+            .files
+    }
+    doLast {
+        logger.lifecycle("{} jars ready", jars.flatMap { it.files }.distinct().size)
     }
 }
