@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The PRD §12 smoke check. Node is already required by the definition of done, so the wrapper only
+# The smoke check. Node is already required by the definition of done, so the wrapper only
 # resolves the repository root and hands off to the script; no jq or Python is needed.
 #
 #   ./scripts/smoke.sh                  # the clean lifecycle

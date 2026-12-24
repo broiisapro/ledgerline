@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The PRD §12 smoke check against the compose stack.
+ * The smoke check against the compose stack.
  *
  * It provisions a fresh merchant for itself (so it is repeatable on a seeded database), then
  * exercises the public API end to end: a payment, an idempotent replay, a reused key, a signed
