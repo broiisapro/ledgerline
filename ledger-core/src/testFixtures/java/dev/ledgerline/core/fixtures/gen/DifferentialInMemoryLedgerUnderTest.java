@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * The differential {@link LedgerUnderTest} stub: two independent in-memory ledgers with separate
  * id generators and the same clock, fed the same operations by the session. It proves the seam the
- * Wave 2 Postgres tier reuses — the Postgres under-test swaps the primary for the jOOQ ledger and
+ * Postgres tier reuses — the Postgres under-test swaps the primary for the jOOQ ledger and
  * keeps the in-memory reference.
  */
 public final class DifferentialInMemoryLedgerUnderTest implements LedgerUnderTest {

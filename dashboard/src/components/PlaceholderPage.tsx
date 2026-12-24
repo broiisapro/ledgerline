@@ -1,5 +1,5 @@
 /**
- * Shared frame for pages that are scaffolded in Wave 0 and implemented in later epics. Each
+ * Shared frame for pages that are registered but not implemented yet. Each
  * placeholder names the contract operations the page will call, so the wiring work has an obvious
  * starting point.
  */

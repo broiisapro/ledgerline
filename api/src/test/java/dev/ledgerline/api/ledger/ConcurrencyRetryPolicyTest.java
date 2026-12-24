@@ -90,6 +90,24 @@ class ConcurrencyRetryPolicyTest {
     }
 
     @Test
+    void aConflictPostgresReportedBecomesOurExceptionWhenTheAttemptsRunOut() {
+        for (String state : List.of("40001", "40P01")) {
+            RuntimeException reported = new RuntimeException("commit failed", new SQLException("database", state));
+            AtomicInteger attempts = new AtomicInteger();
+
+            ConcurrencyConflictException failure = assertThrows(ConcurrencyConflictException.class,
+                    () -> policy(3).retry(() -> {
+                        attempts.incrementAndGet();
+                        throw reported;
+                    }));
+
+            assertEquals(3, attempts.get());
+            assertEquals(reported, failure.getCause(), "the database's own error is kept");
+            assertTrue(failure.getMessage().contains(state), failure.getMessage());
+        }
+    }
+
+    @Test
     void fullJitterNeverExceedsTheCappedExponentialBackoff() {
         assertThrows(ConcurrencyConflictException.class, () -> policy(5).retry(() -> {
             throw new ConcurrencyConflictException("always");

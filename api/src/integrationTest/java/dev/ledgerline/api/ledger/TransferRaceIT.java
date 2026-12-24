@@ -88,6 +88,9 @@ class TransferRaceIT extends PostgresIT {
     private ConcurrencyRetryPolicy retryPolicy;
 
     @Autowired
+    private ConcurrencyStrategy strategy;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -96,7 +99,7 @@ class TransferRaceIT extends PostgresIT {
         jdbc.update("INSERT INTO merchants (id, name) VALUES (?, ?)", merchant.value(), "transfer race");
         ForcedInterleaving interleaving = new ForcedInterleaving();
         JooqLedgerService ledger = new JooqLedgerService(dsl, writer, Clock.systemUTC(), retryPolicy,
-                transactions, ids, metrics, interleaving, null).forMerchant(merchant);
+                transactions, ids, metrics, strategy, interleaving, null).forMerchant(merchant);
 
         List<AccountId> accounts = new ArrayList<>();
         List<Long> funding = new ArrayList<>();

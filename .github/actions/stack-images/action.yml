@@ -1,0 +1,37 @@
+name: Build the stack's images
+description: >-
+  Builds the images of compose.yaml and loads them into Docker under the names compose expects, so
+  `docker compose -p <project> up --no-build` finds them. A hosted runner starts with an empty
+  Docker cache; without the shared one every run downloads all dependencies again, and Maven
+  Central answers "429 Too Many Requests" when several runs do so at once.
+inputs:
+  project:
+    description: The compose project the images are named after.
+    required: true
+runs:
+  using: composite
+  steps:
+    # The seed service mounts this folder. If it is missing, Docker creates it as root on Linux, and
+    # the fuzzer and the load test cannot write their reports next to it.
+    - shell: bash
+      run: mkdir -p loadtest/build/seed
+    - uses: docker/setup-buildx-action@v4
+    - uses: docker/bake-action@v7
+      with:
+        source: .
+        files: compose.yaml
+        load: true
+        # Runs on main fill the cache and every run reads it. A cache written by a pull request would
+        # be invisible to the others and only push useful entries out.
+        #
+        # `name:` in compose.yaml wins over COMPOSE_PROJECT_NAME here, so the names are set one by one.
+        set: |
+          api.tags=${{ inputs.project }}-api:local
+          processor-sim.tags=${{ inputs.project }}-processor-sim:local
+          webhook-sink.tags=${{ inputs.project }}-webhook-sink:local
+          api.cache-from=type=gha,scope=api
+          processor-sim.cache-from=type=gha,scope=processor-sim
+          webhook-sink.cache-from=type=gha,scope=webhook-sink
+          ${{ github.ref == 'refs/heads/main' && 'api.cache-to=type=gha,scope=api,mode=max,ignore-error=true' || '' }}
+          ${{ github.ref == 'refs/heads/main' && 'processor-sim.cache-to=type=gha,scope=processor-sim,mode=max,ignore-error=true' || '' }}
+          ${{ github.ref == 'refs/heads/main' && 'webhook-sink.cache-to=type=gha,scope=webhook-sink,mode=max,ignore-error=true' || '' }}
