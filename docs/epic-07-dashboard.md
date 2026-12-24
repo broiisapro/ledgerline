@@ -32,10 +32,17 @@ drawer and the `GET`/`PUT /v1/payout_schedule` editor. Webhooks creates endpoint
 secret is shown once), lists the delivery log with every attempt's status code, latency and
 response excerpt, and resends a delivery. API keys creates, rolls and revokes keys, revealing a new
 secret exactly once. Reconciliation lists runs with break counts by type, filters and pages the
-breaks, links them to ledger entries and downloads the CSV. The simulator console is reachable only
+breaks, links them to ledger entries and downloads the CSV. Money requests lists, creates and cancels
+requests to a payer, and offers the `pacs.008` document of an accepted one. The risk backtest runs
+edited rules on past payments and shows what would change, with precision and recall. Reports shows a
+daily summary per currency as totals, a chart and a table, with a badge for the delay of the read
+models when they are on. The payment detail also shows the risk check with every rule's inputs and
+limits, and approves or rejects a payment in review. Webhooks also rotates an endpoint's secret.
+
+The simulator console is reachable only
 when the session says the API is in demo mode; it creates a test payment with any documented test
 token, advances the simulated clock, writes a settlement file, runs reconciliation, edits the
-processor fault injection and starts a fresh demo merchant epoch without deleting or editing the
+processor fault injection, answers money requests as the payer and starts a fresh demo merchant epoch without deleting or editing the
 older epochs in the append-only journal. `LoginScreen` is the auth shell rather than a routed page:
 a 401 from `GET /auth/me` renders it instead of the navigation, and the home route redirects to the
 payments list. On a cold hosted demo the shell shows a non-blocking "Waking up the server (free
@@ -85,8 +92,8 @@ credit-normal account shows the same economic movement as a positive figure. `Ti
 the viewer's local time and puts the UTC instant in the `title` attribute, as FR-1.29 asks. Money is
 never parsed into a floating-point value for arithmetic; only presentation divides by the exponent.
 
-**Accessibility and UX.** Every page is exercised by `src/test/a11y.test.tsx` with axe-core: the
-login screen, all nine signed-in pages, an open create-key dialog and the payout drawer must report
+**Accessibility and UX.** The first nine pages are exercised by `src/test/a11y.test.tsx` with axe-core;
+the newer pages run axe in their own tests. In the shared suite the login screen, all nine signed-in pages, an open create-key dialog and the payout drawer must report
 zero violations. The same suite proves the `Dialog` primitive traps focus, wraps at both ends,
 closes on Escape and restores focus to its trigger, and that the skip link focuses `#main`. Every
 form control has a label, tables have captions or accessible names, status messages use
@@ -156,8 +163,8 @@ demo stack, with demo mode on, because the seed and the smoke check use the simu
 
 ## Verification
 
-- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 87 component
-  tests in 12 files, webhook-sink 25 tests in 2 files.
+- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 223 component
+  tests in 20 files, webhook-sink 29 tests in 2 files.
 - `pnpm -C dashboard test:e2e` against `docker compose up -d --build --wait` on a fresh volume:
   14 Playwright tests pass.
 - `pnpm openapi:lint` reports zero errors; `pnpm openapi:types && git diff --exit-code
