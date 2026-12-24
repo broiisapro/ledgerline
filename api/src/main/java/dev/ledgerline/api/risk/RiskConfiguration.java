@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Configuration;
 public class RiskConfiguration {
 
     @Bean
-    RiskRules riskRules(RiskProperties properties) {
+    RiskRulesFile riskRules(RiskProperties properties) {
         return RiskRulesLoader.read(properties.rules());
     }
 }
