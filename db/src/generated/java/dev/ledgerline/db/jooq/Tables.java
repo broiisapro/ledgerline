@@ -38,6 +38,7 @@ import dev.ledgerline.db.jooq.tables.SystemSettings;
 import dev.ledgerline.db.jooq.tables.Users;
 import dev.ledgerline.db.jooq.tables.WebhookAttempts;
 import dev.ledgerline.db.jooq.tables.WebhookDeliveries;
+import dev.ledgerline.db.jooq.tables.WebhookEndpointSecrets;
 import dev.ledgerline.db.jooq.tables.WebhookEndpoints;
 import dev.ledgerline.db.jooq.tables.WorkerCursors;
 
@@ -218,6 +219,11 @@ public class Tables {
      * The table <code>webhook_deliveries</code>.
      */
     public static final WebhookDeliveries WEBHOOK_DELIVERIES = WebhookDeliveries.WEBHOOK_DELIVERIES;
+
+    /**
+     * The table <code>webhook_endpoint_secrets</code>.
+     */
+    public static final WebhookEndpointSecrets WEBHOOK_ENDPOINT_SECRETS = WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS;
 
     /**
      * The table <code>webhook_endpoints</code>.
