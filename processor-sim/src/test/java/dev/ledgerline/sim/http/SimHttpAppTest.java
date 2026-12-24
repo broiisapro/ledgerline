@@ -29,8 +29,9 @@ import tools.jackson.databind.ObjectMapper;
         "processor-sim.seed=20261017",
         "processor-sim.injection.latency-p50-ms=0",
         "processor-sim.injection.latency-p99-ms=0",
-        "processor-sim.delays.dispute-open-ms=50",
-        "processor-sim.delays.dispute-resolve-ms=50",
+        // long enough that only advancing the simulated clock opens a dispute, however slow the machine is
+        "processor-sim.delays.dispute-open-ms=60000",
+        "processor-sim.delays.dispute-resolve-ms=60000",
         "processor-sim.delays.payout-ms=50",
         "processor-sim.delays.timeout-hold-ms=400",
 })
@@ -42,17 +43,20 @@ class SimHttpAppTest {
              "payout_failure_rate": 0, "seed": 20261017}
             """;
 
+    /** Only there to end a hung call; the first request after start-up can take seconds on a busy machine. */
+    private static final Duration PATIENCE = Duration.ofSeconds(30);
+
     private static final AtomicLong KEYS = new AtomicLong();
 
     @LocalServerPort
     private int port;
 
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(PATIENCE).build();
     private final ObjectMapper mapper = new ObjectMapper();
 
     @AfterEach
     void restoreCleanFaults() throws Exception {
-        call("PUT", "/sim/v1/faults", null, CLEAN_FAULTS, Duration.ofSeconds(5));
+        call("PUT", "/sim/v1/faults", null, CLEAN_FAULTS, PATIENCE);
     }
 
     @Test
@@ -184,7 +188,7 @@ class SimHttpAppTest {
 
         assertThat(disputeEvents(allEvents())).isEmpty();
 
-        json(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 1}"));
+        json(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 121}"));
 
         List<JsonNode> disputes = disputeEvents(allEvents());
         assertThat(disputes).hasSize(4);
@@ -235,7 +239,7 @@ class SimHttpAppTest {
                 {"decline_rate": 0, "timeout_rate": 0, "error_rate": 0, "latency_p50_ms": 0, "latency_p99_ms": 0,
                  "settlement_drop_rate": 0, "settlement_duplicate_rate": 0, "settlement_amount_skew_minor": 0,
                  "settlement_phantom_count": 1, "payout_failure_rate": 0, "seed": 20261017}
-                """, Duration.ofSeconds(5)));
+                """, PATIENCE));
         assertThat(updated.get("settlement_phantom_count").asInt()).isEqualTo(1);
         assertThat(json(get("/sim/v1/faults")).get("settlement_phantom_count").asInt()).isEqualTo(1);
 
@@ -244,7 +248,7 @@ class SimHttpAppTest {
                         + charge.get("processor_ref").asString())).get("occurred_at").asString()),
                 java.time.ZoneOffset.UTC);
         Response settlement = call("GET", "/sim/v1/settlements/" + businessDate + ".csv", null, null,
-                Duration.ofSeconds(5));
+                PATIENCE);
         assertThat(settlement.status()).isEqualTo(200);
         long rows = settlement.body().lines().filter(line -> line.contains(",mch_phantom,")).count();
         assertThat(rows).isEqualTo(1);
@@ -260,7 +264,7 @@ class SimHttpAppTest {
                 {"decline_rate": 1.0, "timeout_rate": 0, "error_rate": 0, "latency_p50_ms": 0, "latency_p99_ms": 0,
                  "settlement_drop_rate": 0, "settlement_duplicate_rate": 0, "settlement_amount_skew_minor": 0,
                  "payout_failure_rate": 0, "seed": 20261017}
-                """, Duration.ofSeconds(5)));
+                """, PATIENCE));
 
         assertThat(updated.get("decline_rate").asDouble()).isEqualTo(1.0);
         JsonNode declined = json(post("/sim/v1/charges", key(), """
@@ -277,7 +281,7 @@ class SimHttpAppTest {
                 {"decline_rate": 0, "timeout_rate": 0, "error_rate": 1.0, "latency_p50_ms": 0, "latency_p99_ms": 0,
                  "settlement_drop_rate": 0, "settlement_duplicate_rate": 0, "settlement_amount_skew_minor": 0,
                  "payout_failure_rate": 0, "seed": 20261017}
-                """, Duration.ofSeconds(5));
+                """, PATIENCE);
 
         Response failed = post("/sim/v1/charges", key, """
                 {"amount_minor": 500, "currency": "CAD", "payment_method": "pm_test_visa"}
@@ -373,11 +377,11 @@ class SimHttpAppTest {
     }
 
     private Response get(String path) throws IOException, InterruptedException {
-        return call("GET", path, null, null, Duration.ofSeconds(5));
+        return call("GET", path, null, null, PATIENCE);
     }
 
     private Response post(String path, String idempotencyKey, String body) throws IOException, InterruptedException {
-        return call("POST", path, idempotencyKey, body, Duration.ofSeconds(5));
+        return call("POST", path, idempotencyKey, body, PATIENCE);
     }
 
     private Response call(String method, String path, String idempotencyKey, String body, Duration timeout)

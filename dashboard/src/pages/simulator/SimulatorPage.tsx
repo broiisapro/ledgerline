@@ -10,6 +10,7 @@ import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { isDemoMode, sessionQueryKey, useSession } from "../../auth/session";
 import { Timestamp } from "../../components/Timestamp";
+import { PayerBankSection } from "./PayerBankSection";
 
 type Currency = components["schemas"]["CurrencyCode"];
 type FaultInjection = components["schemas"]["FaultInjection"];
@@ -32,9 +33,10 @@ const TEST_TOKENS = [
 
 /**
  * FR-1.29's simulator console: demo mode only. It creates a test payment through the documented
- * test tokens, advances the simulated clock, emits a settlement file, starts a reconciliation run
- * and edits the processor fault injection. Every action's result is announced through the
- * `role="status"` output, and the page is reachable only when the session says demo mode.
+ * test tokens, advances the simulated clock, emits a settlement file, starts a reconciliation run,
+ * answers money requests as the payer and edits the processor fault injection. Every action's
+ * result is announced through the `role="status"` output, and the page is reachable only when the
+ * session says demo mode.
  */
 export function SimulatorPage() {
   const session = useSession();
@@ -145,6 +147,7 @@ function DemoConsole() {
       queryClient.setQueryData(apiClockQueryKey, clock.now);
       void queryClient.invalidateQueries({ queryKey: ["merchant-balances"] });
       void queryClient.invalidateQueries({ queryKey: ["payment-intents"] });
+      void queryClient.invalidateQueries({ queryKey: ["money-requests"] });
     },
   });
 
@@ -192,6 +195,7 @@ function DemoConsole() {
       setResetResult(result);
       await queryClient.invalidateQueries({ queryKey: ["payment-intents"] });
       await queryClient.invalidateQueries({ queryKey: ["trial-balance"] });
+      await queryClient.invalidateQueries({ queryKey: ["money-requests"] });
       await queryClient.invalidateQueries({ queryKey: sessionQueryKey });
     },
   });
@@ -440,6 +444,9 @@ function DemoConsole() {
           </p>
         )}
       </section>
+
+      {/* A new epoch is a new merchant, so answers sent for the old one are dropped. */}
+      <PayerBankSection key={resetResult?.merchant_id ?? "first-epoch"} />
 
       <section aria-labelledby="sim-faults-title" className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <h2 id="sim-faults-title" className="text-base font-semibold">

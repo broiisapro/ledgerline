@@ -31,7 +31,7 @@ class HttpRailClientTest extends RailClientContractTest {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
 
     private static ConfigurableApplicationContext simulator;
-    private static RailClient client;
+    private static HttpRailClient client;
 
     @BeforeAll
     static void startSimulator() {
@@ -87,6 +87,11 @@ class HttpRailClientTest extends RailClientContractTest {
     @Override
     protected RailClient client() {
         return client;
+    }
+
+    @Override
+    protected SimulatedPayer payer() {
+        return client.payer();
     }
 
     @Override

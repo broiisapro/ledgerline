@@ -73,6 +73,7 @@ export const ProblemCodeValues = [
   "quote_expired",
   "idempotency_key_reused",
   "concurrency_conflict",
+  "rail_unavailable",
   "rate_limited",
 ] as const;
 

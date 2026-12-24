@@ -17,7 +17,7 @@ final class RiskFixtures {
 
     /** The rules this build ships. */
     static RiskRules shippedRules() {
-        return RiskRulesLoader.read(new ClassPathResource("risk/rules.yaml"));
+        return RiskRulesLoader.read(new ClassPathResource("risk/rules.yaml")).rules();
     }
 
     static RiskFeatures ordinary() {

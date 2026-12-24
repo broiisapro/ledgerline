@@ -11,6 +11,7 @@ import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
+import dev.ledgerline.api.outbox.EventsAtCommit;
 import dev.ledgerline.api.payments.es.PaymentIntentAggregate;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent;
 import dev.ledgerline.core.CurrencyCode;
@@ -59,6 +60,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Component
 public class PaymentIntents {
 
+    /** The aggregate type of the internal events that carry a payment's state after a change. */
+    public static final String STATE_AGGREGATE = "payment_intent_state";
+
     private static final DateTimeFormatter RFC_3339 = DateTimeFormatter.ISO_INSTANT;
 
     private final DSLContext dsl;
@@ -69,10 +73,11 @@ public class PaymentIntents {
     private final TransactionHelper transactions;
     private final PaymentIntentRows rows;
     private final PaymentEvents events;
+    private final EventsAtCommit atCommit;
 
     public PaymentIntents(DSLContext dsl, IdGenerator ids, Clock clock, EventPublisher publisher,
             ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows,
-            PaymentEvents events) {
+            PaymentEvents events, EventsAtCommit atCommit) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -81,6 +86,7 @@ public class PaymentIntents {
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.rows = Objects.requireNonNull(rows, "rows");
         this.events = Objects.requireNonNull(events, "events");
+        this.atCommit = Objects.requireNonNull(atCommit, "atCommit");
     }
 
     /** Creates an intent in {@code requires_payment_method}. */
@@ -96,6 +102,7 @@ public class PaymentIntents {
             String id = ids.next("pi");
             events.create(id, new PaymentIntentEvent.Created(merchant.value(), amountMinor, currency,
                     description == null ? "" : description, safeMetadata), truncatedNow());
+            changed(id, merchant);
             return find(merchant, id).orElseThrow();
         });
     }
@@ -142,7 +149,7 @@ public class PaymentIntents {
                     PaymentIntentStateMachine.allowedActions(before.status()));
         }
         Instant now = truncatedNow();
-        PaymentIntentAggregate after = events.append(before, event, now);
+        PaymentIntentAggregate after = append(before, event, now);
         if (action == PiAction.DISPUTE_WON && after.status() != before.statusBeforeDispute()) {
             // refunds that were under way have used up the rest in the meantime
             recordTransition(before.id(), before.status(), before.statusBeforeDispute(), action, actor, reason, now);
@@ -171,8 +178,23 @@ public class PaymentIntents {
 
     /** Adds an event that leaves the status as it is. */
     private PaymentIntent change(PaymentIntentAggregate before, PaymentIntentEvent event) {
-        PaymentIntentAggregate after = events.append(before, event, truncatedNow());
+        PaymentIntentAggregate after = append(before, event, truncatedNow());
         return require(new MerchantId(after.merchantId()), after.id());
+    }
+
+    private PaymentIntentAggregate append(PaymentIntentAggregate before, PaymentIntentEvent event, Instant now) {
+        PaymentIntentAggregate after = events.append(before, event, now);
+        changed(after.id(), new MerchantId(after.merchantId()));
+        return after;
+    }
+
+    /**
+     * Announces a change to readers that keep a copy of the payment, with the state the transaction
+     * commits. The event is internal: merchants don't see it.
+     */
+    private void changed(String id, MerchantId merchant) {
+        atCommit.publish(id, () -> new DomainEvent("payment_intent.changed", STATE_AGGREGATE, id, merchant,
+                canonicalObject(require(merchant, id)), truncatedNow()));
     }
 
     /** The payment as the caller has read it, or a conflict when it has changed since. */
@@ -315,7 +337,7 @@ public class PaymentIntents {
             throw PaymentException.refundExceedsCaptured(amountMinor, intent.id(), state.amountCapturedMinor(),
                     state.amountRefundedMinor());
         }
-        events.append(state, new PaymentIntentEvent.RefundReserved(refundId, amountMinor), truncatedNow());
+        append(state, new PaymentIntentEvent.RefundReserved(refundId, amountMinor), truncatedNow());
     }
 
     /**
@@ -331,7 +353,7 @@ public class PaymentIntents {
     public void recordRefundSucceeded(String id, String refundId) {
         PaymentIntentAggregate before = events.load(id);
         Instant now = truncatedNow();
-        PaymentIntentAggregate after = events.append(before, new PaymentIntentEvent.RefundSucceeded(refundId), now);
+        PaymentIntentAggregate after = append(before, new PaymentIntentEvent.RefundSucceeded(refundId), now);
         if (PaymentIntentStateMachine.allowedActions(before.status()).contains(PiAction.REFUND_PARTIAL)) {
             boolean full = after.status() == PiState.REFUNDED;
             recordTransition(id, before.status(), after.status(), full ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL,
@@ -342,7 +364,7 @@ public class PaymentIntents {
     /** Gives back what {@link #reserveRefund} took, after the processor declined the refund. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void releaseRefund(String id, String refundId) {
-        events.append(events.load(id), new PaymentIntentEvent.RefundReleased(refundId), truncatedNow());
+        append(events.load(id), new PaymentIntentEvent.RefundReleased(refundId), truncatedNow());
     }
 
     /** Records a dispute the cardholder's bank opened. */
@@ -379,6 +401,7 @@ public class PaymentIntents {
         if (state.settlementEntryId() != null) {
             return false;
         }
+        // not announced: the settlement entry is not part of the payment that readers copy
         events.append(state, new PaymentIntentEvent.Settled(settlementEntryId), truncatedNow());
         return true;
     }

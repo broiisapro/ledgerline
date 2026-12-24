@@ -55,6 +55,10 @@ final class ReconJson {
         Map<String, Object> object = new LinkedHashMap<>();
         object.put("id", run.id());
         object.put("settlement_date", run.settlementDate().toString());
+        // absent means card, as in the API's responses
+        if (run.type() != ReconRunType.CARD) {
+            object.put("run_type", run.type().wireName());
+        }
         object.put("status", run.status());
         object.put("started_at", run.startedAt().toString());
         if (run.completedAt() != null) {
@@ -106,6 +110,7 @@ final class ReconJson {
             case "payout" -> "PAYOUT";
             case "dispute" -> "DISPUTE";
             case "dispute_reversal" -> "DISPUTE_REVERSAL";
+            case "money_request" -> "MONEY_REQUEST";
             default -> objectType.toUpperCase(java.util.Locale.ROOT);
         };
     }

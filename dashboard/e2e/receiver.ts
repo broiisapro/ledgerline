@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -21,7 +22,23 @@ export interface WebhookReceiver {
   /** The URL to register on the endpoint; the API reaches it across the Docker bridge. */
   url: string;
   /** Every request received so far, in arrival order. */
-  received: () => Array<{ webhookId: string; body: string }>;
+  received: () => ReceivedDelivery[];
+}
+
+export interface ReceivedDelivery {
+  webhookId: string;
+  timestamp: string;
+  /** One per valid signing secret: two while a rotated secret still works. */
+  signatures: string[];
+  body: string;
+}
+
+/** Whether one of the delivery's Standard Webhooks signatures was made with this `whsec_` secret. */
+export function isSignedWith(delivery: ReceivedDelivery, secret: string): boolean {
+  const expected = createHmac("sha256", Buffer.from(secret.replace(/^whsec_/, ""), "base64"))
+    .update(`${delivery.webhookId}.${delivery.timestamp}.${delivery.body}`)
+    .digest("base64");
+  return delivery.signatures.includes(`v1,${expected}`);
 }
 
 /* eslint-disable react-hooks/rules-of-hooks -- Playwright's fixture teardown callback is named `use`; it is not a React hook. */
@@ -29,7 +46,7 @@ export const test = base.extend<{ receiver: WebhookReceiver }>({
   // Playwright parses the fixture signature and requires an object destructuring pattern here.
   // eslint-disable-next-line no-empty-pattern
   receiver: async ({}, use) => {
-    const received: Array<{ webhookId: string; body: string }> = [];
+    const received: ReceivedDelivery[] = [];
     const server = http.createServer((request, response) => {
       let body = "";
       request.setEncoding("utf8");
@@ -37,7 +54,12 @@ export const test = base.extend<{ receiver: WebhookReceiver }>({
         body += chunk;
       });
       request.on("end", () => {
-        received.push({ webhookId: String(request.headers["webhook-id"] ?? ""), body });
+        received.push({
+          webhookId: String(request.headers["webhook-id"] ?? ""),
+          timestamp: String(request.headers["webhook-timestamp"] ?? ""),
+          signatures: String(request.headers["webhook-signature"] ?? "").split(" "),
+          body,
+        });
         response.writeHead(204);
         response.end();
       });

@@ -9,15 +9,24 @@ import type { components } from "../../api/schema";
 import { IntentStateBadge } from "../../components/IntentStateBadge";
 import { type AccountIndex } from "../../components/PostingsTable";
 import { Timestamp } from "../../components/Timestamp";
+import { ReviewPanel } from "./ReviewPanel";
+import { RiskCheck } from "./RiskCheck";
 import { Timeline } from "./Timeline";
 
 type Account = components["schemas"]["Account"];
 
 const LABEL = "text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400";
 
+/** The two failure codes that don't come from the processor. */
+const RISK_FAILURES = new Map([
+  ["risk_blocked", "The risk check blocked this payment. The card was not charged."],
+  ["risk_rejected", "A reviewer rejected this payment. The card was not charged."],
+]);
+
 /**
  * FR-1.29's payment detail page: the intent header plus one chronological timeline from
- * `GET /v1/payment_intents/{id}/timeline`. Everything is read through the typed client; the page
+ * `GET /v1/payment_intents/{id}/timeline`, with the risk check and its
+ * review between them. Everything is read through the typed client; the page
  * never hand-writes an API shape.
  */
 export function PaymentDetailPage() {
@@ -94,7 +103,8 @@ export function PaymentDetailPage() {
     );
   }
 
-  if (intent.isError) {
+  // A failed reload keeps the payment on screen, and with it the answer to a review.
+  if (intent.data === undefined) {
     return (
       <section aria-labelledby="payment-detail-title" className="space-y-4">
         <h1 id="payment-detail-title" className="sr-only">
@@ -111,12 +121,21 @@ export function PaymentDetailPage() {
   }
 
   const payment = intent.data;
+  const riskFailure = payment.failure_code === undefined ? undefined : RISK_FAILURES.get(payment.failure_code);
+  // Every page of the timeline may repeat the risk check; the first one is always loaded.
+  const risk = timeline.data?.pages[0]?.risk;
 
   return (
     <section aria-labelledby="payment-detail-title" className="space-y-6">
       <Link to="/payments" className="text-sm text-sky-700 hover:underline dark:text-sky-400">
         ← All payments
       </Link>
+
+      {intent.isError && (
+        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+          This payment could not be reloaded and may be out of date. {intent.error.message}
+        </p>
+      )}
 
       <div className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-3">
@@ -126,6 +145,9 @@ export function PaymentDetailPage() {
           <IntentStateBadge state={payment.state} />
           {payment.failure_code !== undefined && (
             <span className="text-xs font-medium text-red-600 dark:text-red-400">failure: {payment.failure_code}</span>
+          )}
+          {riskFailure !== undefined && (
+            <span className="text-sm text-slate-600 dark:text-slate-400">{riskFailure}</span>
           )}
         </div>
         <p className="mt-2 text-3xl font-semibold tabular-nums">
@@ -179,6 +201,10 @@ export function PaymentDetailPage() {
           </div>
         </dl>
       </div>
+
+      <ReviewPanel key={payment.id} payment={payment} />
+
+      {risk !== undefined && <RiskCheck risk={risk} currency={payment.currency} />}
 
       <section aria-labelledby="timeline-title" className="space-y-3">
         <h2 id="timeline-title" className="text-lg font-semibold tracking-tight">

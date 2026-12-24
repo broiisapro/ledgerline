@@ -20,10 +20,10 @@ public class RiskEngineConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    RiskGate riskGate(RiskProperties properties, RiskRules rules, RiskHistory history, RiskDecisionStore decisions,
-                      TransactionHelper transactions, IdGenerator ids, Clock clock) {
+    RiskGate riskGate(RiskProperties properties, RiskRulesFile active, RiskFeatureReader features,
+                      RiskDecisionStore decisions, TransactionHelper transactions, IdGenerator ids, Clock clock) {
         return properties.enabled()
-                ? new RiskEngine(rules, history, decisions, transactions, ids, clock)
+                ? new RiskEngine(active.rules(), features, decisions, transactions, ids, clock)
                 : new AllowAllRiskGate();
     }
 
