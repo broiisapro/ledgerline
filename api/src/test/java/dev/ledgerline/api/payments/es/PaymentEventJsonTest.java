@@ -33,7 +33,7 @@ class PaymentEventJsonTest {
                 new PaymentIntentEvent.ChargeDeclined("insufficient_funds"),
                 new PaymentIntentEvent.ChargeUnknown(),
                 new PaymentIntentEvent.RefundReserved("re_1", 400),
-                new PaymentIntentEvent.RefundSucceeded("re_1", false),
+                new PaymentIntentEvent.RefundSucceeded("re_1"),
                 new PaymentIntentEvent.RefundReleased("re_1"),
                 new PaymentIntentEvent.DisputeOpened("dsp_1"),
                 new PaymentIntentEvent.DisputeWon("dsp_1"),
@@ -96,7 +96,7 @@ class PaymentEventJsonTest {
                 new String[] {"refund_reserved", "{\"refund_id\":\"re_1\"}"},
                 new String[] {"refund_reserved", "{\"refund_id\":\"re_1\",\"amount_minor\":null}"},
                 new String[] {"refund_reserved", "{\"amount_minor\":5}"},
-                new String[] {"refund_succeeded", "{\"refund_id\":\"re_1\"}"},
+                new String[] {"refund_succeeded", "{}"},
                 new String[] {"settled", "{\"settlement_entry_id\":\"je_1\",\"amount_minor\":5}"},
                 new String[] {"imported", "{\"status\":\"paid\",\"amount_captured_minor\":0,"
                         + "\"amount_refunded_minor\":0,\"version\":0}"},

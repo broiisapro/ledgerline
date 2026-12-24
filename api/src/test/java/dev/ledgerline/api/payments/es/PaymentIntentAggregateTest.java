@@ -13,6 +13,7 @@ import dev.ledgerline.api.payments.es.PaymentIntentEvent.ChargeDeclined;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent.ChargeUnknown;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent.Confirmed;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent.Created;
+import dev.ledgerline.api.payments.es.PaymentIntentEvent.DisputeLost;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent.DisputeOpened;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent.DisputeWon;
 import dev.ledgerline.api.payments.es.PaymentIntentEvent.HeldForReview;
@@ -118,42 +119,67 @@ class PaymentIntentAggregateTest {
         assertIllegal("can't reserve 601 of the 600 left", payment, new RefundReserved("re_2", 601));
         assertIllegal("can't reserve 0", payment, new RefundReserved("re_2", 0));
         assertIllegal("already open", payment, new RefundReserved("re_1", 1));
-        assertIllegal("re_2 is not open", payment, new RefundSucceeded("re_2", false));
-        assertIllegal("full can't be true", payment, new RefundSucceeded("re_1", true));
+        assertIllegal("re_2 is not open", payment, new RefundSucceeded("re_2"));
 
         PaymentIntentAggregate released = apply(payment, new RefundReleased("re_1"));
         assertEquals(0, released.amountRefundedMinor());
         assertIllegal("re_1 is not open", released, new RefundReleased("re_1"));
 
-        PaymentIntentAggregate refunded = apply(payment, new RefundSucceeded("re_1", false));
+        PaymentIntentAggregate refunded = apply(payment, new RefundSucceeded("re_1"));
         assertEquals(PiState.PARTIALLY_REFUNDED, refunded.status());
         assertEquals(400, refunded.amountRefundedMinor());
 
         PaymentIntentAggregate rest = apply(refunded, new RefundReserved("re_2", 600));
-        assertIllegal("full can't be false", rest, new RefundSucceeded("re_2", false));
-        assertEquals(PiState.REFUNDED, apply(rest, new RefundSucceeded("re_2", true)).status());
+        assertEquals(PiState.REFUNDED, apply(rest, new RefundSucceeded("re_2")).status());
     }
 
-    /** While a second refund holds the rest, both answers are possible, so the event has to say which. */
     @Test
-    void theFirstOfTwoOpenRefundsRecordsWhetherThePaymentIsFullyRefunded() {
-        PaymentIntentAggregate payment = after(CREATED, CONFIRMED, APPROVED,
-                new RefundReserved("re_1", 400), new RefundReserved("re_2", 600));
+    void aPaymentIsFullyRefundedOnlyWhenNoRefundIsOpen() {
+        PaymentIntentAggregate first = after(CREATED, CONFIRMED, APPROVED, new RefundReserved("re_1", 400),
+                new RefundReserved("re_2", 600), new RefundSucceeded("re_1"));
 
-        assertEquals(PiState.PARTIALLY_REFUNDED, apply(payment, new RefundSucceeded("re_1", false)).status());
+        assertEquals(PiState.PARTIALLY_REFUNDED, first.status());
+        assertEquals(0, first.refundableMinor());
+        assertEquals(PiState.REFUNDED, apply(first, new RefundSucceeded("re_2")).status());
 
-        PaymentIntentAggregate full = apply(payment, new RefundSucceeded("re_1", true));
-        assertEquals(PiState.REFUNDED, full.status());
-        assertEquals(400, apply(full, new RefundReleased("re_2")).amountRefundedMinor());
+        PaymentIntentAggregate declined = apply(first, new RefundReleased("re_2"));
+        assertEquals(PiState.PARTIALLY_REFUNDED, declined.status());
+        assertEquals(600, declined.refundableMinor());
+    }
+
+    @Test
+    void aRefundPaidBackDuringADisputeCountsOnceTheDisputeIsWon() {
+        PaymentIntentAggregate disputed = after(CREATED, CONFIRMED, APPROVED, new RefundReserved("re_1", 400),
+                new RefundReserved("re_2", 600), new DisputeOpened("dsp_1"), new RefundSucceeded("re_1"));
+
+        assertEquals(PiState.DISPUTED, disputed.status());
+        assertEquals(PiState.PARTIALLY_REFUNDED, disputed.statusBeforeDispute());
+        assertEquals(PiState.PARTIALLY_REFUNDED, apply(disputed, new DisputeWon("dsp_1")).status());
+
+        PaymentIntentAggregate both = apply(disputed, new RefundSucceeded("re_2"));
+        assertEquals(PiState.REFUNDED, apply(both, new DisputeWon("dsp_1")).status());
+        assertEquals(PiState.DISPUTE_LOST, apply(both, new DisputeLost("dsp_1")).status());
+
+        PaymentIntentAggregate lost = apply(disputed, new DisputeLost("dsp_1"));
+        assertEquals(PiState.DISPUTE_LOST, apply(lost, new RefundSucceeded("re_2")).status());
+    }
+
+    /** Such payments exist: they used to become refunded while another refund was still open. */
+    @Test
+    void aRefundedPaymentStaysRefundedWhenItsLastRefundIsAnswered() {
+        PaymentIntentAggregate refunded = after(CREATED, imported(PiState.REFUNDED, 6, 1_000, Map.of("re_2", 600L)));
+
+        assertEquals(PiState.REFUNDED, apply(refunded, new RefundSucceeded("re_2")).status());
+        assertEquals(400, apply(refunded, new RefundReleased("re_2")).amountRefundedMinor());
     }
 
     @Test
     void aWonDisputeRestoresTheStatusAndKeepsTheNoteOfIt() {
         PaymentIntentAggregate disputed = after(CREATED, CONFIRMED, APPROVED, new RefundReserved("re_1", 400),
-                new RefundSucceeded("re_1", false), new RefundReserved("re_2", 100), new DisputeOpened("dsp_1"));
+                new RefundSucceeded("re_1"), new RefundReserved("re_2", 100), new DisputeOpened("dsp_1"));
 
         assertEquals(PiState.PARTIALLY_REFUNDED, disputed.statusBeforeDispute());
-        assertIllegal("refund_partial is not allowed in disputed", disputed, new RefundSucceeded("re_2", false));
+        assertIllegal("a payment in disputed can't be refunded", disputed, new RefundReserved("re_3", 1));
         assertEquals(400, apply(disputed, new RefundReleased("re_2")).amountRefundedMinor());
 
         PaymentIntentAggregate won = apply(disputed, new DisputeWon("dsp_1"));

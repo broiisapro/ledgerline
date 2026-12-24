@@ -42,7 +42,7 @@ class PaymentIntentAggregatePropertyTest {
     private enum Choice { ANY, LEGAL, CONTINUING }
 
     /** One attempt to add an event, {@code pick} being its place among those the choice leaves. */
-    private record Step(Choice choice, int pick, String refundId, int amount, boolean full, int seqError) {
+    private record Step(Choice choice, int pick, String refundId, int amount, int seqError) {
     }
 
     @Test
@@ -65,8 +65,9 @@ class PaymentIntentAggregatePropertyTest {
                 counts[0], counts[1], counts[2], seed);
         // otherwise a property that never gets past the first status would pass as well
         for (PiState state : PiState.values()) {
-            for (PiAction action : PiAction.values()) {
-                assertEquals(true, tried.contains(state + " " + action), () -> action + " was never tried in " + state);
+            for (PaymentIntentEvent event : events("re_1", 1)) {
+                String type = PaymentEventJson.type(event);
+                assertEquals(true, tried.contains(state + " " + type), () -> type + " was never tried in " + state);
             }
         }
     }
@@ -77,10 +78,7 @@ class PaymentIntentAggregatePropertyTest {
                 new PaymentIntentEvent.Created("mch_1", CAPTURED, CurrencyCode.CAD, "", Map.of())));
         for (Step step : sequence) {
             PaymentIntentEvent event = choose(step, expected);
-            PiAction action = action(event);
-            if (action != null) {
-                tried.add(expected.status + " " + action);
-            }
+            tried.add(expected.status + " " + PaymentEventJson.type(event));
             Instant at = START.plusSeconds(actual.seq());
             PaymentIntentAggregate before = actual;
             if (step.seqError() != 0) {
@@ -102,23 +100,7 @@ class PaymentIntentAggregatePropertyTest {
     }
 
     private static PaymentIntentEvent choose(Step step, Expected expected) {
-        List<PaymentIntentEvent> events = List.of(
-                new PaymentIntentEvent.Confirmed("visa", "4242", 12, 2099),
-                new PaymentIntentEvent.Canceled(),
-                new PaymentIntentEvent.HeldForReview(),
-                new PaymentIntentEvent.ReviewApproved(),
-                new PaymentIntentEvent.ReviewRejected("risk_rejected"),
-                new PaymentIntentEvent.Blocked("risk_blocked"),
-                new PaymentIntentEvent.ChargeApproved(1, CAPTURED, "je_capture"),
-                new PaymentIntentEvent.ChargeDeclined("generic_decline"),
-                new PaymentIntentEvent.ChargeUnknown(),
-                new PaymentIntentEvent.RefundReserved(step.refundId(), step.amount()),
-                new PaymentIntentEvent.RefundSucceeded(step.refundId(), step.full()),
-                new PaymentIntentEvent.RefundReleased(step.refundId()),
-                new PaymentIntentEvent.DisputeOpened("dsp_1"),
-                new PaymentIntentEvent.DisputeWon("dsp_1"),
-                new PaymentIntentEvent.DisputeLost("dsp_1"),
-                new PaymentIntentEvent.Settled("je_settlement"));
+        List<PaymentIntentEvent> events = events(step.refundId(), step.amount());
         List<PaymentIntentEvent> candidates = events.stream()
                 .filter(event -> switch (step.choice()) {
                     case ANY -> true;
@@ -130,7 +112,27 @@ class PaymentIntentAggregatePropertyTest {
         return chosen.get(step.pick() % chosen.size());
     }
 
-    /** The action of the state machine an event stands for, or null when it doesn't change the status. */
+    private static List<PaymentIntentEvent> events(String refundId, int amount) {
+        return List.of(
+                new PaymentIntentEvent.Confirmed("visa", "4242", 12, 2099),
+                new PaymentIntentEvent.Canceled(),
+                new PaymentIntentEvent.HeldForReview(),
+                new PaymentIntentEvent.ReviewApproved(),
+                new PaymentIntentEvent.ReviewRejected("risk_rejected"),
+                new PaymentIntentEvent.Blocked("risk_blocked"),
+                new PaymentIntentEvent.ChargeApproved(1, CAPTURED, "je_capture"),
+                new PaymentIntentEvent.ChargeDeclined("generic_decline"),
+                new PaymentIntentEvent.ChargeUnknown(),
+                new PaymentIntentEvent.RefundReserved(refundId, amount),
+                new PaymentIntentEvent.RefundSucceeded(refundId),
+                new PaymentIntentEvent.RefundReleased(refundId),
+                new PaymentIntentEvent.DisputeOpened("dsp_1"),
+                new PaymentIntentEvent.DisputeWon("dsp_1"),
+                new PaymentIntentEvent.DisputeLost("dsp_1"),
+                new PaymentIntentEvent.Settled("je_settlement"));
+    }
+
+    /** The action of the state machine an event needs, or null when the status alone can't forbid it. */
     private static PiAction action(PaymentIntentEvent event) {
         return switch (event) {
             case PaymentIntentEvent.Confirmed _ -> PiAction.CONFIRM;
@@ -138,12 +140,12 @@ class PaymentIntentAggregatePropertyTest {
             case PaymentIntentEvent.ChargeApproved _ -> PiAction.SUCCEED;
             case PaymentIntentEvent.ChargeDeclined _, PaymentIntentEvent.Blocked _,
                     PaymentIntentEvent.ReviewRejected _ -> PiAction.FAIL;
-            case PaymentIntentEvent.RefundSucceeded e -> e.full() ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL;
             case PaymentIntentEvent.DisputeOpened _ -> PiAction.DISPUTE_OPENED;
             case PaymentIntentEvent.DisputeWon _ -> PiAction.DISPUTE_WON;
             case PaymentIntentEvent.DisputeLost _ -> PiAction.DISPUTE_LOST;
             case PaymentIntentEvent.HeldForReview _, PaymentIntentEvent.ReviewApproved _,
                     PaymentIntentEvent.ChargeUnknown _, PaymentIntentEvent.RefundReserved _,
+                    PaymentIntentEvent.RefundSucceeded _,
                     PaymentIntentEvent.RefundReleased _, PaymentIntentEvent.Settled _,
                     PaymentIntentEvent.Created _, PaymentIntentEvent.Imported _ -> null;
         };
@@ -156,7 +158,6 @@ class PaymentIntentAggregatePropertyTest {
                 environment.generate(Generator.integers(0, 1_000)),
                 environment.generate(Generator.sampledFrom("re_1", "re_2", "re_3")),
                 environment.generate(Generator.integers(0, (int) CAPTURED)),
-                environment.generate(Generator.booleans()),
                 environment.generate(Generator.sampledFrom(0, 0, 0, -1, 1))));
     }
 
@@ -191,8 +192,7 @@ class PaymentIntentAggregatePropertyTest {
                         (status == PiState.SUCCEEDED || status == PiState.PARTIALLY_REFUNDED)
                                 && !open.containsKey(e.refundId())
                                 && e.amountMinor() > 0 && refunded + e.amountMinor() <= CAPTURED;
-                case PaymentIntentEvent.RefundSucceeded e -> open.containsKey(e.refundId())
-                        && (e.full() ? refunded == CAPTURED : refunded < CAPTURED || open.size() > 1);
+                case PaymentIntentEvent.RefundSucceeded e -> open.containsKey(e.refundId());
                 case PaymentIntentEvent.RefundReleased e -> open.containsKey(e.refundId());
                 case PaymentIntentEvent.Settled _ -> outcome == ProcessorOutcome.APPROVED && !settled;
                 default -> true;
@@ -202,6 +202,9 @@ class PaymentIntentAggregatePropertyTest {
         /** Whether a legal event leads to a status nothing leads out of. */
         boolean endsWith(PaymentIntentEvent event) {
             PiAction action = action(event);
+            if (event instanceof PaymentIntentEvent.RefundSucceeded && status != PiState.DISPUTED) {
+                return refunded == CAPTURED && open.size() == 1;
+            }
             return action != null && next(action).terminal();
         }
 
@@ -231,7 +234,19 @@ class PaymentIntentAggregatePropertyTest {
                     open.put(e.refundId(), e.amountMinor());
                     refunded += e.amountMinor();
                 }
-                case PaymentIntentEvent.RefundSucceeded e -> open.remove(e.refundId());
+                case PaymentIntentEvent.RefundSucceeded e -> {
+                    open.remove(e.refundId());
+                    if (status == PiState.DISPUTED) {
+                        beforeDispute = PiState.PARTIALLY_REFUNDED;
+                    } else if (status == PiState.SUCCEEDED || status == PiState.PARTIALLY_REFUNDED) {
+                        status = next(refundedInFull() ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL);
+                    }
+                }
+                case PaymentIntentEvent.DisputeWon _ -> {
+                    if (status == PiState.PARTIALLY_REFUNDED && refundedInFull()) {
+                        status = next(PiAction.REFUND_FULL);
+                    }
+                }
                 case PaymentIntentEvent.RefundReleased e -> refunded -= open.remove(e.refundId());
                 case PaymentIntentEvent.Settled _ -> {
                     settled = true;
@@ -240,6 +255,10 @@ class PaymentIntentAggregatePropertyTest {
                 default -> {
                 }
             }
+        }
+
+        private boolean refundedInFull() {
+            return refunded == CAPTURED && open.isEmpty();
         }
 
         void assertMatches(PaymentIntentAggregate actual) {

@@ -190,8 +190,7 @@ public final class PaymentIntentAggregate {
                 changed(at);
             }
             case PaymentIntentEvent.RefundReserved e -> {
-                require(PaymentIntentStateMachine.allowedActions(status).contains(PiAction.REFUND_PARTIAL),
-                        "a payment in " + status.wireName() + " can't be refunded");
+                require(canBeRefunded(), "a payment in " + status.wireName() + " can't be refunded");
                 require(e.amountMinor() > 0 && e.amountMinor() <= refundableMinor(),
                         "can't reserve " + e.amountMinor() + " of the " + refundableMinor() + " left to refund");
                 require(!openRefunds.containsKey(e.refundId()), "refund " + e.refundId() + " is already open");
@@ -201,15 +200,17 @@ public final class PaymentIntentAggregate {
                 amountRefundedMinor += e.amountMinor();
                 changed(at);
             }
+            // Both answers to a refund are legal in any status: the payment can be disputed while the
+            // processor still works on it, and by then the money may already be on its way back.
             case PaymentIntentEvent.RefundSucceeded e -> {
                 closeRefund(e.refundId());
-                boolean nothingLeft = refundableMinor() == 0;
-                require(e.full() ? nothingLeft : !nothingLeft || !openRefunds.isEmpty(),
-                        "with " + refundableMinor() + " left to refund, full can't be " + e.full());
-                move(e.full() ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL);
+                if (canBeRefunded()) {
+                    move(refundedInFull() ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL);
+                } else if (status == PiState.DISPUTED) {
+                    statusBeforeDispute = PiState.PARTIALLY_REFUNDED;
+                }
                 changed(at);
             }
-            // In any status: the payment can be disputed while the processor still works on a refund.
             case PaymentIntentEvent.RefundReleased e -> {
                 amountRefundedMinor -= closeRefund(e.refundId());
                 changed(at);
@@ -222,6 +223,9 @@ public final class PaymentIntentAggregate {
             }
             case PaymentIntentEvent.DisputeWon _ -> {
                 move(PiAction.DISPUTE_WON);
+                if (status == PiState.PARTIALLY_REFUNDED && refundedInFull()) {
+                    move(PiAction.REFUND_FULL);
+                }
                 changed(at);
             }
             case PaymentIntentEvent.DisputeLost _ -> {
@@ -269,6 +273,15 @@ public final class PaymentIntentAggregate {
     private void changed(Instant at) {
         version++;
         updatedAt = at;
+    }
+
+    private boolean canBeRefunded() {
+        return PaymentIntentStateMachine.allowedActions(status).contains(PiAction.REFUND_PARTIAL);
+    }
+
+    /** An open refund can still be declined and give its amount back, so it must be answered first. */
+    private boolean refundedInFull() {
+        return refundableMinor() == 0 && openRefunds.isEmpty();
     }
 
     /** Takes a refund off the open ones and returns the amount it had reserved. */

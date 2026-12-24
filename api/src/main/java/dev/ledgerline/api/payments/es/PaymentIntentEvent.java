@@ -94,12 +94,8 @@ public sealed interface PaymentIntentEvent {
         }
     }
 
-    /**
-     * The processor approved a refund. {@code full} says whether the payment became
-     * {@code refunded} or {@code partially_refunded}. It is recorded because the amounts don't
-     * always decide it: they can be used up while another refund is still waiting for its answer.
-     */
-    record RefundSucceeded(String refundId, boolean full) implements PaymentIntentEvent {
+    /** The processor paid a refund back, whatever has happened to the payment since it was started. */
+    record RefundSucceeded(String refundId) implements PaymentIntentEvent {
 
         public RefundSucceeded {
             Objects.requireNonNull(refundId, "refundId");
