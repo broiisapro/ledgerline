@@ -5,6 +5,8 @@
 #
 #   ./scripts/verify-dod.sh 1             # everything; the million-operation run alone takes most of an hour
 #   ./scripts/verify-dod.sh 1 --no-load   # without the load test, whose floors need an idle machine
+#   ./scripts/verify-dod.sh 4             # the risk engine
+#   ./scripts/verify-dod.sh 5             # the failover drill
 #
 # It leaves the checkout's own setup alone: the settings are a fresh copy of .env.example in a
 # temporary folder (an existing .env is neither read nor changed), and the stack has its own compose
@@ -18,7 +20,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
 usage() {
-  echo "usage: ./scripts/verify-dod.sh 1 [--no-load]" >&2
+  echo "usage: ./scripts/verify-dod.sh 1 [--no-load] | 4 | 5" >&2
   exit 2
 }
 
@@ -27,13 +29,17 @@ load=true
 for argument in "$@"; do
   case "${argument}" in
     --no-load) load=false ;;
-    1) phase=1 ;;
+    1 | 4 | 5) [[ -z "${phase}" ]] || usage; phase="${argument}" ;;
     *) usage ;;
   esac
 done
 [[ -n "${phase}" ]] || usage
+[[ "${load}" == true || "${phase}" == 1 ]] || usage   # only phase 1 has a load test
 
-for tool in docker java node pnpm gitleaks curl git; do
+tools=(docker java node curl git)
+[[ "${phase}" == 5 ]] || tools+=(pnpm)
+[[ "${phase}" != 1 ]] || tools+=(gitleaks)
+for tool in "${tools[@]}"; do
   command -v "${tool}" >/dev/null 2>&1 || { echo "verify-dod: ${tool} is required" >&2; exit 2; }
 done
 if [[ "$(node --version)" != "v$(tr -d 'v[:space:]' < .node-version)" ]]; then
@@ -56,15 +62,16 @@ project="ll-verify-$$"
 export COMPOSE_PROJECT_NAME="${project}" LEDGERLINE_COMPOSE_PROJECT="${project}"
 export LEDGERLINE_E2E_COMPOSE_PROJECT="${project}"
 # All sockets are open at the same time, so the ports differ.
-read -r api_port db_port sim_port sink_port < <(node -e '
+read -r api_port db_port sim_port sink_port standby_port < <(node -e '
   const net = require("node:net");
-  const servers = Array.from({ length: 4 }, () => net.createServer().listen(0));
+  const servers = Array.from({ length: 5 }, () => net.createServer().listen(0));
   Promise.all(servers.map((server) => new Promise((done) => server.once("listening", done)))).then(() => {
     console.log(servers.map((server) => server.address().port).join(" "));
     servers.forEach((server) => server.close());
   });')
 export LEDGERLINE_API_PORT="${api_port}" LEDGERLINE_DB_PORT="${db_port}"
 export LEDGERLINE_SIM_PORT="${sim_port}" LEDGERLINE_WEBHOOK_SINK_PORT="${sink_port}"
+export LEDGERLINE_DB_STANDBY_PORT="${standby_port}"
 base_url="http://localhost:${api_port}"
 export LEDGERLINE_BASE_URL="${base_url}" LEDGERLINE_E2E_BASE_URL="${base_url}"
 export LEDGERLINE_LOAD_BASE_URL="${base_url}"
@@ -72,6 +79,9 @@ export LEDGERLINE_E2E_SINK_URL="http://localhost:${sink_port}"
 
 # shellcheck disable=SC2329  # called by the trap
 clean_up() {
+  if [[ "${phase}" == 5 ]]; then
+    docker compose -f compose.failover.yaml --profile tools down -v --remove-orphans >/dev/null 2>&1
+  fi
   docker compose down -v --remove-orphans >/dev/null 2>&1
   rm -f "${settings}/env"
   rmdir "${settings}"
@@ -93,6 +103,7 @@ report() {
 step() {
   local name="$1" command="$2" started=${SECONDS} code
   log="${logs}/${name}.log"
+  touch "${log}.started"
   bash -c "set -o pipefail; ${command}" > "${log}" 2>&1
   code=$?
   # colour codes would split the text the checks look for
@@ -129,6 +140,20 @@ property_run() {
   fi
 }
 
+# ran <Gradle task> <class>: that test class ran in the last step, nothing in it was skipped, and
+# nothing failed. A filter that matches no class of that name would otherwise go unnoticed.
+ran() {
+  local module="${1#:}" result
+  result="${module%%:*}/build/test-results/${module##*:}"
+  result="$(find "${result}" -name "TEST-*.$2.xml" -newer "${log}.started" 2>/dev/null | head -1)"
+  if [[ -n "${result}" ]] && grep -m1 '<testsuite ' "${result}" \
+      | grep -qE ' tests="[1-9][0-9]*" skipped="0" failures="0" errors="0"'; then
+    report PASS "  ran $2, $(grep -m1 -oE ' tests="[0-9]+"' "${result}" | tr -dc '0-9') tests, none skipped"
+  else
+    report FAIL "  ran $2 (no complete result from $1)"
+  fi
+}
+
 # fuzz_result: the fuzzer generated test cases and every one of them passed.
 fuzz_result() {
   local result
@@ -156,74 +181,112 @@ load_floors() {
 id='[0-9a-hjkmnp-tv-z]{26}'
 date='[0-9]{4}-[0-9]{2}-[0-9]{2}'
 
+start_stack() {
+  step compose-up "docker compose up -d --build --wait"
+  step health "curl -fsS ${base_url}/actuator/health"
+  prints '"status":"UP"'
+}
+
+phase_1() {
+  step gradle-version "./gradlew --version"
+  prints '^Gradle 9\.8\.1$' "Gradle 9.8.1"
+  prints '^Launcher JVM: +25\.' "Launcher JVM 25"
+
+  # Without --rerun-tasks a checkout that was already tested would answer UP-TO-DATE and run nothing.
+  step gradle-check "./gradlew check --rerun-tasks --no-build-cache --console=plain"
+  prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
+  property_run :ledger-core:propertyTest 100000
+  property_run :api:propertyTest 10000
+
+  step pnpm-install "pnpm install --frozen-lockfile"
+  step pnpm-checks "pnpm -r lint && pnpm -r typecheck && pnpm -r test"
+  step openapi-lint "pnpm openapi:lint"
+  prints 'Your API description is valid' "Your API description is valid"
+  step openapi-types "pnpm openapi:types && git diff --exit-code dashboard/src/api/schema.d.ts"
+
+  start_stack
+
+  step smoke "./scripts/smoke.sh"
+  prints '^\[smoke\] api healthy$' "[smoke] api healthy"
+  prints "^\[smoke\] payment pi_${id} succeeded gross=10000 CAD fee=320\$" \
+    "[smoke] payment pi_<id> succeeded gross=10000 CAD fee=320"
+  prints '^\[smoke\] idempotent replay identical=true replayed_header=true$' \
+    "[smoke] idempotent replay identical=true replayed_header=true"
+  prints '^\[smoke\] key reuse with different body -> 422 idempotency_key_reused$' \
+    "[smoke] key reuse with different body -> 422 idempotency_key_reused"
+  prints '^\[smoke\] webhook payment_intent\.succeeded delivered; signature verified by standardwebhooks$' \
+    "[smoke] webhook payment_intent.succeeded delivered; signature verified by standardwebhooks"
+  prints "^\[smoke\] refund re_${id} amount=2500 CAD -> partially_refunded\$" \
+    "[smoke] refund re_<id> amount=2500 CAD -> partially_refunded"
+  prints "^\[smoke\] reconciliation ${date} matched=2 breaks=0\$" \
+    "[smoke] reconciliation <date> matched=2 breaks=0"
+  prints "^\[smoke\] payout po_${id} paid\$" "[smoke] payout po_<id> paid"
+  prints '^\[smoke\] trial balance zero: CAD USD EUR x POSTED PENDING ENCUMBERED$' \
+    "[smoke] trial balance zero: CAD USD EUR x POSTED PENDING ENCUMBERED"
+  prints '^SMOKE OK$' "SMOKE OK"
+
+  step smoke-breaks "./scripts/smoke.sh --inject-breaks"
+  prints "^\[smoke\] reconciliation ${date} breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1\$" \
+    "[smoke] reconciliation <date> breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1"
+  prints '^SMOKE OK$' "SMOKE OK"
+
+  step schemathesis "./scripts/schemathesis.sh"
+  fuzz_result
+
+  step property-nightly "./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000 --console=plain --rerun-tasks --no-build-cache"
+  property_run :ledger-core:propertyTestNightly 1000000
+  property_run :api:propertyTestNightly 1000000
+
+  if [[ "${load}" == true ]]; then
+    rm -f loadtest/build/reports/summary.json
+    step load "./gradlew :loadtest:gatlingRun --simulation=dev.ledgerline.load.TransferSimulation --console=plain"
+    load_floors
+    step load-summary "test -s loadtest/build/reports/summary.json"
+  else
+    echo "SKIP  the load test (--no-load)"
+  fi
+
+  step playwright "pnpm -C dashboard exec playwright install chromium && pnpm -C dashboard test:e2e"
+  prints '^ *[0-9]+ passed' "<n> passed"
+
+  step compose-down "docker compose down -v"
+  step gitleaks "gitleaks detect --source . --log-opts=--all"
+  prints 'no leaks found' "no leaks found"
+}
+
+phase_4() {
+  step risk-tests "./gradlew :api:test --tests '*Risk*' --tests '*VelocityWindowBoundaryTest' --rerun --no-build-cache --console=plain"
+  prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
+  ran :api:test RiskEvaluatorTest
+  ran :api:test VelocityWindowBoundaryTest
+  step backtest-writes-nothing "./gradlew :api:integrationTest --tests '*RiskBacktestSideEffectFreeIT' --rerun --no-build-cache --console=plain"
+  ran :api:integrationTest RiskBacktestSideEffectFreeIT
+
+  step pnpm-install "pnpm install --frozen-lockfile"
+  start_stack
+  step smoke-risk "./scripts/smoke.sh --risk"
+  prints '^\[smoke\] risk BLOCK reasons=\[velocity_card_fingerprint\]$' \
+    "[smoke] risk BLOCK reasons=[velocity_card_fingerprint]"
+  prints '^\[smoke\] backtest changed=[1-9][0-9]* precision=[01](\.[0-9]+)? recall=[01](\.[0-9]+)?$' \
+    "[smoke] backtest changed=<n> precision=<p> recall=<r>"
+  prints '^SMOKE OK$' "SMOKE OK"
+  step compose-down "docker compose down -v"
+}
+
+phase_5() {
+  step failover-up "docker compose -f compose.failover.yaml up -d --build --wait"
+  step failover-drill "./scripts/failover-drill.sh"
+  prints '^RPO_acknowledged_writes_lost=0$' "RPO_acknowledged_writes_lost=0"
+  prints '^RTO_seconds=[12]?[0-9](\.[0-9]+)?$' "RTO_seconds=<n>, below 30"
+  prints '^trial_balance_zero=true$' "trial_balance_zero=true"
+  step failover-down "docker compose -f compose.failover.yaml down -v"
+
+  step acknowledged-writes "./gradlew :api:integrationTest -Pledgerline.failover=true --tests '*AcknowledgedWriteSurvivesFailoverIT' --rerun --no-build-cache --console=plain"
+  ran :api:integrationTest AcknowledgedWriteSurvivesFailoverIT
+}
+
 echo "phase ${phase}: compose project ${project}, api on ${base_url}, logs in ${logs}"
-
-step gradle-version "./gradlew --version"
-prints '^Gradle 9\.8\.1$' "Gradle 9.8.1"
-prints '^Launcher JVM: +25\.' "Launcher JVM 25"
-
-# Without --rerun-tasks a checkout that was already tested would answer UP-TO-DATE and run nothing.
-step gradle-check "./gradlew check --rerun-tasks --no-build-cache --console=plain"
-prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
-property_run :ledger-core:propertyTest 100000
-property_run :api:propertyTest 10000
-
-step pnpm-install "pnpm install --frozen-lockfile"
-step pnpm-checks "pnpm -r lint && pnpm -r typecheck && pnpm -r test"
-step openapi-lint "pnpm openapi:lint"
-prints 'Your API description is valid' "Your API description is valid"
-step openapi-types "pnpm openapi:types && git diff --exit-code dashboard/src/api/schema.d.ts"
-
-step compose-up "docker compose up -d --build --wait"
-step health "curl -fsS ${base_url}/actuator/health"
-prints '"status":"UP"'
-
-step smoke "./scripts/smoke.sh"
-prints '^\[smoke\] api healthy$' "[smoke] api healthy"
-prints "^\[smoke\] payment pi_${id} succeeded gross=10000 CAD fee=320\$" \
-  "[smoke] payment pi_<id> succeeded gross=10000 CAD fee=320"
-prints '^\[smoke\] idempotent replay identical=true replayed_header=true$' \
-  "[smoke] idempotent replay identical=true replayed_header=true"
-prints '^\[smoke\] key reuse with different body -> 422 idempotency_key_reused$' \
-  "[smoke] key reuse with different body -> 422 idempotency_key_reused"
-prints '^\[smoke\] webhook payment_intent\.succeeded delivered; signature verified by standardwebhooks$' \
-  "[smoke] webhook payment_intent.succeeded delivered; signature verified by standardwebhooks"
-prints "^\[smoke\] refund re_${id} amount=2500 CAD -> partially_refunded\$" \
-  "[smoke] refund re_<id> amount=2500 CAD -> partially_refunded"
-prints "^\[smoke\] reconciliation ${date} matched=2 breaks=0\$" \
-  "[smoke] reconciliation <date> matched=2 breaks=0"
-prints "^\[smoke\] payout po_${id} paid\$" "[smoke] payout po_<id> paid"
-prints '^\[smoke\] trial balance zero: CAD USD EUR x POSTED PENDING ENCUMBERED$' \
-  "[smoke] trial balance zero: CAD USD EUR x POSTED PENDING ENCUMBERED"
-prints '^SMOKE OK$' "SMOKE OK"
-
-step smoke-breaks "./scripts/smoke.sh --inject-breaks"
-prints "^\[smoke\] reconciliation ${date} breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1\$" \
-  "[smoke] reconciliation <date> breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1"
-prints '^SMOKE OK$' "SMOKE OK"
-
-step schemathesis "./scripts/schemathesis.sh"
-fuzz_result
-
-step property-nightly "./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000 --console=plain --rerun-tasks --no-build-cache"
-property_run :ledger-core:propertyTestNightly 1000000
-property_run :api:propertyTestNightly 1000000
-
-if [[ "${load}" == true ]]; then
-  rm -f loadtest/build/reports/summary.json
-  step load "./gradlew :loadtest:gatlingRun --simulation=dev.ledgerline.load.TransferSimulation --console=plain"
-  load_floors
-  step load-summary "test -s loadtest/build/reports/summary.json"
-else
-  echo "SKIP  the load test (--no-load)"
-fi
-
-step playwright "pnpm -C dashboard exec playwright install chromium && pnpm -C dashboard test:e2e"
-prints '^ *[0-9]+ passed' "<n> passed"
-
-step compose-down "docker compose down -v"
-step gitleaks "gitleaks detect --source . --log-opts=--all"
-prints 'no leaks found' "no leaks found"
+"phase_${phase}"
 
 echo
 echo "phase ${phase}: ${passed} passed, ${failed} failed"
