@@ -17,7 +17,7 @@ import java.util.Locale;
 /**
  * The FR-1.28 load scenario: a 30-second warm-up ramp to 64 concurrent users, then 120 seconds of
  * closed workload at 64 users posting transfers among the seed's 1,000 accounts, every request with
- * a fresh {@code Idempotency-Key} (K32) and the bearer key from the Wave 3 seed. The pass/fail
+ * a fresh {@code Idempotency-Key} and the seed's bearer key. The pass/fail
  * floors are Gatling assertions: error rate below 0.5 %, p99 below 250 ms and throughput at least
  * 300 transfers/s. The summary writer records the measured numbers in
  * {@code loadtest/build/reports/summary.json}.
@@ -32,7 +32,7 @@ import java.util.Locale;
  * {@code LEDGERLINE_LOAD_FUNDING=off} skips the top-up for a deliberate error-path test.
  *
  * <pre>
- *   docker compose -p ll-agent-f up -d --build --wait
+ *   docker compose up -d --build --wait
  *   LEDGERLINE_LOAD_API_KEY=sk_test_… ./gradlew :loadtest:gatlingRun \
  *       --simulation=dev.ledgerline.load.TransferSimulation
  * </pre>

@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.Optional;
 
 /**
- * The ledger port (PRD section 9). Signatures are frozen for Phase 1: adding a method here needs
- * orchestrator approval through a contract PR.
+ * The ledger port (PRD section 9). Its signatures are a contract between modules:
+ * change them in a pull request of their own.
  *
  * <p>The in-memory implementation in this module is the reference model; the Postgres
  * implementation lives in the api module and must agree with it row for row.
