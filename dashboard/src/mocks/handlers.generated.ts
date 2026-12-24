@@ -316,6 +316,33 @@ export const specExamples: Record<string, unknown> = {
     "entries_checked": 42,
     "mismatches": []
   },
+  "getDailySummary": {
+    "data": [
+      {
+        "date": "2026-10-17",
+        "currency": "CAD",
+        "gross_minor": 1250000,
+        "fees_minor": 38750,
+        "refunds_minor": 25000,
+        "net_minor": 1186250,
+        "payments_count": 84,
+        "refunds_count": 3
+      }
+    ]
+  },
+  "getReadModelStatus": {
+    "enabled": true,
+    "consumers": [
+      {
+        "consumer": "payments_list",
+        "lag_ms": 240
+      },
+      {
+        "consumer": "daily_summary",
+        "lag_ms": 310
+      }
+    ]
+  },
   "listFxQuotes": {
     "data": [
       {
@@ -501,6 +528,28 @@ export const specExamples: Record<string, unknown> = {
     "created_at": "2026-10-17T14:02:00Z",
     "updated_at": "2026-10-17T14:07:00Z"
   },
+  "reviewPaymentIntent": {
+    "id": "pi_12cn5n7129d5cck25fqxdzjrzw",
+    "merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
+    "amount_minor": 10000,
+    "currency": "CAD",
+    "state": "succeeded",
+    "review_status": "approved",
+    "payment_method": {
+      "brand": "visa",
+      "last4": "4242",
+      "exp_month": 12,
+      "exp_year": 2028
+    },
+    "processor_ref": "ch_9f2b71c4",
+    "refunds": {
+      "total_minor": 0,
+      "count": 0
+    },
+    "metadata": {},
+    "created_at": "2026-10-17T14:02:00Z",
+    "updated_at": "2026-10-17T14:07:00Z"
+  },
   "getPaymentIntentTimeline": {
     "payment_intent_id": "pi_12cn5n7129d5cck25fqxdzjrzw",
     "data": [
@@ -643,6 +692,7 @@ export const specExamples: Record<string, unknown> = {
     "created_at": "2026-10-17T15:00:00Z",
     "paid_at": "2026-10-17T15:00:12Z"
   },
+  "getPayoutPain001": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.13\"><CstmrCdtTrfInitn/></Document>\n",
   "getPayoutSchedule": {
     "mode": "daily",
     "hour_utc": 6,
@@ -653,6 +703,69 @@ export const specExamples: Record<string, unknown> = {
     "hour_utc": 6,
     "updated_at": "2026-10-17T14:03:21Z"
   },
+  "listMoneyRequests": {
+    "data": [
+      {
+        "id": "mr_3kq8w5z1t7v9x2c4b6n8m0p3rd",
+        "merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
+        "payer_handle": "payer@example.test",
+        "amount_minor": 2500,
+        "currency": "CAD",
+        "memo": "Invoice 1042",
+        "status": "accepted",
+        "rail_ref": "rail_4c1d90aa",
+        "entry_id": "je_tk70ze99cwj132w1jws193rpye",
+        "expires_at": "2026-10-24T14:00:00Z",
+        "resolved_at": "2026-10-17T14:05:00Z",
+        "created_at": "2026-10-17T14:00:00Z",
+        "updated_at": "2026-10-17T14:05:00Z"
+      }
+    ],
+    "next_cursor": null
+  },
+  "createMoneyRequest": {
+    "id": "mr_3kq8w5z1t7v9x2c4b6n8m0p3rd",
+    "merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
+    "payer_handle": "payer@example.test",
+    "amount_minor": 2500,
+    "currency": "CAD",
+    "memo": "Invoice 1042",
+    "status": "requested",
+    "rail_ref": "rail_4c1d90aa",
+    "expires_at": "2026-10-24T14:00:00Z",
+    "created_at": "2026-10-17T14:00:00Z",
+    "updated_at": "2026-10-17T14:00:00Z"
+  },
+  "getMoneyRequest": {
+    "id": "mr_3kq8w5z1t7v9x2c4b6n8m0p3rd",
+    "merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
+    "payer_handle": "payer@example.test",
+    "amount_minor": 2500,
+    "currency": "CAD",
+    "memo": "Invoice 1042",
+    "status": "accepted",
+    "rail_ref": "rail_4c1d90aa",
+    "entry_id": "je_tk70ze99cwj132w1jws193rpye",
+    "expires_at": "2026-10-24T14:00:00Z",
+    "resolved_at": "2026-10-17T14:05:00Z",
+    "created_at": "2026-10-17T14:00:00Z",
+    "updated_at": "2026-10-17T14:05:00Z"
+  },
+  "cancelMoneyRequest": {
+    "id": "mr_3kq8w5z1t7v9x2c4b6n8m0p3rd",
+    "merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
+    "payer_handle": "payer@example.test",
+    "amount_minor": 2500,
+    "currency": "CAD",
+    "memo": "Invoice 1042",
+    "status": "cancelled",
+    "rail_ref": "rail_4c1d90aa",
+    "expires_at": "2026-10-24T14:00:00Z",
+    "resolved_at": "2026-10-17T14:05:00Z",
+    "created_at": "2026-10-17T14:00:00Z",
+    "updated_at": "2026-10-17T14:05:00Z"
+  },
+  "getMoneyRequestPacs008": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:pacs.008.001.14\"><FIToFICstmrCdtTrf/></Document>\n",
   "listWebhookEndpoints": {
     "data": [
       {
@@ -705,6 +818,20 @@ export const specExamples: Record<string, unknown> = {
     ],
     "api_version": "2027-02-01",
     "status": "disabled",
+    "created_at": "2026-10-17T14:03:21Z"
+  },
+  "rotateWebhookEndpointSecret": {
+    "id": "whe_m91a8v7tdct1g1h194mvjat20s",
+    "url": "https://merchant.example.test/hooks/ledgerline",
+    "enabled_events": [
+      "payment_intent.succeeded",
+      "payment_intent.failed",
+      "refund.succeeded"
+    ],
+    "api_version": "2027-02-01",
+    "status": "enabled",
+    "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+    "previous_secret_expires_at": "2026-10-18T14:03:21Z",
     "created_at": "2026-10-17T14:03:21Z"
   },
   "listWebhookEndpointDeliveries": {
@@ -830,6 +957,21 @@ export const specExamples: Record<string, unknown> = {
         "updated_at": "2026-10-17T14:03:24Z"
       }
     }
+  },
+  "getRiskRules": {
+    "version": "2026-12-24",
+    "rules_yaml": "version: \"2026-12-24\"\nthresholds:\n  review: 50\n  block: 100\n"
+  },
+  "runRiskBacktest": {
+    "evaluated": 1200,
+    "changed": 37,
+    "by_action": {
+      "ALLOW": 1105,
+      "REVIEW": 58,
+      "BLOCK": 37
+    },
+    "precision": 0.91,
+    "recall": 0.84
   },
   "listReconciliationRuns": {
     "data": [
@@ -1023,6 +1165,17 @@ export const specExamples: Record<string, unknown> = {
     "payout_failure_rate": 0,
     "seed": 20261017
   },
+  "acceptSimRailRequest": {
+    "money_request_id": "mr_3kq8w5z1t7v9x2c4b6n8m0p3rd",
+    "rail_ref": "rail_4c1d90aa",
+    "status": "accepted"
+  },
+  "declineSimRailRequest": {
+    "money_request_id": "mr_3kq8w5z1t7v9x2c4b6n8m0p3rd",
+    "rail_ref": "rail_4c1d90aa",
+    "status": "declined",
+    "decline_code": "payer_declined"
+  },
   "resetDemoData": {
     "merchant_id": "mch_7c0t1q2h9f4s6x8m3v5b7n1p2z",
     "previous_merchant_id": "mch_v6ptrh4c51w9y14ybax0hxdgzg",
@@ -1056,6 +1209,8 @@ export const specHandlers: HttpHandler[] = [
   http.post("/v1/ledger/holds/:id/capture", () => json(specExamples.captureHold)),
   http.get("/v1/ledger/trial_balance", () => json(specExamples.getTrialBalance)),
   http.get("/v1/ledger/integrity", () => json(specExamples.getLedgerIntegrity)),
+  http.get("/v1/reports/daily_summary", () => json(specExamples.getDailySummary)),
+  http.get("/v1/read_models/status", () => json(specExamples.getReadModelStatus)),
   http.get("/v1/fx/quotes", () => json(specExamples.listFxQuotes)),
   http.post("/v1/fx/quotes", () => json(specExamples.createFxQuote)),
   http.post("/v1/fx/conversions", () => json(specExamples.createFxConversion)),
@@ -1064,6 +1219,7 @@ export const specHandlers: HttpHandler[] = [
   http.get("/v1/payment_intents/:id", () => json(specExamples.getPaymentIntent)),
   http.post("/v1/payment_intents/:id/confirm", () => json(specExamples.confirmPaymentIntent)),
   http.post("/v1/payment_intents/:id/cancel", () => json(specExamples.cancelPaymentIntent)),
+  http.post("/v1/payment_intents/:id/review", () => json(specExamples.reviewPaymentIntent)),
   http.get("/v1/payment_intents/:id/timeline", () => json(specExamples.getPaymentIntentTimeline)),
   http.get("/v1/refunds", () => json(specExamples.listRefunds)),
   http.post("/v1/refunds", () => json(specExamples.createRefund)),
@@ -1072,16 +1228,29 @@ export const specHandlers: HttpHandler[] = [
   http.get("/v1/payouts", () => json(specExamples.listPayouts)),
   http.post("/v1/payouts", () => json(specExamples.createPayout)),
   http.get("/v1/payouts/:id", () => json(specExamples.getPayout)),
+  http.get("/v1/payouts/:id/pain001", () =>
+    new HttpResponse(String(specExamples.getPayoutPain001), { status: 200, headers: { "content-type": "application/xml" } }),
+  ),
   http.get("/v1/payout_schedule", () => json(specExamples.getPayoutSchedule)),
   http.put("/v1/payout_schedule", () => json(specExamples.updatePayoutSchedule)),
+  http.get("/v1/money_requests", () => json(specExamples.listMoneyRequests)),
+  http.post("/v1/money_requests", () => json(specExamples.createMoneyRequest)),
+  http.get("/v1/money_requests/:id", () => json(specExamples.getMoneyRequest)),
+  http.post("/v1/money_requests/:id/cancel", () => json(specExamples.cancelMoneyRequest)),
+  http.get("/v1/money_requests/:id/pacs008", () =>
+    new HttpResponse(String(specExamples.getMoneyRequestPacs008), { status: 200, headers: { "content-type": "application/xml" } }),
+  ),
   http.get("/v1/webhook_endpoints", () => json(specExamples.listWebhookEndpoints)),
   http.post("/v1/webhook_endpoints", () => json(specExamples.createWebhookEndpoint)),
   http.get("/v1/webhook_endpoints/:id", () => json(specExamples.getWebhookEndpoint)),
   http.patch("/v1/webhook_endpoints/:id", () => json(specExamples.updateWebhookEndpoint)),
+  http.post("/v1/webhook_endpoints/:id/rotate_secret", () => json(specExamples.rotateWebhookEndpointSecret)),
   http.get("/v1/webhook_endpoints/:id/deliveries", () => json(specExamples.listWebhookEndpointDeliveries)),
   http.post("/v1/webhook_deliveries/:id/retry", () => json(specExamples.retryWebhookDelivery)),
   http.get("/v1/events", () => json(specExamples.listEvents)),
   http.get("/v1/events/:id", () => json(specExamples.getEvent)),
+  http.get("/v1/risk/rules", () => json(specExamples.getRiskRules)),
+  http.post("/v1/risk/backtest", () => json(specExamples.runRiskBacktest)),
   http.get("/v1/reconciliation/runs", () => json(specExamples.listReconciliationRuns)),
   http.post("/v1/reconciliation/runs", () => json(specExamples.createReconciliationRun)),
   http.get("/v1/reconciliation/runs/:id", () => json(specExamples.getReconciliationRun)),
@@ -1101,5 +1270,7 @@ export const specHandlers: HttpHandler[] = [
   http.post("/sim-control/settlement/run", () => json(specExamples.runSimSettlement)),
   http.get("/sim-control/faults", () => json(specExamples.getSimFaults)),
   http.put("/sim-control/faults", () => json(specExamples.updateSimFaults)),
+  http.post("/sim-control/rail/requests/:id/accept", () => json(specExamples.acceptSimRailRequest)),
+  http.post("/sim-control/rail/requests/:id/decline", () => json(specExamples.declineSimRailRequest)),
   http.post("/sim-control/demo/reset", () => json(specExamples.resetDemoData)),
 ];

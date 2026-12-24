@@ -95,6 +95,18 @@ export const PaymentIntentStateValues = [
   "dispute_lost",
 ] as const;
 
+export const ReviewStatusValues = [
+  "pending",
+  "approved",
+  "rejected",
+] as const;
+
+export const RiskActionValues = [
+  "ALLOW",
+  "REVIEW",
+  "BLOCK",
+] as const;
+
 export const RefundStatusValues = [
   "pending",
   "succeeded",
@@ -106,6 +118,18 @@ export const PayoutStatusValues = [
   "in_transit",
   "paid",
   "failed",
+] as const;
+
+export const MoneyRequestStatusValues = [
+  "requested",
+  "accepted",
+  "declined",
+  "expired",
+  "cancelled",
+] as const;
+
+export const MoneyRequestCurrencyValues = [
+  "CAD",
 ] as const;
 
 export const PayoutScheduleModeValues = [
@@ -124,6 +148,10 @@ export const EventTypeValues = [
   "dispute.lost",
   "payout.paid",
   "payout.failed",
+  "money_request.created",
+  "money_request.accepted",
+  "money_request.declined",
+  "money_request.expired",
   "endpoint.disabled",
   "reconciliation.completed",
 ] as const;
@@ -152,12 +180,18 @@ export const ReconciliationRecordTypeValues = [
   "DISPUTE",
   "DISPUTE_REVERSAL",
   "PAYOUT",
+  "MONEY_REQUEST",
 ] as const;
 
 export const ReconciliationRunStatusValues = [
   "running",
   "completed",
   "failed",
+] as const;
+
+export const ReconciliationRunTypeValues = [
+  "card",
+  "rail",
 ] as const;
 
 export const ApiKeyStatusValues = [

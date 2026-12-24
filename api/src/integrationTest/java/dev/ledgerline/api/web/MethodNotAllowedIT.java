@@ -44,7 +44,7 @@ class MethodNotAllowedIT extends PostgresIT {
     @Test
     void aPathWithNoImplementationIsStill501() throws Exception {
         AuthTestSupport.NewMerchant merchant = AuthTestSupport.from(context).newMerchant();
-        mockMvc.perform(get("/v1/money_requests")
+        mockMvc.perform(get("/v1/no_such_resource")
                         .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
                 .andExpect(status().isNotImplemented())
                 .andExpect(jsonPath("$.code").value("not_implemented"));

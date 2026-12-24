@@ -1,8 +1,8 @@
 # Ledgerline API configuration.
 #
 # Only cross-cutting settings live here: server, database, flyway, actuator, logging. Everything
-# that belongs to one workstream goes into application-<area>.yaml and is imported below, so no two
-# agents ever edit the same YAML file (decision A10).
+# that belongs to one area goes into application-<area>.yaml and is imported below, so changes to
+# different areas never meet in one file.
 spring:
   application:
     name: ledgerline-api
@@ -24,6 +24,12 @@ spring:
       - classpath:application-auth.yaml
       - classpath:application-recon.yaml
       - classpath:application-sim.yaml
+      # optional, so that each area can add its file when it has settings
+      - optional:classpath:application-rails.yaml
+      - optional:classpath:application-risk.yaml
+      - optional:classpath:application-streaming.yaml
+      - optional:classpath:application-readmodels.yaml
+      - optional:classpath:application-ratelimit.yaml
 
   # The application connects as ledgerline_app, which has DML rights only; the journal tables are
   # append-only for it (GRANT SELECT, INSERT). Flyway runs as ledgerline_owner, the role that owns
@@ -35,8 +41,8 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    # Workstreams own disjoint version ranges (decision A8) and their migrations may merge in any
-    # order, so a later range is allowed to arrive before an earlier one (decision K13).
+    # Each area numbers its migrations in its own range and they may merge in any order, so a later
+    # range is allowed to arrive before an earlier one.
     out-of-order: true
     url: jdbc:postgresql://${LEDGERLINE_DB_HOST:localhost}:${LEDGERLINE_DB_PORT:5432}/${LEDGERLINE_DB_NAME:ledgerline}
     user: ${LEDGERLINE_DB_OWNER_USER:ledgerline_owner}
