@@ -1,11 +1,12 @@
 import { http, HttpResponse } from "msw";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { MOCK_ENDPOINT_SECRET, type WebhookDelivery } from "../../mocks/handlers";
+import { MOCK_ENDPOINT_SECRET, problem, type WebhookDelivery, type WebhookEndpoint } from "../../mocks/handlers";
 import { specExamples } from "../../mocks/handlers.generated";
 import { server } from "../../mocks/node";
 import { renderApp, signIn } from "../../test/app";
+import { expectNoA11yViolations } from "../../test/axe";
 import { FIND_TIMEOUT, setupUser } from "../../test/user";
 
 async function renderWebhooks() {
@@ -164,5 +165,111 @@ describe("webhooks page", () => {
       enabled: false,
     });
     expect(capturedCsrf).toBe("csrf_mock_9y2m4vq7xk1p");
+  });
+});
+
+describe("rotating a signing secret", () => {
+  const rotated = specExamples.rotateWebhookEndpointSecret as Required<WebhookEndpoint>;
+
+  async function openRotateDialog() {
+    await renderWebhooks();
+    const user = setupUser();
+    const endpoints = screen.getByRole("region", { name: "Endpoints" });
+    const trigger = await within(endpoints).findByRole("button", { name: "Rotate secret" }, FIND_TIMEOUT);
+    await user.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Rotate signing secret" }, FIND_TIMEOUT);
+    return { user, trigger, dialog };
+  }
+
+  it("asks first, then shows the new secret once with the end of the overlap", async () => {
+    const requests: Request[] = [];
+    server.use(
+      http.post("/v1/webhook_endpoints/:id/rotate_secret", ({ request }) => {
+        requests.push(request);
+        return HttpResponse.json(rotated);
+      }),
+    );
+    const { user, trigger, dialog } = await openRotateDialog();
+
+    expect(within(dialog).getByText(rotated.url)).toBeInTheDocument();
+    expect(within(dialog).getByText(/current secret keeps working for\s+24 hours/)).toBeInTheDocument();
+    expect(requests).toHaveLength(0);
+    await expectNoA11yViolations();
+
+    await user.click(within(dialog).getByRole("button", { name: "Rotate secret" }));
+    const reveal = await screen.findByRole("dialog", { name: "New signing secret" }, FIND_TIMEOUT);
+    expect(within(reveal).getByText(rotated.secret)).toBeInTheDocument();
+    expect(within(reveal).getByText(/You won't see this again/)).toBeInTheDocument();
+    expect(reveal.querySelector("time")).toHaveAttribute("datetime", rotated.previous_secret_expires_at);
+    await expectNoA11yViolations();
+
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]?.url ?? "").pathname).toBe(`/v1/webhook_endpoints/${rotated.id}/rotate_secret`);
+    expect(requests[0]?.headers.get("X-CSRF-Token")).toBe("csrf_mock_9y2m4vq7xk1p");
+    expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^ik_/);
+
+    await user.click(within(reveal).getByRole("button", { name: "Close" }));
+    expect(screen.queryByText(rotated.secret)).not.toBeInTheDocument();
+    expect(screen.getByText(`Signing secret of endpoint ${rotated.id} rotated.`)).toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("stays open until the answer arrives, so the new secret can't be missed", async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post("/v1/webhook_endpoints/:id/rotate_secret", async () => {
+        await answered;
+        return HttpResponse.json(rotated);
+      }),
+    );
+    const { user, dialog } = await openRotateDialog();
+
+    await user.click(within(dialog).getByRole("button", { name: "Rotate secret" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Rotating…" })).toBeDisabled(), FIND_TIMEOUT);
+    await user.keyboard("{Escape}");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog).toBeInTheDocument();
+
+    answer();
+    const reveal = await screen.findByRole("dialog", { name: "New signing secret" }, FIND_TIMEOUT);
+    expect(within(reveal).getByText(rotated.secret)).toBeInTheDocument();
+  });
+
+  it("shows why a rotation failed and starts clean the next time", async () => {
+    server.use(
+      http.post("/v1/webhook_endpoints/:id/rotate_secret", () =>
+        HttpResponse.json(problem(404, "not_found", "No webhook endpoint with that id."), { status: 404 }),
+      ),
+    );
+    const { user, trigger, dialog } = await openRotateDialog();
+
+    await user.click(within(dialog).getByRole("button", { name: "Rotate secret" }));
+    expect(await within(dialog).findByRole("alert", undefined, FIND_TIMEOUT)).toHaveTextContent(
+      "No webhook endpoint with that id.",
+    );
+    expect(screen.queryByRole("dialog", { name: "New signing secret" })).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: "Rotate signing secret" }, FIND_TIMEOUT);
+    expect(within(reopened).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("changes nothing when it is cancelled", async () => {
+    let requests = 0;
+    server.use(
+      http.post("/v1/webhook_endpoints/:id/rotate_secret", () => {
+        requests += 1;
+        return HttpResponse.json(rotated);
+      }),
+    );
+    const { user, dialog } = await openRotateDialog();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(requests).toBe(0);
   });
 });
