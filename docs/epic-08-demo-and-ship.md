@@ -17,7 +17,7 @@ use.
 |---|---|---|
 | Compose stack | `compose.yaml`, `docker/` | `docker compose up -d --build --wait` leaves the four long-running services healthy and the seed complete |
 | Deterministic seed | `api/.../seed/**`, `scripts/seed/run.sh` | `SEED OK: 500 payment intents over 30 days, 1000 load accounts, 30 reconciliation runs` |
-| Smoke check | `scripts/smoke.sh`, `scripts/smoke/smoke.mjs` | the exact PRD §12 lines, clean and with injected breaks |
+| Smoke check | `scripts/smoke.sh`, `scripts/smoke/smoke.mjs` | the exact expected lines, clean and with injected breaks |
 | End-to-end job | `.github/workflows/ci.yml` (`e2e`), `dashboard/e2e/**` | Playwright against the seeded compose stack |
 | Demo hygiene | `api/.../web/demo/**`, `dashboard/src/components/SlowServerBanner.tsx` | rate-limit, epoch-reset, embedded-sink ITs and the banner test |
 | Demo clock | `api/.../sim/**`, `processor-sim/.../SimClock` | clock and restart ITs, compose evidence |
@@ -30,10 +30,10 @@ use.
 **The compose stack.** `compose.yaml` is the one-command demo (FR-1.31): `postgres:17.11-alpine`,
 the `processor-sim` image, the `api` image with the built dashboard copied into the jar, the
 `webhook-sink` reference consumer, and a one-shot `seed` service. Every pulled image and every
-Dockerfile base image is pinned by tag and index digest (decision S10); every service has a health
-check; memory and CPU limits keep the stack shareable with the other worktrees and the CI runner.
+Dockerfile base image is pinned by tag and index digest; every service has a health
+check; memory and CPU limits keep the stack small enough to run beside a build on a laptop.
 The API serves the SPA at `/`, so the session cookie is first-party and no CORS or second web server
-exists (decision K6). Host ports come from `LEDGERLINE_*_PORT`, so several stacks can run at once;
+exists. Host ports come from `LEDGERLINE_*_PORT`, so several stacks can run at once;
 CI always picks its own compose project.
 The seed service is the only service with `restart: "no"` and a health check on the `seed.done`
 marker, which is what makes `--wait` wait for the data rather than the process.
@@ -57,12 +57,12 @@ be complete.
 
 **The corrupted day and the disputes.** Day 1 has exactly one approved charge and is reconciled
 with the simulator's phantom record, a duplicate rate of 1.0 and a 250-minor skew, which produces
-exactly one `MISSING_IN_LEDGER`, one `DUPLICATE` and one `AMOUNT_MISMATCH` (decision K39). The two
+exactly one `MISSING_IN_LEDGER`, one `DUPLICATE` and one `AMOUNT_MISMATCH`. The two
 disputes are forced onto the last day, after that day's charges: `DisputeSeed` searches the
 processor seed space for a value that makes the first dispute win and the second lose, so every
 seeded demo shows both outcomes. Disputes are on the last day because a dispute debits
 `merchant_balance` and credits `processor_receivable`, and processing more captures after it would
-exercise the funds-guard edge that K37 addresses. The load merchant is separate —
+exercise an edge of the funds guard (#122). The load merchant is separate —
 "Ledgerline Load Test" owns the 1,000 CAD accounts with a large overdraft, and the seed writes
 their ids and the bearer key to `loadtest/build/seed/` for Gatling — so the demo merchant's ledger
 explorer stays a readable chart of accounts.
@@ -79,14 +79,18 @@ body for `422 idempotency_key_reused`, confirms `pm_test_visa` for a `10,000` CA
 balance is zero for CAD, USD and EUR across POSTED, PENDING and ENCUMBERED. `--inject-breaks`
 adds a second fresh day with one charge, turns on phantom + duplicate + skew, and asserts
 `breaks=3 MISSING_IN_LEDGER=1 DUPLICATE=1 AMOUNT_MISMATCH=1`. Every line it prints is part of the
-definition of done and the script fails on any other answer.
+definition of done and the script fails on any other answer. `./scripts/smoke.sh --<mode>` runs the
+clean lifecycle and then `scripts/smoke/modes/<mode>.mjs`, whose `run(ctx)` gets a second fresh
+merchant, a signed-in session and the shared helpers from `scripts/smoke/lib/stack.mjs`; an unknown
+mode is refused before the stack is contacted, with a list of the modes that exist.
 
-**The end-to-end job (issue #102).** `e2e` in `ci.yml` runs the same path in CI. It starts only when
-the PR has the `run-e2e` label or touched `docker/`, `compose.yaml`, `dashboard/e2e/` or `.github/`;
-otherwise every heavy step is skipped and the job concludes successfully, which keeps the
-single-core runner free (decision K27). When it runs, it copies `.env.example` to `.env` (the exact
-fresh-clone path), picks a per-run project name `ll-${GITHUB_RUN_ID}-${JOB}` and host ports derived
-from the run id, brings the stack up with `--wait`, runs `./scripts/smoke.sh` and
+**The end-to-end job (issue #102).** `e2e` in `ci.yml` runs the same path in CI, on a GitHub-hosted
+`ubuntu-latest` runner. On a pull request it starts the stack only when the PR has the `run-e2e`
+label or touched `docker/`, `compose.yaml`, `dashboard/e2e/` or `.github/`; otherwise every heavy
+step is skipped and the job concludes successfully. On a push to `main` it always runs. When it
+runs, it copies `.env.example` to `.env` (the exact fresh-clone path), picks a per-run project name
+`ll-${GITHUB_RUN_ID}-${JOB}` and host ports derived from the run id, brings the stack up with
+`--wait`, runs `./scripts/smoke.sh` and
 `./scripts/smoke.sh --inject-breaks`, installs Chromium and runs `pnpm -C dashboard test:e2e`, and
 always tears the stack down with `down -v`. The Playwright suite has one worker because the specs
 share one merchant and one database; it covers login and the compliance footer, a wrong-password
@@ -117,7 +121,7 @@ reference sink. `SlowServerBanner` probes `/actuator/health` and, after three se
 answer, shows "Waking up the server (free tier)…" without gating the page; it disappears as soon
 as the probe settles.
 
-**The demo clock (decision K45, issue #155).** Business time is an injected `Clock`, so the demo's
+**The demo clock (issue #155).** Business time is an injected `Clock`, so the demo's
 month of history is produced by moving a `SimClock`, never by writing backdated rows. In demo mode
 the API persists the clock's offset and the simulated instant it produced in the single-row
 `demo_clock` table (`V301__demo_clock.sql`); a `SmartInitializingSingleton` restores the clock after
@@ -130,7 +134,7 @@ to a dashboard session or a bearer key, in demo mode only and `404` otherwise. A
 pushes the instant to the webhook sink's `PUT /config/clock` when
 `LEDGERLINE_DEMO_WEBHOOK_SINK_URL` is configured, so deliveries signed on the simulated clock stay
 inside the reference verifier's five-minute tolerance; a sink that is down is a single WARN and
-never fails the advance. The dashboard's default dates follow the same clock (decision K49): the
+never fails the advance. The dashboard's default dates follow the same clock: the
 balances as-of picker, the payments list's end-of-day upper bound and the Simulator console's
 settlement date all come from the API's answer, never from the browser's wall clock. The seed and
 the smoke check keep working unchanged.
@@ -154,7 +158,7 @@ contract event types; registration goes through `WebhookEndpointService.create`,
 `http://localhost:<server port>`, which is the same process. The hosted demo therefore shows
 verified deliveries with no manual registration.
 
-**README media (decision K51, issue #160).** `scripts/readme/record-demo.sh` and
+**README media (issue #160).** `scripts/readme/record-demo.sh` and
 `record-demo.mjs` drive a headed Playwright recording at 1280×800 against a fresh seeded stack —
 a Simulator-console payment, the timeline from `requires_payment_method` to `processing` to
 `succeeded` with the PENDING capture, the reference sink accepting the signed delivery (`204`), a
@@ -173,26 +177,21 @@ appears. Both wrappers check for their tools (`node`, `ffmpeg`, `ffprobe`, `gifs
 `asciinema`, `agg`) and fail with a clear message; they install nothing and trim only console
 decoration, never the build output that proves the line.
 
-**Secret scanning (decision K52, issue #164).** The `secrets` job runs `gitleaks` 8.30.1 on every PR
-over the commits the PR adds (`origin/${BASE_REF}..HEAD`), with `--redact` and a ten-minute timeout,
-and no path filter; it is the check the orchestrator makes required once it has reported
-(decision H1), so a new commit cannot merge with a credential in it. `.gitleaks.toml` allowlists
-exactly two paths — the generated `dashboard/src/api/schema.d.ts` and
+**Secret scanning (issue #164).** The `secrets` job downloads the `gitleaks` 8.30.1 release binary,
+checks it against its published SHA-256 and runs it over the commits a pull request or a push to
+`main` adds, with `--redact`, a ten-minute timeout and no path filter. It is one of the jobs the
+`required` check depends on, so a new commit cannot merge with a credential in it.
+`.gitleaks.toml` allowlists exactly two paths — the generated `dashboard/src/api/schema.d.ts` and
 `dashboard/src/mocks/handlers.generated.ts` — because they are byte-identical outputs of the
 contract and therefore cannot carry inline `gitleaks:allow` markers; every other path is scanned.
 The definition-of-done command `gitleaks detect --source . --log-opts="--all"` covers the whole
-history and is what the orchestrator records before the release.
+history before a release.
 
-**The ship steps that remain human-gated.** Nothing in this epic makes the repository public or
-spends money. At ship the human: approves making the repository public (decision P1); creates the
-Render and Neon accounts and fills the `sync: false` values; writes the human-authored "Design
-decisions" prose in the README and the "Design notes" prose in `docs/architecture.md` (committed
-verbatim in a dedicated PR); and approves the release. The orchestrator then fills the README's
-load row from the idle-machine `summary.json`, updates the required checks only after each new job
-has reported (decision H1), and tags `v1.0.0` with the measured numbers, the seeds and the Gatling
-report as release assets. The human removes the self-hosted runners and merges the prepared
-GitHub-hosted runner draft PR (decision K52/G7) at that point, so the hosted jobs report before the
-old runner is retired.
+**The release steps done by hand.** Nothing in this epic spends money or creates an account. Before
+the release the maintainer creates the Render and Neon accounts and fills the `sync: false` values,
+writes "Design decisions" in the README and "Design notes" in `docs/architecture.md`, fills the
+README's load row from an idle machine's `summary.json`, and tags `v1.0.0` with the measured numbers,
+the seeds and the Gatling report as release assets.
 
 ## Key decisions and reasoning
 
@@ -201,7 +200,7 @@ old runner is retired.
   could hide a broken endpoint. The merchant row and its API key are the only direct writes, and
   they use the same `MerchantProvisioner` every tenant does.
 - **Determinism comes from a pinned plan and the simulator seed, not from fixed ids.** Ids are
-  time-ordered (K5), so the same seed cannot reproduce the same ids; it reproduces the same amounts,
+  time-ordered, so the same seed cannot reproduce the same ids; it reproduces the same amounts,
   currencies, outcomes and break shape, which is what the demo and the smoke assertions need.
 - **The corrupted day is day 1 with exactly one record.** With one record, a phantom, a duplicate
   rate of one and one skew produce exactly one break of each kind, and no later day's payout records
@@ -209,7 +208,7 @@ old runner is retired.
   duplicate count would depend on how many records the day already has.
 - **The disputes are forced to the last day.** A dispute debits the merchant and credits the
   receivable; processing another capture afterwards would hit the funds guard on the receivable
-  without K37's guard, so the seed puts the two disputes after the last day's normal charges and
+  without the fix for #122, so the seed puts the two disputes after the last day's normal charges and
   resolves them by advancing the clock.
 - **One seed service with a health-check marker.** `--wait` must mean "the demo data is ready", not
   "the seed process started"; the `seed.done` file is that signal, and the service stays alive for
@@ -221,10 +220,10 @@ old runner is retired.
 - **A reset is a new epoch.** The journal is append-only and `TRUNCATE` is blocked for every role,
   so deleting demo data is not an option. A new merchant with its own chart keeps every old entry
   auditable and makes the reset a provisioning operation instead of a data-deletion one.
-- **Demo mode is the local default.** The Wave 3 audit found that `.env.example` turned it off, so
+- **Demo mode is the local default.** `.env.example` once turned it off, so
   the seed could not reach `/sim-control` and the fresh-clone definition of done failed. The
   template now says `true`, compose's own fallback is `true`, and the e2e job copies the template so
-  CI exercises the same path (K46).
+  CI exercises the same path.
 - **The hosted demo is one service.** A free Render web service with an embedded simulator and an
   embedded sink fits the free instance-hours and avoids a second service and cross-service secrets.
   The embedded sink has its own security chain because it accepts unauthenticated POSTs but its read
@@ -234,9 +233,9 @@ old runner is retired.
   the protection at demo volume. Loopback is exempt so the local scripts never throttle themselves.
 - **The wake banner does not gate rendering.** The probe is fire-and-forget and disappears on any
   answer, so a slow free-tier start is explained without making a healthy stack wait.
-- **The e2e job is path-filtered.** The compose stack is the single most expensive job on a
-  one-core runner; running it on a documentation-only PR would delay every other workstream for no
-  coverage. The `run-e2e` label is the manual override.
+- **The e2e job is path-filtered.** Building and seeding the compose stack is the most
+  expensive job; running it on a documentation-only PR would add minutes and no coverage. Every push
+  to `main` still runs it. The `run-e2e` label is the manual override.
 - **gitleaks scans the PR range, not the history, on every PR.** Every new commit is gated before
   merge; the full-history scan stays the release command, so the per-PR cost does not grow with the
   repository.
@@ -273,9 +272,8 @@ old runner is retired.
 - **A partially seeded database is not repaired in place.** Because the journal is append-only,
   the honest recovery is `docker compose down -v` and a fresh seed; the seed detects the condition
   and says so rather than writing a second half.
-- **The seed is a demo, not a fixture.** It takes a few minutes on the one-core runner and its
-  payment mix is deliberately small (500 intents); tests that need precise data use fixtures, not
-  the seed.
+- **The seed is a demo, not a fixture.** It takes a few minutes and its payment mix is deliberately
+  small (500 intents); tests that need precise data use fixtures, not the seed.
 - **The demo rate limiter is per instance.** A multi-instance deployment would need a shared counter;
   the hosted demo is one Render service and a restart only resets the window.
 - **The embedded sink is in memory and bounded.** Fifty deliveries, bodies truncated at 4,096
@@ -298,6 +296,5 @@ old runner is retired.
   `seed.done` lives on the bind-mounted `loadtest/build/seed` and the seed clears it only after the
   JVM starts; a fresh clone has no marker, but a developer who reuses a checkout should wait for the
   new `SEED OK` (or remove `loadtest/build/seed/seed.done` before `up`).
-- **The hosted-runner switch and the public repository are ship-time human actions.** The draft PR
-  exists, but merging it, making the repository public and creating the Render/Neon accounts are
-  deliberately outside this epic's automation.
+- **The hosted demo needs accounts this repository cannot create.** Creating the Render and Neon
+  accounts is a manual step.

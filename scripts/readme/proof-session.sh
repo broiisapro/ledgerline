@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The proof clip's terminal session (decision K51, PRD section 14). It runs the real nightly
+# The proof clip's terminal session. It runs the real nightly
 # property tier at one million operations and the TransferRaceIT integration test, printing each
 # command before it runs so the recording reads like a transcript.
 #

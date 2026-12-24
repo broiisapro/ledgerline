@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The demo's embedded webhook sink (PRD section 14, issues #134/#158): {@code POST
+ * The demo's embedded webhook sink (issues #134/#158): {@code POST
  * /demo/webhook-sink} accepts a delivery without a session (a webhook sender has none) and {@code
  * GET /demo/webhook-sink/received} lists the last few for the operator, session-only. The POST body
  * is handed over as raw bytes so the signature is verified over exactly what was sent.

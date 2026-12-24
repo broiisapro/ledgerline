@@ -9,8 +9,8 @@ FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae
 
 WORKDIR /workspace
 # The wrapper first, in its own layer: `./gradlew --version` downloads gradle-9.8.1-bin.zip into
-# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change
-# (decision K56). Then the build files and lockfiles in a second layer, which resolves the
+# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change.
+# Then the build files and lockfiles in a second layer, which resolves the
 # simulator's compile classpath with no sources present, so the dependency jars are cached too.
 COPY gradlew gradlew.bat ./
 COPY gradle/wrapper gradle/wrapper
