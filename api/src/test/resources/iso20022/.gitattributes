@@ -1,0 +1,2 @@
+# The schemas are kept byte for byte as published, Windows line endings included.
+*.xsd -text
