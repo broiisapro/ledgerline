@@ -146,8 +146,9 @@ class WorkerConflictsIT extends PostgresIT {
     void onlyThisTestsWorkIsDue() {
         // the database is shared with the other test classes, and their leftovers would be counted
         jdbc.update("update webhook_deliveries set status = 'failed', next_attempt_at = null where status = 'pending'");
+        jdbc.update("update processor_attempts set next_lookup_at = now() + interval '1 day' "
+                + "where completed_at is null and object_type = 'payment_intent'");
         payouts.submitPending(1_000);
-        recovery.recoverDue();
         merchant = AuthTestSupport.from(context).newMerchant(CurrencyCode.CAD);
         processor.calls.clear();
     }
