@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>Creating an endpoint answers with its {@code whsec_} signing secret exactly once; everything
  * after that shows the endpoint without it. Both bearer keys and dashboard sessions authenticate
- * here (decision K14), and every lookup is merchant-scoped, so another merchant's id is a
+ * here, and every lookup is merchant-scoped, so another merchant's id is a
  * {@code 404}.
  */
 @RestController
@@ -41,6 +41,7 @@ public class WebhookEndpointsController {
             "refund.created", "refund.succeeded",
             "dispute.opened", "dispute.won", "dispute.lost",
             "payout.paid", "payout.failed",
+            "money_request.created", "money_request.accepted", "money_request.declined", "money_request.expired",
             "endpoint.disabled", "reconciliation.completed");
 
     private final WebhookEndpointService endpoints;
