@@ -94,6 +94,10 @@ class PaymentIntentTimelineIT extends RefundTestBase {
 
     @Test
     void theTimelineMergesEverythingInOrder() throws Exception {
+        // the database is shared: events other tests left behind would fill the batch relayed below
+        while (relay.relayBatch() > 0) {
+            // until none is left
+        }
         AuthTestSupport.NewMerchant merchant = AuthTestSupport.from(context).newMerchant();
         String endpointUrl = startStub();
         endpoints.create(merchant.merchantId(), endpointUrl, List.of("payment_intent.succeeded"),
