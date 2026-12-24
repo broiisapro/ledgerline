@@ -71,10 +71,6 @@ class ApiKeySessionsIT extends PostgresIT {
 
     @Test
     void aThousandApiKeyRequestsCreateNoSession() throws Exception {
-        // the default limit would refuse some of them, depending on how fast this machine is
-        jdbc.update("update api_keys set rate_limit_per_second = 10000 where merchant_id = ?",
-                merchant.merchantId().value());
-
         long before = sessionsCreated();
         login(merchant);
         assertEquals(1, sessionsCreated() - before, "the counter must see the session a login creates");

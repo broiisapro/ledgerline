@@ -34,11 +34,13 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** The request limit of an API key over HTTP, and with two applications on one database. */
 @AutoConfigureMockMvc
+@TestPropertySource(properties = {"ledgerline.ratelimit.per-second=100", "ledgerline.ratelimit.burst=200"})
 class ApiKeyRateLimitIT extends PostgresIT {
 
     @Autowired
@@ -212,6 +214,7 @@ class ApiKeyRateLimitIT extends PostgresIT {
                 "--spring.datasource.hikari.maximum-pool-size=2"));
         for (String setting : List.of("spring.datasource.url", "spring.datasource.username",
                 "spring.datasource.password", "spring.flyway.url", "spring.flyway.user", "spring.flyway.password",
+                "ledgerline.ratelimit.per-second", "ledgerline.ratelimit.burst",
                 "ledgerline.outbox.relay.enabled", "ledgerline.webhooks.dispatcher.enabled",
                 "ledgerline.payments.recovery.enabled", "ledgerline.recon.scheduler.enabled",
                 "ledgerline.payouts.scheduler.enabled")) {
