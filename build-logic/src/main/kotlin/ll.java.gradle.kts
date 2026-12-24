@@ -41,7 +41,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
-    // Keep the test JVMs small: several agents, runners and Docker share one machine.
+    // Keep the test JVMs small: modules test in parallel, next to their PostgreSQL containers.
     maxHeapSize = "512m"
     testLogging {
         events = setOf(TestLogEvent.FAILED, TestLogEvent.SKIPPED)

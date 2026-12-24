@@ -1,7 +1,7 @@
 // ll.integration-test: adds an `integrationTest` source set and task.
 //
 // Integration tests run against real PostgreSQL in Testcontainers (random host
-// ports, never fixed ones - decision G8) with the Testcontainers BOM pinned in
+// ports, never fixed ones) with the Testcontainers BOM pinned in
 // the catalog. The task is wired into `check`.
 
 import org.gradle.api.artifacts.VersionCatalogsExtension
@@ -33,7 +33,7 @@ dependencies {
     "integrationTestImplementation"(libs.findLibrary("testcontainers-junit-jupiter").get())
 }
 
-// The pinned PostgreSQL image (decision S10) and the roles script compose mounts, so every
+// The pinned PostgreSQL image and the roles script compose mounts, so every
 // module's integration tests start the same database as the local stack and cannot drift.
 fun Test.configurePostgres() {
     maxHeapSize = "768m"
@@ -52,7 +52,7 @@ val integrationTestTask = tasks.register<Test>("integrationTest") {
     configurePostgres()
     useJUnitPlatform {
         // `@Tag("slow")` tests are too expensive for the PR pipeline; they run in the nightly
-        // tier below (decision K27).
+        // tier below.
         excludeTags("slow")
     }
 }
@@ -70,6 +70,45 @@ val slowTestTask = tasks.register<Test>("slowTest") {
     useJUnitPlatform {
         includeTags("slow")
     }
+}
+
+// Switches for the suites that need more than PostgreSQL, or that repeat the suite another way:
+//
+//   -Pledgerline.streaming=true      runs the tests tagged `streaming` (they start a broker)
+//   -Pledgerline.failover=true       runs the tests tagged `failover` (they start a second database)
+//   -Pledgerline.concurrency=<name>  runs every test with that ledger concurrency strategy
+//
+// Each value also reaches the test JVM as a system property of the same name. With no switch the
+// tagged tests are left out and the application's own defaults apply.
+fun onOffSwitch(name: String): Boolean {
+    val value = providers.gradleProperty(name).getOrElse("false")
+    require(value == "true" || value == "false") { "-P$name must be true or false, not '$value'" }
+    return value == "true"
+}
+
+val taggedSuites = listOf("streaming", "failover").associateWith { onOffSwitch("ledgerline.$it") }
+val concurrencyStrategies = listOf("optimistic", "serializable", "pessimistic")
+val concurrency = providers.gradleProperty("ledgerline.concurrency").orNull
+require(concurrency == null || concurrency in concurrencyStrategies) {
+    "-Pledgerline.concurrency must be one of $concurrencyStrategies, not '$concurrency'"
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform {
+        taggedSuites.filterValues { on -> !on }.keys.forEach { excludeTags(it) }
+    }
+    taggedSuites.forEach { (suite, on) -> systemProperty("ledgerline.$suite", on.toString()) }
+    if (concurrency != null) {
+        systemProperty("ledgerline.concurrency", concurrency)
+        // the property the application reads
+        systemProperty("ledgerline.ledger.concurrency", concurrency)
+    }
+}
+
+integrationTestTask.configure {
+    val messages = taggedSuites.filterValues { on -> !on }.keys
+        .map { "Tests tagged '$it' are left out; run them with -Pledgerline.$it=true" }
+    doFirst { messages.forEach { logger.lifecycle(it) } }
 }
 
 tasks.matching { it.name == "propertyTestNightly" }.configureEach {

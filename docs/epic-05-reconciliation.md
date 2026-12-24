@@ -51,7 +51,7 @@ won reversals — become `MISSING_IN_SETTLEMENT`, each with its ledger side. Tha
 skewed or duplicated record does not additionally produce a missing break for the same item: naming an
 item is enough to represent it.
 
-**Settling.** A matched `CHARGE` gets one `SETTLEMENT` entry (decision K31): the capture's PENDING postings
+**Settling.** A matched `CHARGE` gets one `SETTLEMENT` entry: the capture's PENDING postings
 are negated, equal POSTED postings are written, and the processor's own fee is booked as POSTED
 `Dr processor_cost` / `Cr processor_receivable`. A matched `REFUND` gets the entry that negates its
 PENDING postings and writes them POSTED. `DISPUTE`, `DISPUTE_REVERSAL` and `PAYOUT` are matched without new
@@ -73,7 +73,7 @@ POSTED postings are inserted.
 
 **UTC business days.** A ledger item belongs to the UTC date of its own timestamp: an attempt's
 `created_at`, a refund's `created_at`, a payout's `paid_at` (the rail's resolution instant carried by
-the `payout.paid` event, decision K47; a row the event never stamped falls back to `updated_at`), or a
+the `payout.paid` event; a row the event never stamped falls back to `updated_at`), or a
 dispute's `opened_at`/`resolved_at`. `[D 00:00, D+1 00:00) UTC` is the whole window. A charge at
 23:30 America/Toronto in February is 04:30 UTC the next day, and the next day's run is the one that
 sees it; the local date's run has nothing to report.
@@ -119,20 +119,20 @@ confirm/refund endpoints and reconciles the resulting file, clean and corrupted.
   the ledger has already committed to; a second, different file for a reconciled date cannot be applied
   without un-settling, which the append-only journal does not allow. The first fetch wins, and a changed
   file needs investigation rather than a silent rewrite. This is why the replay returns the stored report.
-- **Settlement is a new entry, not an update.** The journal is append-only (decision A5); PENDING becomes
+- **Settlement is a new entry, not an update.** The journal is append-only; PENDING becomes
   POSTED by negating the PENDING postings and inserting POSTED ones, which leaves an auditable trace of
   both layers and is enforceable by the same balance triggers as every other entry.
-- **An approved refund is identified by its processor reference and posted entry.** K38 makes an
-  approved refund `succeeded`; reconciliation still matches on the rail's reference and the PENDING
+- **An approved refund is identified by its processor reference and posted entry.** An approved
+  refund is `succeeded`; reconciliation still matches on the rail's reference and the PENDING
   entry, because those are the facts that say the refund exists at the processor. The run moves that
   entry to POSTED and does not change the payments workstream's state machine.
-- **Refund settlement books no processor fee.** FR-1.12 names the processor-fee rule for charges, and K31
-  says a refund's settlement only moves it to POSTED. The simulator's refund fee defaults to zero; a
+- **Refund settlement books no processor fee.** FR-1.12 names the processor-fee rule for charges only,
+  and a refund's settlement only moves it to POSTED. The simulator's refund fee defaults to zero; a
   non-zero refund fee is not booked, which is recorded below.
 - **Missing-in-settlement uses ledger timestamps, not the file.** The file is where the money is, but the
   ledger decides which business date an item belongs to; using the file's own date would hide an item that
   the file dropped. The attempt, refund, payout and dispute timestamps are the ledger's UTC facts. A
-  payout's is its `paid_at`, the rail's resolution instant from the processor event (K47), so an event
+  payout's is its `paid_at`, the rail's resolution instant from the processor event, so an event
   applied after midnight still belongs to the date the rail resolved the payout; only a row without
   `paid_at` falls back to `updated_at`.
 - **The event is per merchant.** A domain event names a merchant and webhook endpoints are merchant-scoped,
@@ -166,7 +166,7 @@ confirm/refund endpoints and reconciles the resulting file, clean and corrupted.
 - **The dropped-record break is `MISSING_IN_SETTLEMENT`, not `MISSING_IN_LEDGER`.** FR-1.24 defines
   `MISSING_IN_SETTLEMENT` as "a ledger item in that business date with no record" and
   `MISSING_IN_LEDGER` as the opposite; a dropped file record therefore produces
-  `MISSING_IN_SETTLEMENT`. The issue's smoke-shape note and the PRD's example output name
+  `MISSING_IN_SETTLEMENT`. The original example output names
   `MISSING_IN_LEDGER` for that case; the implementation follows FR-1.24 and the dashboard's mock data,
   and the end-to-end test asserts `MISSING_IN_SETTLEMENT=1 DUPLICATE=1 AMOUNT_MISMATCH=1` for the
   simulator's drop/duplicate/skew corruption.
@@ -198,16 +198,16 @@ confirm/refund endpoints and reconciles the resulting file, clean and corrupted.
 - **Reconciliation runs and reports are platform-wide.** The contract's run and break schemas carry no
   merchant id and the list has no filter, so a merchant-authenticated read returns the platform report.
   A per-merchant reconciliation view is a later phase.
-- **A refund's processor fee is not booked.** FR-1.12's processor-fee rule is written for charges and K31
-  only moves a refund to POSTED; the simulator's refund fee defaults to zero. A non-zero refund fee would
+- **A refund's processor fee is not booked.** FR-1.12's processor-fee rule is written for charges, and
+  settlement only moves a refund to POSTED; the simulator's refund fee defaults to zero. A non-zero refund fee would
   stay unbooked until a documented accounting rule exists.
-- **A refund's status belongs to the payments flow.** K38 makes an approved refund `succeeded`, a
+- **A refund's status belongs to the payments flow.** An approved refund is `succeeded`, a
   declined one `failed` and an unresolved one `pending`; reconciliation matches on the rail's reference
   and posted entry and leaves the status alone. The refund's ledger entry does move to POSTED at
   settlement.
 - **The ledger-side business date trusts the API-side timestamps.** Attempts and refunds are bucketed by
   the timestamps the payments flow writes from the injected clock; a payout's `paid_at` is the rail's
-  resolution instant carried by the processor event (K47), and disputes by their own opening/resolution
+  resolution instant carried by the processor event, and disputes by their own opening/resolution
   instants. A flow that wrote wall-clock defaults instead would need fixture normalization; the tests set
   the clock explicitly.
 - **Disputes and payouts are matched by fixtures, not by the end-to-end flow.** The full payment flow

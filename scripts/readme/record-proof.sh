@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The README's proof clip (decision K51, PRD section 14).
+# The README's proof clip.
 #
 #   ./scripts/readme/record-proof.sh
 #
