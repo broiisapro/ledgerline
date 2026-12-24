@@ -22,6 +22,9 @@ dependencies {
     implementation(libs.jackson.databind)
     implementation(libs.micrometer.registry.prometheus)
 
+    // The broker relay and the read-model consumers use the plain client, without a Spring layer.
+    implementation(libs.kafka.clients)
+
     // Argon2id password hashing (FR-1.22) and the published API docs (FR-1.30).
     implementation(libs.bouncycastle)
     implementation(libs.springdoc.openapi.starter.webmvc.ui)
@@ -35,6 +38,8 @@ dependencies {
     integrationTestImplementation(libs.spring.boot.starter.jooq.test)
     integrationTestImplementation(libs.spring.boot.starter.flyway.test)
     integrationTestImplementation(libs.awaitility)
+    // Only the tests tagged `streaming` start a broker.
+    integrationTestImplementation(libs.testcontainers.redpanda)
     integrationTestImplementation(libs.openapi.request.validator.mockmvc)
     // The Postgres tier of the FR-1.25 property suite runs from the integrationTest source set and
     // reuses ledger-core's generators, commands and harness; the fixtures export jetCheck (#84).
