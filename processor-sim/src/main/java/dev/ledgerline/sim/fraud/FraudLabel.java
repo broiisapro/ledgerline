@@ -19,6 +19,10 @@ public enum FraudLabel {
         return name().toLowerCase(Locale.ROOT);
     }
 
+    public static FraudLabel fromWireName(String name) {
+        return valueOf(name.toUpperCase(Locale.ROOT));
+    }
+
     public boolean isFraud() {
         return this != NORMAL;
     }

@@ -144,7 +144,8 @@ class RiskEngineIT extends PostgresIT {
                 return super.amounts(merchant, judgedIntentId, currency, now, window);
             }
         };
-        RiskEngine engine = new RiskEngine(oneAttemptPerMinute(), stopsTheFirst, decisions, transactions, ids, clock);
+        RiskEngine engine = new RiskEngine(oneAttemptPerMinute(),
+                new RiskFeatureReader(stopsTheFirst, decisions), decisions, transactions, ids, clock);
         PaymentContext first = context(createIntent("CA", "CA"));
         PaymentContext second = context(createIntent("CA", "CA"));
 
