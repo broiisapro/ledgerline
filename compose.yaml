@@ -45,7 +45,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.sim
-    image: ledgerline-processor-sim:local
+    image: ${COMPOSE_PROJECT_NAME}-processor-sim:local
     environment:
       PROCESSOR_SIM_PORT: "8081"
       PROCESSOR_SIM_SEED: ${PROCESSOR_SIM_SEED:-20261017}
@@ -92,7 +92,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.api
-    image: ledgerline-api:local
+    image: ${COMPOSE_PROJECT_NAME}-api:local
     # The Playwright webhook receiver (dashboard/e2e/receiver.ts) listens on the host and the api
     # has to reach it from inside the container. Docker Desktop resolves host.docker.internal on
     # its own; native Linux Docker does not, so the name is mapped to the bridge gateway here.
@@ -193,7 +193,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.webhook-sink
-    image: ledgerline-webhook-sink:local
+    image: ${COMPOSE_PROJECT_NAME}-webhook-sink:local
     environment:
       WEBHOOK_SINK_PORT: "8090"
       # Must match the registered endpoint's whsec_ value to verify deliveries. The default is the
@@ -218,7 +218,7 @@ services:
   # `docker compose run --rm seed` reruns the seed; on a seeded database it detects the demo
   # merchant and exits 0.
   seed:
-    image: ledgerline-api:local
+    image: ${COMPOSE_PROJECT_NAME}-api:local
     depends_on:
       postgres:
         condition: service_healthy
