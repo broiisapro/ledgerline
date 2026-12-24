@@ -6,6 +6,7 @@ package dev.ledgerline.db.jooq;
 
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
+import dev.ledgerline.db.jooq.tables.ApiKeyRateBuckets;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
 import dev.ledgerline.db.jooq.tables.ConsumerDedupe;
 import dev.ledgerline.db.jooq.tables.ConsumerOffsets;
@@ -57,6 +58,11 @@ public class Tables {
      * The table <code>accounts</code>.
      */
     public static final Accounts ACCOUNTS = Accounts.ACCOUNTS;
+
+    /**
+     * The table <code>api_key_rate_buckets</code>.
+     */
+    public static final ApiKeyRateBuckets API_KEY_RATE_BUCKETS = ApiKeyRateBuckets.API_KEY_RATE_BUCKETS;
 
     /**
      * The table <code>api_keys</code>.
