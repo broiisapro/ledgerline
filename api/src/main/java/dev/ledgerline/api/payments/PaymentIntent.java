@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * One payment intent row (FR-1.10, FR-1.11): the mutable state of a card payment, its reduced card
+ * One payment intent row: the mutable state of a card payment, its reduced card
  * metadata (only brand, last four and expiry are ever stored) and the links to the journal entry
  * that captured it.
  *

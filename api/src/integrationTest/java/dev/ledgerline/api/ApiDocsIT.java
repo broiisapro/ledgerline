@@ -15,7 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * FR-1.30: the published docs are the committed contract, not something generated from
+ * The published docs are the committed contract, not something generated from
  * annotations. {@code /openapi.yaml} serves the file byte for byte and Swagger UI at {@code /docs}
  * is configured to read it; both are public.
  */

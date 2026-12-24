@@ -46,7 +46,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * The payout lifecycle of FR-1.16 (issue #92): a manual run encumbers the available balance with a
+ * The payout lifecycle (issue #92): a manual run encumbers the available balance with a
  * hold, the bank rail accepts the instruction ({@code in_transit}), the feed's {@code payout.paid}
  * posts the payout entry and releases the hold, and replaying either the request or the event
  * changes nothing.

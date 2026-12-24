@@ -54,7 +54,7 @@ public final class JooqCodegen {
             var result = Flyway.configure()
                     .dataSource(jdbcUrl, OWNER_USER, OWNER_PASSWORD)
                     .locations("filesystem:" + migrationsDir)
-                    // workstreams own disjoint version ranges that merge in any order (K13)
+                    // each area numbers its migrations in its own range, and they merge in any order
                     .outOfOrder(true)
                     .load()
                     .migrate();

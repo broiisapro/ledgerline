@@ -8,7 +8,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Drives the daily payout run and the submission recovery on a fixed delay (FR-1.16): one tick runs
+ * Drives the daily payout run and the submission recovery on a fixed delay: one tick runs
  * {@link PayoutScheduler#runDue()} and then re-drives any payout that was created but never
  * submitted ({@link Payouts#submitPending(int)}), which is what recovers a process that died between
  * the creation transaction and the bank rail call. The beans themselves are plain, so tests and the

@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * The refund lifecycle of decision K38, over HTTP and validated against the contract for each
+ * The refund lifecycle, over HTTP and validated against the contract for each
  * outcome: a processor approval makes the refund {@code succeeded} with its PENDING entry, a
  * decline makes it {@code failed} with a {@code failure_code} and releases the reservation, and an
  * unknown answer leaves it {@code pending} with the reservation kept.

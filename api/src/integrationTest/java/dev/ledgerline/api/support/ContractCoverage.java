@@ -20,7 +20,7 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * Tracks which operations of the committed contract have actually been exercised by a
- * contract-validated exchange, so "every endpoint has a contract test" (FR-1.27) is a checkable
+ * contract-validated exchange, so "every endpoint has a contract test" is a checkable
  * fact rather than a review opinion.
  *
  * <p>{@link #recording(ResultMatcher)} wraps the Atlassian matcher: the exchange is recorded only

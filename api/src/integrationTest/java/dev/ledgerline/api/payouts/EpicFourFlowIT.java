@@ -46,10 +46,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * The end-to-end flow of Epic 04 (issue #94): confirm → partial refund → payout → dispute won,
+ * The end-to-end payment flow (issue #94): confirm → partial refund → payout → dispute won,
  * with the trial balance asserted zero per currency and layer after every step. The merchant's
  * available balance is funded with a manual POSTED opening entry, because a capture and a refund
- * stay PENDING until Epic 05's settlement file confirms them.
+ * stay PENDING until the settlement file confirms them.
  *
  * <p>The simulator draws the dispute outcome (won or lost) per charge, so the test keeps confirming
  * until one dispute is won; every intermediate payment is left in the books and must balance too.
@@ -105,7 +105,7 @@ class EpicFourFlowIT extends PostgresIT {
         assertEquals("succeeded", intentState(intentId));
         assertBalanced("after the confirm");
 
-        // a partial refund: PENDING ledger entry, intent partially_refunded, refund succeeded (K38)
+        // a partial refund: PENDING ledger entry, intent partially_refunded, refund succeeded
         postRefund(intentId, 2_000)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("succeeded"))

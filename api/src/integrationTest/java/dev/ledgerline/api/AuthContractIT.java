@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * The auth HTTP surface's contract coverage (FR-1.27): the three operations no other test validates
+ * The auth HTTP surface's contract coverage: the three operations no other test validates
  * end to end — {@code POST /auth/login}, {@code GET /auth/me} and {@code POST /auth/logout} — are
  * driven through a full browser-like session so both the request and the response are checked
  * against {@code openapi/ledgerline.yaml}.

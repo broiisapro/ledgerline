@@ -1,4 +1,4 @@
-# Webhook dispatcher configuration (workstream C, Epic 03, FR-1.20).
+# Webhook dispatcher configuration.
 ledgerline:
   webhooks:
     # Clock skew accepted on webhook-timestamp before a delivery is rejected as a replay.

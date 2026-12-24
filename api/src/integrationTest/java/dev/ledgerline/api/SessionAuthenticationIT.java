@@ -20,8 +20,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * FR-1.22 dashboard sessions: login, logout, {@code /auth/me}, session-authenticated {@code /v1}
- * requests, and CSRF on mutating session requests (decisions K14, K9).
+ * Dashboard sessions: login, logout, {@code /auth/me}, session-authenticated {@code /v1}
+ * requests, and CSRF on mutating session requests.
  */
 @AutoConfigureMockMvc
 class SessionAuthenticationIT extends PostgresIT {
@@ -70,7 +70,7 @@ class SessionAuthenticationIT extends PostgresIT {
                 .andExpect(jsonPath("$.user.role").value("owner"))
                 .andExpect(jsonPath("$.merchant.id").value(merchant.merchantId().value()))
                 .andExpect(jsonPath("$.merchant.default_api_version").value("2027-02-01"))
-                // K26: the declared Session fields the dashboard reads
+                // the declared Session fields the dashboard reads
                 .andExpect(jsonPath("$.csrf_token").value(session.csrfToken()))
                 .andExpect(jsonPath("$.demo_mode").value(false))
                 .andExpect(ContractValidation.valid());

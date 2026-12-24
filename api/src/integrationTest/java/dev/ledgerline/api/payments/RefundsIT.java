@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * FR-1.15 over HTTP: partial and default-full refunds, the cumulative limit (422
+ * Refunds over HTTP: partial and default-full refunds, the cumulative limit (422
  * {@code refund_exceeds_captured}) and the funds guard (422 {@code insufficient_funds}) both before
  * the processor is called, the wrong-state 409, the cross-merchant 404, byte-identical replay, the
  * declined and unknown processor outcomes, and the {@code refund.created} event.

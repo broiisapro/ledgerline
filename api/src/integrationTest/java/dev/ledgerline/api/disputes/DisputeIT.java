@@ -47,7 +47,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * Disputes from the processor feed (issue #93, FR-1.16, decisions K29/K31): the forced
+ * Disputes from the processor feed (issue #93): the forced
  * {@code DISPUTE_DEBIT} for amount plus fee, the won reversal that keeps the fee, the lost debit
  * that is permanent, the intent transitions around {@code disputed}, and the consumer driving
  * {@code dispute.opened → won|lost} from a real confirmed charge against the simulator.

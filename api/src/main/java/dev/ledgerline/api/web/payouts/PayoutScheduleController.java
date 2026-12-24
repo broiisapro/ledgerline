@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The payout schedule surface (FR-1.16): {@code GET} reads it, {@code PUT} sets a daily UTC hour or
+ * The payout schedule surface: {@code GET} reads it, {@code PUT} sets a daily UTC hour or
  * manual. New merchants start {@code manual} (see {@code PayoutScheduleDefaults}).
  */
 @RestController

@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A merchant was just provisioned (FR-1.1): its ledger chart of accounts has to be created in the
+ * A merchant was just provisioned: its ledger chart of accounts has to be created in the
  * same transaction, before any request can use the merchant.
  */
 public record MerchantCreated(MerchantId merchantId, String name, List<CurrencyCode> currencies) {

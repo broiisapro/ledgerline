@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 
 /**
- * The one place problem+json documents are shaped (FR-1.22): every error carries
+ * The one place problem+json documents are shaped: every error carries
  * {@code type, title, status, code, detail} and the {@code request_id} of the request that failed.
  *
  * <p>The code strings are the contract's {@code ProblemCode} values; keeping them as strings rather

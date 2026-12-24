@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Webhook endpoint management (FR-1.20, the contract's {@code /v1/webhook_endpoints}).
+ * Webhook endpoint management (the contract's {@code /v1/webhook_endpoints}).
  *
  * <p>Creating an endpoint answers with its {@code whsec_} signing secret exactly once; everything
  * after that shows the endpoint without it. Both bearer keys and dashboard sessions authenticate

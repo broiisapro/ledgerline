@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Captures every log line emitted during a test, for suites that must prove something never
- * reaches the logs (FR-1.30). Register it as a JUnit extension:
+ * reaches the logs. Register it as a JUnit extension:
  *
  * <pre>{@code
  * class NoSecretsInLogsIT extends PostgresIT {

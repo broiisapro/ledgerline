@@ -31,8 +31,8 @@ import org.springframework.stereotype.Component;
  * The payment intent timeline (issue #90): one chronological feed of everything that happened to an
  * intent — state transitions with actor and reason, processor attempts with latency and outcome,
  * the ledger entries the intent references (read through {@code LedgerEntries}, the journal's only
- * access point), webhook deliveries, refunds and disputes. The other workstreams' tables are read
- * read-only; nothing here changes them.
+ * access point), webhook deliveries, refunds and disputes. These tables are only
+ * read; nothing here changes them.
  *
  * <p>Items are merged, sorted by {@code (occurred_at, source, id)} — oldest first, as the contract
  * says — and paged with an opaque cursor over that tuple, so a page boundary can never repeat or
@@ -58,7 +58,7 @@ public class PaymentTimeline {
         this.riskDecisions = Objects.requireNonNull(riskDecisions, "riskDecisions");
     }
 
-    /** One page of the timeline for an intent the merchant owns (FR-1.10, issue #90). */
+    /** One page of the timeline for an intent the merchant owns (issue #90). */
     public Timeline timeline(MerchantId merchant, String intentId, Cursor cursor, int limit) {
         Objects.requireNonNull(merchant, "merchant");
         Objects.requireNonNull(cursor, "cursor");

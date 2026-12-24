@@ -3,7 +3,7 @@ package dev.ledgerline.api.versioning;
 import tools.jackson.databind.JsonNode;
 
 /**
- * One step of the version-transform chain (FR-1.21). Frozen for Phase 1.
+ * One step of the version-transform chain.
  *
  * <p>Canonical objects are held at {@link ApiVersion#LATEST}; a request at an older version is
  * rendered by applying the chain newest to oldest, one transformer per pair of adjacent versions.

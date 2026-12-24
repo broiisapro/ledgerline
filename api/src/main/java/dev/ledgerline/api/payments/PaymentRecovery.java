@@ -21,7 +21,7 @@ import org.jooq.Record;
 import org.springframework.stereotype.Component;
 
 /**
- * FR-1.14: unknown outcomes are resolved, never guessed. The worker claims attempts with
+ * Unknown outcomes are resolved, never guessed. The worker claims attempts with
  * {@code outcome='unknown'} whose {@code next_lookup_at} is due — and stale {@code pending}
  * attempts, the ones a crash between the processor call and tx2 left behind — with
  * {@code FOR UPDATE SKIP LOCKED}; the claim extends {@code next_lookup_at} by the capped
@@ -129,7 +129,7 @@ public class PaymentRecovery {
     }
 
     /**
-     * The FR-1.14 schedule on the injected clock: {@code initial * 2^(n-1)}, capped. With the
+     * The retry schedule on the injected clock: {@code initial * 2^(n-1)}, capped. With the
      * defaults that is 1 s, 2 s, 4 s, 8 s, 16 s, 32 s, 60 s, 60 s …
      */
     public static Duration backoff(PaymentsProperties.Recovery recovery, int lookupAttempts) {

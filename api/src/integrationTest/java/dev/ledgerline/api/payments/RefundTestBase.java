@@ -23,7 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * Shared fixtures for the refund suites: a confirmed intent and POSTED available funds. The seed
  * posts an unguarded opening transfer from {@code platform_equity} to {@code merchant_balance},
  * because a merchant's available balance starts at zero (capture funds are PENDING until
- * settlement) and a refund requires available funds (FR-1.15).
+ * settlement) and a refund requires available funds.
  */
 abstract class RefundTestBase extends PostgresIT {
 
@@ -56,7 +56,7 @@ abstract class RefundTestBase extends PostgresIT {
         return intentId;
     }
 
-    /** Posts POSTED funds so the merchant's available balance covers refunds (FR-1.15). */
+    /** Posts POSTED funds so the merchant's available balance covers refunds. */
     protected void seedAvailableFunds(AuthTestSupport.NewMerchant merchant, CurrencyCode currency, long amount) {
         Account balance = requireAccount(merchant, "merchant_balance", currency);
         Account equity = requireAccount(merchant, "platform_equity", currency);

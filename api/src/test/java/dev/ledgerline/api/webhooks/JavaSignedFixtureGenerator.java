@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Produces the Java-signed fixtures {@code tools/webhook-sink} verifies: deliveries signed by
  * {@link StandardWebhooksSigner} are written in the sink's existing fixture format, and
  * {@code verify.test.ts} picks them up unchanged, so interoperability with the official
- * {@code standardwebhooks} library is cross-verified rather than asserted (FR-1.20).
+ * {@code standardwebhooks} library is cross-verified rather than asserted.
  *
  * <p>Regenerate with anything the signer changed:
  * <pre>

@@ -53,7 +53,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * FR-1.20's dispatcher against a local HTTP stub on a random port: success, retry-until-success,
+ * The dispatcher against a local HTTP stub on a random port: success, retry-until-success,
  * the full schedule ending in a final failure, auto-disable after five consecutive failures, and a
  * restart between send and record that repeats with the same {@code webhook-id} without losing the
  * delivery. Time is the mutable clock; nothing sleeps on the retry schedule.
@@ -359,7 +359,7 @@ class WebhookDispatcherIT extends PostgresIT {
     private record Pending(String eventId, String deliveryId) {
     }
 
-    /** A local HTTP stub on a random port (decision G8), with a queue of responses per request. */
+    /** A local HTTP stub on a random port, with a queue of responses per request. */
     private static final class RecordingStub implements AutoCloseable {
 
         private final HttpServer server;

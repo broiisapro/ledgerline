@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.Objects;
 
 /**
- * One refund row (FR-1.15, decision K38). {@code status} is {@code pending} from creation until
+ * One refund row. {@code status} is {@code pending} from creation until
  * the processor answers: an approval moves it to {@code succeeded} with its PENDING entry (which
  * reconciliation later moves to POSTED without touching the status), a decline moves it to
  * {@code failed} with a {@code failure_code}, and an unknown outcome leaves it {@code pending}

@@ -21,7 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The Postgres {@link IdempotencyStore} of FR-1.18 and decision K3.
+ * The Postgres {@link IdempotencyStore}.
  *
  * <p>{@link #claim} opens its own short transaction ({@code REQUIRES_NEW}) and races exactly one
  * {@code INSERT … ON CONFLICT DO NOTHING} against the unique {@code (merchant_id, key)}; whichever
@@ -204,7 +204,7 @@ public class PostgresIdempotencyStore implements IdempotencyStore {
         // The columns keep microseconds, so the instant the lease and TTL predicates compare against
         // must as well: a nanosecond tail is rounded away on write, and comparing a rounded column
         // with an unrounded clock value would make a row look a fraction of a microsecond younger
-        // than it is (decision K56).
+        // than it is.
         return OffsetDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     }
 }

@@ -12,7 +12,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * The SPA fallback (decision K6): client-side dashboard routes forward to {@code /index.html},
+ * The SPA fallback: client-side dashboard routes forward to {@code /index.html},
  * while the API's own prefixes are never swallowed into an HTML page — a missing {@code /v1} path
  * stays a problem+json document, and the actuator and the simulator controls keep their answers.
  */

@@ -11,8 +11,8 @@ import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 
 /**
- * Gives every new merchant a {@code manual} payout schedule in the provisioning transaction
- * (decision K11), so {@code GET /v1/payout_schedule} always has a real {@code updated_at} to
+ * Gives every new merchant a {@code manual} payout schedule in the provisioning transaction,
+ * so {@code GET /v1/payout_schedule} always has a real {@code updated_at} to
  * return and the daily scheduler never has to guess. Idempotent through
  * {@code ON CONFLICT DO NOTHING}: re-provisioning cannot fail on an existing row.
  */
