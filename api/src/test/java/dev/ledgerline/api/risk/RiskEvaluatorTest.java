@@ -18,7 +18,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 /** Each shipped rule just below, at and above its limit, and how the score becomes an action. */
 class RiskEvaluatorTest {
 
-    private static final RiskRules RULES = RiskRulesLoader.fromClasspath();
+    private static final RiskRules RULES = RiskFixtures.shippedRules();
 
     @Test
     void anOrdinaryPaymentIsAllowedWithEveryRuleExplained() {
@@ -32,7 +32,7 @@ class RiskEvaluatorTest {
     }
 
     @ParameterizedTest(name = "{0} earlier attempts -> fired={1}")
-    @CsvSource({"0, false", "9, false", "10, true", "50, true"})
+    @CsvSource({"0, false", "29, false", "30, true", "50, true"})
     void velocityFiresAboveTheAllowedAttempts(int prior, boolean fires) {
         RiskFeatures features = RiskFixtures.withAttempts(
                 Collections.nCopies(prior, RiskFixtures.NOW.minusSeconds(5)));

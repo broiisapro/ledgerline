@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import dev.ledgerline.api.PostgresIT;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,10 @@ class ReconciliationSchedulerIT extends PostgresIT {
         scheduler.runDue();
         assertEquals("completed", dsl.fetch("SELECT status FROM recon_runs WHERE settlement_date = ?",
                 SCHEDULED_DATE).getFirst().get("status", String.class));
+
+        // the card processor's file and the bank rail's
+        assertEquals(List.of("card", "rail"), dsl.fetch("SELECT run_type FROM recon_runs WHERE settlement_date = ? "
+                + "ORDER BY run_type", SCHEDULED_DATE).getValues("run_type", String.class));
 
         // the same simulated day does not run again
         int runsAfterFirst = runCount();

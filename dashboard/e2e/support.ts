@@ -44,10 +44,16 @@ export async function apiPost<T = Record<string, unknown>>(page: Page, path: str
 }
 
 /** Creates and confirms one payment intent, the way the simulator console will. */
-export async function confirmPayment(page: Page, amountMinor: number, currency = "CAD"): Promise<string> {
+export async function confirmPayment(
+  page: Page,
+  amountMinor: number,
+  currency = "CAD",
+  metadata: Record<string, string> = {},
+): Promise<string> {
   const intent = await apiPost<{ id: string }>(page, "/v1/payment_intents", {
     amount_minor: amountMinor,
     currency,
+    metadata,
   });
   await apiPost(page, `/v1/payment_intents/${intent.id}/confirm`, { payment_method: "pm_test_visa" });
   return intent.id;

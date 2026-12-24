@@ -6650,6 +6650,8 @@ components:
           type: string
           format: date
           example: '2026-10-16'
+        run_type:
+          $ref: '#/components/schemas/ReconciliationRunType'
     ReconciliationBreak:
       type: object
       required: [id, run_id, type, detail]
