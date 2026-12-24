@@ -10,6 +10,7 @@ import dev.ledgerline.db.jooq.Keys;
 import dev.ledgerline.db.jooq.tables.Merchants.MerchantsPath;
 import dev.ledgerline.db.jooq.tables.OutboxEvents.OutboxEventsPath;
 import dev.ledgerline.db.jooq.tables.WebhookDeliveries.WebhookDeliveriesPath;
+import dev.ledgerline.db.jooq.tables.WebhookEndpointSecrets.WebhookEndpointSecretsPath;
 
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -217,6 +218,19 @@ public class WebhookEndpoints extends TableImpl<Record> {
             _webhookDeliveries = new WebhookDeliveriesPath(this, null, Keys.WEBHOOK_DELIVERIES__WEBHOOK_DELIVERIES_ENDPOINT_ID_FKEY.getInverseKey());
 
         return _webhookDeliveries;
+    }
+
+    private transient WebhookEndpointSecretsPath _webhookEndpointSecrets;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>webhook_endpoint_secrets</code> table
+     */
+    public WebhookEndpointSecretsPath webhookEndpointSecrets() {
+        if (_webhookEndpointSecrets == null)
+            _webhookEndpointSecrets = new WebhookEndpointSecretsPath(this, null, Keys.WEBHOOK_ENDPOINT_SECRETS__WEBHOOK_ENDPOINT_SECRETS_ENDPOINT_ID_FKEY.getInverseKey());
+
+        return _webhookEndpointSecrets;
     }
 
     /**

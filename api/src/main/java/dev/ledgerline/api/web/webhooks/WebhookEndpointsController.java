@@ -87,6 +87,12 @@ public class WebhookEndpointsController {
                 request.enabledEvents() == null ? null : List.copyOf(request.enabledEvents()), request.enabled());
     }
 
+    /** {@code POST /v1/webhook_endpoints/{id}/rotate_secret}; the new secret is shown only here. */
+    @PostMapping("/{id}/rotate_secret")
+    public StoredEndpoint rotateSecret(@PathVariable String id) {
+        return endpoints.rotateSecret(currentMerchant.require(), id);
+    }
+
     /** {@code GET /v1/webhook_endpoints/{id}/deliveries}; newest first, with every attempt. */
     @GetMapping("/{id}/deliveries")
     public DeliveryList deliveries(@PathVariable String id,

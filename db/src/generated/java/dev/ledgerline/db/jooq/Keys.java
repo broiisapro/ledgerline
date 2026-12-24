@@ -38,6 +38,7 @@ import dev.ledgerline.db.jooq.tables.SystemSettings;
 import dev.ledgerline.db.jooq.tables.Users;
 import dev.ledgerline.db.jooq.tables.WebhookAttempts;
 import dev.ledgerline.db.jooq.tables.WebhookDeliveries;
+import dev.ledgerline.db.jooq.tables.WebhookEndpointSecrets;
 import dev.ledgerline.db.jooq.tables.WebhookEndpoints;
 import dev.ledgerline.db.jooq.tables.WorkerCursors;
 
@@ -164,5 +165,6 @@ public class Keys {
     public static final ForeignKey<Record, Record> WEBHOOK_ATTEMPTS__WEBHOOK_ATTEMPTS_DELIVERY_ID_FKEY = Internal.createForeignKey(WebhookAttempts.WEBHOOK_ATTEMPTS, DSL.name("webhook_attempts_delivery_id_fkey"), new TableField[] { WebhookAttempts.WEBHOOK_ATTEMPTS.DELIVERY_ID }, Keys.WEBHOOK_DELIVERIES_PKEY, new TableField[] { WebhookDeliveries.WEBHOOK_DELIVERIES.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> WEBHOOK_DELIVERIES__WEBHOOK_DELIVERIES_ENDPOINT_ID_FKEY = Internal.createForeignKey(WebhookDeliveries.WEBHOOK_DELIVERIES, DSL.name("webhook_deliveries_endpoint_id_fkey"), new TableField[] { WebhookDeliveries.WEBHOOK_DELIVERIES.ENDPOINT_ID }, Keys.WEBHOOK_ENDPOINTS_PKEY, new TableField[] { WebhookEndpoints.WEBHOOK_ENDPOINTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> WEBHOOK_DELIVERIES__WEBHOOK_DELIVERIES_EVENT_ID_FKEY = Internal.createForeignKey(WebhookDeliveries.WEBHOOK_DELIVERIES, DSL.name("webhook_deliveries_event_id_fkey"), new TableField[] { WebhookDeliveries.WEBHOOK_DELIVERIES.EVENT_ID }, Keys.OUTBOX_EVENTS_ID_KEY, new TableField[] { OutboxEvents.OUTBOX_EVENTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<Record, Record> WEBHOOK_ENDPOINT_SECRETS__WEBHOOK_ENDPOINT_SECRETS_ENDPOINT_ID_FKEY = Internal.createForeignKey(WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS, DSL.name("webhook_endpoint_secrets_endpoint_id_fkey"), new TableField[] { WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS.ENDPOINT_ID }, Keys.WEBHOOK_ENDPOINTS_PKEY, new TableField[] { WebhookEndpoints.WEBHOOK_ENDPOINTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> WEBHOOK_ENDPOINTS__WEBHOOK_ENDPOINTS_MERCHANT_ID_FKEY = Internal.createForeignKey(WebhookEndpoints.WEBHOOK_ENDPOINTS, DSL.name("webhook_endpoints_merchant_id_fkey"), new TableField[] { WebhookEndpoints.WEBHOOK_ENDPOINTS.MERCHANT_ID }, Keys.MERCHANTS_PKEY, new TableField[] { Merchants.MERCHANTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
 }

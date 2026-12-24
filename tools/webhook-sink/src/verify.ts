@@ -29,17 +29,17 @@ function first(value: string | string[] | undefined): string | undefined {
 }
 
 /**
- * Verifies a delivery against `secret` and returns the parsed JSON body.
+ * Verifies a delivery and returns the parsed JSON body. During a rotation there are several valid
+ * secrets, and a signature that matches any of them is enough.
  *
  * Throws `WebhookVerificationError` when a required header is missing, the timestamp is more than
- * five minutes old or in the future, or no `v1` signature matches.
+ * five minutes old or in the future, or no `v1` signature matches any secret.
  */
 export function verifyWebhookDelivery(
   rawBody: Buffer | string,
   headers: WebhookHeaderBag,
-  secret: string,
+  secrets: string | readonly string[],
 ): unknown {
-  const webhook = new Webhook(secret);
   const normalized: Record<string, string> = {};
   for (const name of ["webhook-id", "webhook-timestamp", "webhook-signature"] as const) {
     const value = first(headers[name]);
@@ -47,5 +47,13 @@ export function verifyWebhookDelivery(
       normalized[name] = value;
     }
   }
-  return webhook.verify(rawBody, normalized);
+  let failure: unknown = new WebhookVerificationError("No secret to verify with");
+  for (const secret of typeof secrets === "string" ? [secrets] : secrets) {
+    try {
+      return new Webhook(secret).verify(rawBody, normalized);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
 }
