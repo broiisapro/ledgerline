@@ -39,6 +39,7 @@ import dev.ledgerline.db.jooq.tables.SystemSettings;
 import dev.ledgerline.db.jooq.tables.Users;
 import dev.ledgerline.db.jooq.tables.WebhookAttempts;
 import dev.ledgerline.db.jooq.tables.WebhookDeliveries;
+import dev.ledgerline.db.jooq.tables.WebhookEndpointSecrets;
 import dev.ledgerline.db.jooq.tables.WebhookEndpoints;
 import dev.ledgerline.db.jooq.tables.WorkerCursors;
 
@@ -241,6 +242,11 @@ public class DefaultSchema extends SchemaImpl {
     public final WebhookDeliveries WEBHOOK_DELIVERIES = WebhookDeliveries.WEBHOOK_DELIVERIES;
 
     /**
+     * The table <code>webhook_endpoint_secrets</code>.
+     */
+    public final WebhookEndpointSecrets WEBHOOK_ENDPOINT_SECRETS = WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS;
+
+    /**
      * The table <code>webhook_endpoints</code>.
      */
     public final WebhookEndpoints WEBHOOK_ENDPOINTS = WebhookEndpoints.WEBHOOK_ENDPOINTS;
@@ -301,6 +307,7 @@ public class DefaultSchema extends SchemaImpl {
             Users.USERS,
             WebhookAttempts.WEBHOOK_ATTEMPTS,
             WebhookDeliveries.WEBHOOK_DELIVERIES,
+            WebhookEndpointSecrets.WEBHOOK_ENDPOINT_SECRETS,
             WebhookEndpoints.WEBHOOK_ENDPOINTS,
             WorkerCursors.WORKER_CURSORS
         );

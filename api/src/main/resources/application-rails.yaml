@@ -4,3 +4,8 @@ ledgerline:
     # embedded | http. Empty follows ledgerline.processor.mode. The simulator's address and timeouts
     # are the processor's, because the same service serves both.
     mode: ${LEDGERLINE_RAIL_MODE:}
+    # Asks the rail how the open money requests ended.
+    worker:
+      enabled: true
+      poll-interval-ms: 1000
+      batch-size: 50

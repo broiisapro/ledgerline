@@ -9,7 +9,7 @@ import dev.ledgerline.core.CurrencyCode;
  * it with the record type's documented sign.
  *
  * @param objectType one of {@code payment_intent}, {@code refund}, {@code payout}, {@code dispute},
- *     {@code dispute_reversal}
+ *     {@code dispute_reversal}, {@code money_request}
  * @param platformFeeMinor the merchant_balance / fee_revenue split of a charge capture (FR-1.12);
  *     zero for every other object type
  * @param settled whether the item already has its settlement recorded, which makes a second record
