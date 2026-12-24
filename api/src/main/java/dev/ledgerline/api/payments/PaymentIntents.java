@@ -2,8 +2,6 @@ package dev.ledgerline.api.payments;
 
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENT_TRANSITIONS;
-import static dev.ledgerline.db.jooq.Tables.PROCESSOR_ATTEMPTS;
-import static dev.ledgerline.db.jooq.Tables.REFUNDS;
 
 import dev.ledgerline.api.auth.NotFoundException;
 import dev.ledgerline.api.common.IdGenerator;
@@ -13,9 +11,7 @@ import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
-import dev.ledgerline.core.Cursor;
 import dev.ledgerline.core.CurrencyCode;
-import dev.ledgerline.core.Page;
 import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
 import dev.ledgerline.core.PaymentIntentStateMachine;
@@ -26,30 +22,27 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.jooq.impl.DSL;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Payment intents (FR-1.10, FR-1.11): create, read, list, cancel, and the transition API the rest
- * of the payments workstream (disputes, recovery, refunds) uses (decision K29).
+ * Payment intents (FR-1.10, FR-1.11): create, read, cancel, and the transition API that
+ * disputes, recovery and refunds use. Listing is a separate query, {@link PaymentsListQuery}.
  *
  * <p>{@link #transition(String, PiAction, String, String)} is {@link Propagation#MANDATORY}: the
  * caller owns the transaction that contains the effect, the transition row and the event, so they
  * commit together (FR-1.19). It validates against {@link PaymentIntentStateMachine} — the
  * three-argument form answers {@code dispute_won} from the row's {@code status_before_dispute}
- * (decision K15) — updates the row under its optimistic {@code version}, writes
+ * — updates the row under its optimistic {@code version}, writes
  * {@code payment_intent_transitions}, and publishes the matching event when the action has one in
  * the contract's {@code EventType} vocabulary. An illegal action is a
  * {@code 409 invalid_state_transition} that carries the current state and the allowed actions.
@@ -75,15 +68,17 @@ public class PaymentIntents {
     private final EventPublisher publisher;
     private final ConcurrencyRetryPolicy retryPolicy;
     private final TransactionHelper transactions;
+    private final PaymentIntentRows rows;
 
     public PaymentIntents(DSLContext dsl, IdGenerator ids, Clock clock, EventPublisher publisher,
-            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions) {
+            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.publisher = Objects.requireNonNull(publisher, "publisher");
         this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.rows = Objects.requireNonNull(rows, "rows");
     }
 
     /** Creates an intent in {@code requires_payment_method} (FR-1.11). */
@@ -113,7 +108,7 @@ public class PaymentIntents {
         });
     }
 
-    /** One intent by id, scoped to the merchant; another merchant's intent does not exist (K10). */
+    /** One intent by id, scoped to the merchant; another merchant's intent does not exist. */
     public Optional<PaymentIntent> find(MerchantId merchant, String id) {
         Objects.requireNonNull(merchant, "merchant");
         Objects.requireNonNull(id, "id");
@@ -123,65 +118,13 @@ public class PaymentIntents {
         if (row == null) {
             return Optional.empty();
         }
-        return Optional.of(toIntent(row, refundSummary(merchant, List.of(id)).getOrDefault(id, Summary.EMPTY),
-                processorRefOrNull(id)));
+        return Optional.of(rows.toIntent(merchant, row));
     }
 
     /** One intent or a {@code 404 not_found}. */
     public PaymentIntent require(MerchantId merchant, String id) {
         return find(merchant, id).orElseThrow(
                 () -> new NotFoundException("No payment intent " + id + " for this merchant."));
-    }
-
-    /** One page of intents, newest first, filtered by state, currency, creation range and a search. */
-    public Page<PaymentIntent> list(MerchantId merchant, Filter filter, Cursor cursor, int limit) {
-        Objects.requireNonNull(merchant, "merchant");
-        Objects.requireNonNull(filter, "filter");
-        Objects.requireNonNull(cursor, "cursor");
-        if (limit < 1 || limit > 100) {
-            throw new IllegalArgumentException("limit must be between 1 and 100: " + limit);
-        }
-        Condition condition = PAYMENT_INTENTS.MERCHANT_ID.eq(merchant.value());
-        if (filter.state().isPresent()) {
-            condition = condition.and(PAYMENT_INTENTS.STATUS.eq(filter.state().get().wireName()));
-        }
-        if (filter.currency().isPresent()) {
-            condition = condition.and(PAYMENT_INTENTS.CURRENCY.eq(filter.currency().get().name()));
-        }
-        if (filter.createdFrom().isPresent()) {
-            condition = condition.and(PAYMENT_INTENTS.CREATED_AT.ge(offsetDateTime(filter.createdFrom().get())));
-        }
-        if (filter.createdTo().isPresent()) {
-            condition = condition.and(PAYMENT_INTENTS.CREATED_AT.le(offsetDateTime(filter.createdTo().get())));
-        }
-        if (filter.query().isPresent()) {
-            String pattern = "%" + filter.query().get() + "%";
-            condition = condition.and(DSL.lower(PAYMENT_INTENTS.ID).like(DSL.lower(DSL.val(pattern)))
-                    .or(DSL.lower(PAYMENT_INTENTS.DESCRIPTION).like(DSL.lower(DSL.val(pattern)))));
-        }
-        if (!cursor.isNone()) {
-            MerchantId owner = merchant;
-            PaymentIntent cursorIntent = find(owner, cursor.value())
-                    .orElseThrow(() -> new IllegalArgumentException("unknown cursor: " + cursor.value()));
-            condition = condition.and(DSL.row(PAYMENT_INTENTS.CREATED_AT, PAYMENT_INTENTS.ID)
-                    .lt(offsetDateTime(cursorIntent.createdAt()), cursorIntent.id()));
-        }
-        List<Record> rows = dsl.selectFrom(PAYMENT_INTENTS)
-                .where(condition)
-                .orderBy(PAYMENT_INTENTS.CREATED_AT.desc(), PAYMENT_INTENTS.ID.desc())
-                .limit(limit + 1)
-                .fetch();
-        boolean hasMore = rows.size() > limit;
-        List<Record> page = hasMore ? rows.subList(0, limit) : rows;
-        List<String> pageIds = page.stream().map(row -> row.get(PAYMENT_INTENTS.ID)).toList();
-        Map<String, Summary> summaries = refundSummary(merchant, pageIds);
-        Map<String, String> refs = processorRefs(pageIds);
-        List<PaymentIntent> intents = new ArrayList<>(page.size());
-        for (Record row : page) {
-            String id = row.get(PAYMENT_INTENTS.ID);
-            intents.add(toIntent(row, summaries.getOrDefault(id, Summary.EMPTY), refs.get(id)));
-        }
-        return hasMore ? Page.of(intents, Cursor.of(intents.getLast().id())) : Page.last(intents);
     }
 
     /** Cancels an intent in {@code requires_payment_method}; every other state is a 409. */
@@ -478,9 +421,7 @@ public class PaymentIntents {
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent requireForRecovery(String id) {
         Record row = requireRow(id);
-        MerchantId merchant = new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID));
-        return toIntent(row, refundSummary(merchant, List.of(id)).getOrDefault(id, Summary.EMPTY),
-                processorRefOrNull(id));
+        return rows.toIntent(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), row);
     }
 
     private Record requireRow(String id) {
@@ -493,94 +434,14 @@ public class PaymentIntents {
 
     /** The approved charge attempt's processor reference; the refund flow needs it as the charge ref. */
     public Optional<String> processorRef(String id) {
-        return Optional.ofNullable(processorRefOrNull(id));
-    }
-
-    /** The approved charge attempt's processor reference, or null before a charge is approved. */
-    private String processorRefOrNull(String id) {
-        return dsl.select(PROCESSOR_ATTEMPTS.PROCESSOR_REF)
-                .from(PROCESSOR_ATTEMPTS)
-                .where(PROCESSOR_ATTEMPTS.OBJECT_TYPE.eq("payment_intent")
-                        .and(PROCESSOR_ATTEMPTS.OBJECT_ID.eq(id))
-                        .and(PROCESSOR_ATTEMPTS.KIND.eq("charge"))
-                        .and(PROCESSOR_ATTEMPTS.PROCESSOR_REF.isNotNull()))
-                .orderBy(PROCESSOR_ATTEMPTS.ATTEMPT_NO.asc())
-                .limit(1)
-                .fetchOptional(PROCESSOR_ATTEMPTS.PROCESSOR_REF)
-                .orElse(null);
-    }
-
-    private Map<String, String> processorRefs(List<String> intentIds) {
-        if (intentIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, String> refs = new LinkedHashMap<>();
-        for (Record row : dsl.select(PROCESSOR_ATTEMPTS.OBJECT_ID, PROCESSOR_ATTEMPTS.PROCESSOR_REF)
-                .from(PROCESSOR_ATTEMPTS)
-                .where(PROCESSOR_ATTEMPTS.OBJECT_TYPE.eq("payment_intent")
-                        .and(PROCESSOR_ATTEMPTS.OBJECT_ID.in(intentIds))
-                        .and(PROCESSOR_ATTEMPTS.KIND.eq("charge"))
-                        .and(PROCESSOR_ATTEMPTS.PROCESSOR_REF.isNotNull()))
-                .orderBy(PROCESSOR_ATTEMPTS.ATTEMPT_NO.asc())
-                .fetch()) {
-            refs.putIfAbsent(row.get(PROCESSOR_ATTEMPTS.OBJECT_ID), row.get(PROCESSOR_ATTEMPTS.PROCESSOR_REF));
-        }
-        return refs;
-    }
-
-    private Map<String, Summary> refundSummary(MerchantId merchant, List<String> intentIds) {
-        if (intentIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, Summary> summaries = new LinkedHashMap<>();
-        for (Record row : dsl.select(REFUNDS.PAYMENT_INTENT_ID, DSL.count().as("refund_count"),
-                        DSL.coalesce(DSL.sum(REFUNDS.AMOUNT_MINOR), 0L).as("refund_total"))
-                .from(REFUNDS)
-                .where(REFUNDS.MERCHANT_ID.eq(merchant.value())
-                        .and(REFUNDS.PAYMENT_INTENT_ID.in(intentIds))
-                        .and(REFUNDS.STATUS.ne("failed")))
-                .groupBy(REFUNDS.PAYMENT_INTENT_ID)
-                .fetch()) {
-            summaries.put(row.get(REFUNDS.PAYMENT_INTENT_ID),
-                    new Summary(row.get("refund_total", Long.class), row.get("refund_count", Integer.class)));
-        }
-        return summaries;
-    }
-
-    private static PaymentIntent toIntent(Record row, Summary summary, String processorRef) {
-        return new PaymentIntent(
-                row.get(PAYMENT_INTENTS.ID),
-                new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)),
-                row.get(PAYMENT_INTENTS.AMOUNT_MINOR),
-                CurrencyCode.valueOf(row.get(PAYMENT_INTENTS.CURRENCY)),
-                row.get(PAYMENT_INTENTS.DESCRIPTION),
-                PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS))
-                        .orElseThrow(() -> new IllegalStateException("unknown intent state")),
-                row.get(PAYMENT_INTENTS.FAILURE_CODE),
-                ReviewStatus.fromWire(row.get(PAYMENT_INTENTS.REVIEW_STATUS)),
-                row.get(PAYMENT_INTENTS.PM_BRAND),
-                row.get(PAYMENT_INTENTS.PM_LAST4),
-                row.get(PAYMENT_INTENTS.PM_EXP_MONTH),
-                row.get(PAYMENT_INTENTS.PM_EXP_YEAR),
-                processorRef,
-                row.get(PAYMENT_INTENTS.FEE_MINOR),
-                row.get(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR),
-                row.get(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR),
-                summary.count(),
-                row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE),
-                row.get(PAYMENT_INTENTS.CAPTURE_ENTRY_ID),
-                row.get(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID),
-                PaymentJson.fromJsonb(row.get(PAYMENT_INTENTS.METADATA)),
-                row.get(PAYMENT_INTENTS.VERSION),
-                row.get(PAYMENT_INTENTS.CREATED_AT).toInstant(),
-                row.get(PAYMENT_INTENTS.UPDATED_AT).toInstant());
+        return rows.processorRef(id);
     }
 
     private Instant truncatedNow() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private static OffsetDateTime offsetDateTime(Instant instant) {
+    static OffsetDateTime offsetDateTime(Instant instant) {
         return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
 
@@ -590,12 +451,6 @@ public class PaymentIntents {
             return work.get();
         }
         return retryPolicy.retry(() -> transactions.inTransaction(work));
-    }
-
-    /** The refund totals already reserved or approved, for the intent's refund summary. */
-    private record Summary(long total, long count) {
-
-        static final Summary EMPTY = new Summary(0, 0);
     }
 
     /** The list filters of {@code GET /v1/payment_intents}. */

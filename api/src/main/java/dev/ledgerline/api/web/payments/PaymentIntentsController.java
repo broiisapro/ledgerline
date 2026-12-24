@@ -12,6 +12,7 @@ import dev.ledgerline.api.payments.PaymentIntent;
 import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.api.payments.PaymentReviews;
 import dev.ledgerline.api.payments.PaymentTimeline;
+import dev.ledgerline.api.payments.PaymentsListQuery;
 import dev.ledgerline.core.Cursor;
 import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.Page;
@@ -55,6 +56,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentIntentsController {
 
     private final PaymentIntents intents;
+    private final PaymentsListQuery listQuery;
     private final PaymentConfirmations confirmations;
     private final PaymentReviews reviews;
     private final PaymentTimeline timeline;
@@ -64,11 +66,12 @@ public class PaymentIntentsController {
     private final PaymentResponseRenderer responses;
     private final CurrentMerchant currentMerchant;
 
-    public PaymentIntentsController(PaymentIntents intents, PaymentConfirmations confirmations,
-            PaymentReviews reviews, PaymentTimeline timeline, MerchantLedgers ledgers, LedgerAccounts accounts,
-            IdempotencyContext idempotencyContext, PaymentResponseRenderer responses,
-            CurrentMerchant currentMerchant) {
+    public PaymentIntentsController(PaymentIntents intents, PaymentsListQuery listQuery,
+            PaymentConfirmations confirmations, PaymentReviews reviews, PaymentTimeline timeline,
+            MerchantLedgers ledgers, LedgerAccounts accounts, IdempotencyContext idempotencyContext,
+            PaymentResponseRenderer responses, CurrentMerchant currentMerchant) {
         this.intents = intents;
+        this.listQuery = listQuery;
         this.confirmations = confirmations;
         this.reviews = reviews;
         this.timeline = timeline;
@@ -113,7 +116,7 @@ public class PaymentIntentsController {
                 Optional.ofNullable(createdFrom),
                 Optional.ofNullable(createdTo),
                 Optional.ofNullable(q).filter(text -> !text.isBlank()));
-        Page<PaymentIntent> page = intents.list(merchant, filter,
+        Page<PaymentIntent> page = listQuery.list(merchant, filter,
                 cursor == null ? Cursor.NONE : Cursor.of(cursor), limit);
         return new PaymentIntentListResponse(page.items().stream().map(PaymentIntentResponse::from).toList(),
                 page.next().map(Cursor::value).orElse(null));

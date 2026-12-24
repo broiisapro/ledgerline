@@ -17,7 +17,7 @@ import java.util.Objects;
  * <p>{@code feeMinor}, {@code processorRef} and the refund summary are not columns of
  * {@code payment_intents}: the fee and the capture link are on the row, the processor reference
  * lives on the winning {@code processor_attempts} row, and the summary is derived from
- * {@code refunds}; {@link PaymentIntents} loads all three.
+ * {@code refunds}; {@link PaymentIntentRows} loads all three.
  */
 public record PaymentIntent(String id, MerchantId merchantId, long amountMinor, CurrencyCode currency,
                             String description, PiState state, String failureCode,
