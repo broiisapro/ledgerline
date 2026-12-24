@@ -31,6 +31,7 @@ import {
   session,
   advanceSeconds,
   nextDayAtSix,
+  freshDay,
   advanceTo,
   businessDate,
   waitForApi,
@@ -174,7 +175,8 @@ async function main() {
   // its own charge and refund, never the seeded data or another merchant's payout.
   const opening = await bearer("GET", "/v1/balances", merchant.apiKey);
   let clock = new Date(opening.body.as_of);
-  clock = await advanceTo(sessionState, clock, nextDayAtSix(clock));
+  const reconciled = await bearer("GET", "/v1/reconciliation/runs?limit=1", merchant.apiKey);
+  clock = await advanceTo(sessionState, clock, freshDay(clock, reconciled.body.data[0]?.settlement_date));
   const cleanDate = businessDate(clock);
 
   await fundMerchant(merchant.apiKey);
