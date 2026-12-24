@@ -114,6 +114,23 @@ services:
       # was 90-100% busy at 64 users and queued 22-46 ms per acquisition. 24 halves that wait and
       # keeps the database fed without changing its share of the machine.
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "24"
+      # Optional features. Every value here is the default, so the stack needs none of them set; a
+      # setting has no effect until the API version in use reads it.
+      #   read models   on | off: serve lists and reports from tables fed by the broker
+      #   outbox mode   webhooks | broker | both: where committed events are sent
+      #   concurrency   optimistic | serializable | pessimistic: how transfers lock balances
+      #   rate limit    requests per second and burst for one API key
+      #   risk          on | off, and the rules file (a Spring resource location)
+      #   rail mode     embedded | http: where the simulated bank rail runs, like the processor
+      LEDGERLINE_READ_MODELS: ${LEDGERLINE_READ_MODELS:-off}
+      LEDGERLINE_OUTBOX_MODE: ${LEDGERLINE_OUTBOX_MODE:-webhooks}
+      LEDGERLINE_KAFKA_BOOTSTRAP: ${LEDGERLINE_KAFKA_BOOTSTRAP:-redpanda:9092}
+      LEDGERLINE_CONCURRENCY: ${LEDGERLINE_CONCURRENCY:-optimistic}
+      LEDGERLINE_RATELIMIT_PER_SECOND: ${LEDGERLINE_RATELIMIT_PER_SECOND:-100}
+      LEDGERLINE_RATELIMIT_BURST: ${LEDGERLINE_RATELIMIT_BURST:-200}
+      LEDGERLINE_RISK_ENABLED: ${LEDGERLINE_RISK_ENABLED:-on}
+      LEDGERLINE_RISK_RULES: ${LEDGERLINE_RISK_RULES:-classpath:risk/rules.yaml}
+      LEDGERLINE_RAIL_MODE: ${LEDGERLINE_RAIL_MODE:-http}
     ports:
       - "${LEDGERLINE_API_PORT:-8080}:8080"
     # FR-1.28 tail (issue #191): the image's ENTRYPOINT selects SerialGC, which produced 0.36-0.96 s
