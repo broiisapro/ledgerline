@@ -1,5 +1,5 @@
-# Orchestration and agent worktrees (never committed)
-.orchestration/
+# Local planning files and extra working copies (never committed)
+.orch*/
 .worktrees/
 
 # Local environment

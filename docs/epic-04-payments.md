@@ -25,14 +25,14 @@ returning a disputed intent to the state recorded in `status_before_dispute`; an
 `409 invalid_state_transition` with the current state and the allowed actions.
 
 **Confirm — two transactions and an outside call.** `POST /v1/payment_intents/{id}/confirm` is
-`@IdempotencyManaged` (decision K12): the handler owns its transaction boundaries and stores the
+`@IdempotencyManaged`: the handler owns its transaction boundaries and stores the
 byte-exact response in its final transaction. `PaymentConfirmations.begin` validates the payment
 method against the simulator's `test-cards.yaml` allowlist (anything else is
 `400 test_mode_only`), reduces the card to brand/last four/expiry before anything is persisted or
 logged, records it on the intent, moves the intent to `processing` and opens a
 `processor_attempts` row with the deterministic key `<pi_id>:attempt_<n>`. The
 `ProcessorClient.charge` call then runs with no transaction open. `finish` records the outcome,
-moves the intent to `succeeded` or `failed`, posts the PENDING capture entry (decision K31: Dr
+moves the intent to `succeeded` or `failed`, posts the PENDING capture entry (Dr
 `processor_receivable` gross / Cr `merchant_balance` net / Cr `fee_revenue` fee, the fee from
 `FeeCalculator` with the merchant's `fee_bps` and `fixed_fee_minor`) and publishes the event — all
 in one commit, together with the stored response. A `processor_outcome = unknown` attempt is
@@ -46,16 +46,16 @@ never fight over the same attempt. Each claimed attempt is resolved with
 `ProcessorClient.lookup(key)` outside any transaction and completed through the same code path the
 confirm flow uses; the first completion claims `completed_at`, so an exactly-once completion holds
 even when a live request is still finishing. On the demo stack the simulated clock survives an api
-restart (decision K45, Epic 08): its offset and instant are persisted and restored before the
+restart (Epic 08): its offset and instant are persisted and restored before the
 recovery worker starts, so an attempt whose `next_lookup_at` was due before the restart is still due
 after it and is resolved by lookup, never by a second charge.
 
 **Refunds.** `POST /v1/refunds` refunds the full remaining amount by default or a partial amount,
 bounded by the captured amount and the cumulative refunded total (`422
 refund_exceeds_captured`). A refund requires the merchant's available balance to cover it, posts
-Dr `merchant_balance` / Cr `processor_receivable` in the PENDING layer (decision K31), and moves
-the intent to `partially_refunded` or `refunded`. The processor's answer sets the refund's status
-(decision K38): an approval becomes `succeeded` with the PENDING entry, a decline becomes `failed`
+Dr `merchant_balance` / Cr `processor_receivable` in the PENDING layer, and moves
+the intent to `partially_refunded` or `refunded`. The processor's answer sets the refund's status:
+an approval becomes `succeeded` with the PENDING entry, a decline becomes `failed`
 with the rail's `failure_code`, and an unknown outcome stays `pending` until it is resolved;
 reconciliation later moves the entry to POSTED without touching the status. The platform fee is not
 returned (the documented default policy `keep_fees`).
@@ -71,13 +71,13 @@ scheduler for `daily` merchants) opens one transaction that takes a Postgres adv
 (merchant, currency), checks the UTC day's unique payout, computes `available` (never PENDING
 funds), places an ENCUMBERED hold through the ledger's hold API and inserts the payout row plus
 its processor attempt. The bank rail call runs outside every transaction with the key
-`<po_id>:attempt_1`; `Unknown("pending")` moves the payout to `in_transit` (decision K24). The
+`<po_id>:attempt_1`; `Unknown("pending")` moves the payout to `in_transit`. The
 event consumer picks up `payout.paid` (Dr `merchant_balance` / Cr `payout_clearing`, POSTED, hold
 released) or `payout.failed` (hold released, no entry) from the feed — the rail's event is the
 only source of a terminal state. A worker also re-drives payouts that were created but never
 submitted, always with the same deterministic key.
 
-**The processor event consumer.** One consumer (decision K29) reads
+**The processor event consumer.** One consumer reads
 `ProcessorClient.events(cursor, limit)` outside any transaction, dispatches each event to every
 `ProcessorEventListener` that claims its type, and advances the cursor in `worker_cursors` in the
 same transaction as the effects. A redelivered page is a no-op because every listener is
@@ -86,7 +86,7 @@ with `ON CONFLICT (processor_dispute_ref) DO NOTHING`, and resolutions are guard
 `opened`. An unknown cursor (the processor's in-memory state was reset) clears itself and re-reads
 from the start, which the idempotent listeners absorb.
 
-**Disputes.** From the feed (FR-1.16, decision K31): `dispute.opened` inserts the `disputes` row
+**Disputes.** From the feed (FR-1.16): `dispute.opened` inserts the `disputes` row
 and posts a forced `DISPUTE_DEBIT` — Dr `merchant_balance` amount + the merchant's
 `dispute_fee_minor` / Cr `processor_receivable` amount / Cr `fee_revenue` fee — and moves the
 intent to `disputed` with `status_before_dispute` kept; the transition reason records it when the
@@ -97,16 +97,16 @@ intent terminal at `dispute_lost`.
 
 ## Key decisions and reasoning
 
-- **The transition API is the cross-workstream seam (K29).** Intents are the only aggregate every
+- **The transition API is the cross-workstream seam.** Intents are the only aggregate every
   payments workstream touches, so `PaymentIntents.transition` is the single writer: it records
   the transition, updates the row under optimistic concurrency and publishes the event in the
   caller's transaction. Disputes, refunds and the confirm flow all move intents through it
   instead of writing the table, which is what keeps the timeline and the webhook feed complete.
-- **The capture is PENDING, and so is a refund (K31).** Funds become available only when the
+- **The capture is PENDING, and so is a refund.** Funds become available only when the
   settlement file confirms them (Epic 05), which is how real acquiring works. Balances therefore
   separate pending from posted, `available = posted − |encumbered|` never includes PENDING money,
   and a payout run cannot pay out unsettled funds by construction.
-- **Refund statuses follow the rail (K38).** A refund is created `pending`; the processor's answer
+- **Refund statuses follow the rail.** A refund is created `pending`; the processor's answer
   decides `succeeded` or `failed` (with its `failure_code`), and only an unknown outcome stays
   `pending` until it is resolved. The PENDING ledger entry is independent of that word:
   reconciliation moves it to POSTED and keeps the status, so matching a refund never depends on the
@@ -120,7 +120,7 @@ intent terminal at `dispute_lost`.
   `(merchant_id, currency, payout_date)` index is the database-level backstop. Both are needed:
   the lock prevents wasted holds and confusing failures, the index makes "one payout per UTC day"
   a data rule rather than an application convention.
-- **The rail call is outside every transaction and keyed deterministically (FR-1.19, K24).** The
+- **The rail call is outside every transaction and keyed deterministically (FR-1.19).** The
   processor call happens after the creation commit and before the final transaction, with the key
   derived from the payout id, so a crash, a retry or a second caller can re-submit safely and the
   recovery pass never mints a new key. The payout sits `in_transit` until the feed resolves it.
@@ -132,7 +132,7 @@ intent terminal at `dispute_lost`.
   advances only when every event of the page was applied, so a crash re-delivers the page and the
   per-event idempotency absorbs it; that is the same "effect and marker commit together"
   discipline the outbox relay uses.
-- **Disputes are forced debits (FR-1.6, K31).** A chargeback takes the money back whether or not
+- **Disputes are forced debits (FR-1.6).** A chargeback takes the money back whether or not
   the merchant has it; `DISPUTE_DEBIT` is a forced entry type, so the funds guard is skipped and
   the overdraw is flagged instead. The won reversal runs through the ledger's unguarded path for
   the same reason a hold release does: the only legal path back must not be rejectable. The fee
@@ -141,7 +141,7 @@ intent terminal at `dispute_lost`.
   when the rail resolves, so the POSTED entry moves funds the merchant is entitled to; using the
   unguarded path mirrors hold release/capture and keeps a concurrent forced debit from stranding
   the payout.
-- **The demo clock outlives the process it belongs to (K45).** Epic 08 persists the simulated
+- **The demo clock outlives the process it belongs to.** Epic 08 persists the simulated
   clock's offset and instant on every `/sim-control/clock/advance` and restores them at startup, so
   a restart never moves business time backwards; that is what lets the recovery worker see an
   attempt that was due before the restart instead of one a month in the future.
@@ -161,7 +161,7 @@ intent terminal at `dispute_lost`.
 
 ## Deviations from the plan
 
-- **Payouts are asynchronous (K24).** The frozen `PayoutOutcome` has no pending variant, so the
+- **Payouts are asynchronous.** The frozen `PayoutOutcome` has no pending variant, so the
   adapters map the simulator's `PENDING` to `Unknown("pending")`; the payout learns `paid`/`failed`
   from the event feed, which is where FR-1.16 puts the bank rail's outcome.
 - **Disputes have no HTTP surface.** The contract documents no `/v1/disputes` endpoints, so the

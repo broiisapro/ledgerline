@@ -11,10 +11,6 @@ surfaces as a shrunk counterexample instead of a production incident. The contra
 tiers check the other direction: the HTTP surface matches its published OpenAPI document under
 generated traffic, and the same surface sustains the throughput floor FR-1.28 promises.
 
-The work was split by agent across waves: the in-memory property harness and race suites landed in
-Wave 1; the Postgres property tier, the nightly workflow, the contract sweep, the Schemathesis run
-and the Gatling completion landed in Wave 3. This document describes the merged machinery.
-
 | Area | Where | What proves it |
 |---|---|---|
 | Stateful property tiers (FR-1.25) | `ledger-core/src/test/**/property/**`, `ledger-core/src/testFixtures/**/gen/**`, `api/src/integrationTest/**/property/**` | every journal balances, projections equal the postings, replays never double-post |
@@ -103,8 +99,8 @@ exactly one payout and one hold exist; a later run is a clean `422`, and the cla
 unique index rejects a raw second insert. `HoldExpiryConcurrencyIT` races two hold-release runs over
 the same expired holds and asserts the `FOR UPDATE SKIP LOCKED` claim partitions them, so every hold
 is released once and the journal holds no second release entry. All of these use real HTTP on random
-ports rather than MockMvc, because the retry and locking behaviour lives below the MVC chain
-(decision G8 forbids fixed ports).
+ports rather than MockMvc, because the retry and locking behaviour lives below the MVC chain,
+and fixed ports would collide with other stacks on the same machine.
 
 **Contract validation (FR-1.27).** `ContractValidation` wires the Atlassian OpenAPI validator into
 MockMvc against the committed `openapi/ledgerline.yaml`. `ContractValidation.valid()` validates the
@@ -143,7 +139,7 @@ spend the load test's accounts or change its balances. The committed spec and a
 exactly `not_a_server_error` and `response_schema_conformance`: any 5xx fails, and any response body
 that does not match the operation's documented schema fails. A hook in
 `scripts/schemathesis/schemathesis_hooks.py` runs `before_call` and attaches a fresh `ik_<32 hex>` idempotency key
-to every mutating request (K32); reusing one key across generated bodies would turn the run into a
+to every mutating request; reusing one key across generated bodies would turn the run into a
 tour of `422 idempotency_key_reused` instead of exercising the handlers. The run writes a JSON and a
 JUnit report under `loadtest/build/reports/schemathesis/` and exits non-zero on any failure.
 
@@ -158,7 +154,7 @@ FR-1.28 profile: a 30-second warm-up ramp to 64 concurrent users, then 120 secon
 at 64 users calling `POST /v1/ledger/transfers` among the seed's 1,000 accounts. `LoadAccounts` reads
 `loadtest/build/seed/accounts.csv` (or `LEDGERLINE_LOAD_ACCOUNTS`), tolerates a header and either a
 bare id per line or a CSV row, and falls back to 1,000 shape-valid synthetic ids so the simulation
-compiles and can be exercised without the seed. Every request gets a fresh `ik_<32 hex>` key (K32)
+compiles and can be exercised without the seed. Every request gets a fresh `ik_<32 hex>` key
 and the seed merchant's bearer key (`LEDGERLINE_LOAD_API_KEY`, then `loadtest/build/seed/api-key.txt`, then a
 `sk_test_` value in the accounts file). The Gatling assertions are the FR-1.28 floors: failed
 requests below 0.5 %, p99 below 250 ms, throughput at least 300 transfers/s.
@@ -185,22 +181,22 @@ limit produced `LOAD ERRORS: 422/insufficient_funds=9` (0.49 %); the totals equa
 KO counts for the runs. The wrong-key run predates the funding step; `LEDGERLINE_LOAD_FUNDING=off`
 reproduces it now, because funding cannot succeed without a valid key.
 
-The Wave 3 audit's 1.26 % was the third class, and it was a test-side problem. The seeded load
+An earlier run's 1.26 % was the third class, and it was a test-side problem. The seeded load
 accounts start at zero with a 1e9 overdraft, and `POST /v1/ledger/transfers` credits the
 `to_account`, so a profile that starts after a fuzz run shared its merchant and drove accounts to
 their limit rejects every transfer into a drained account with `422 insufficient_funds`.
 Reproducing that state with thirteen drained accounts made the short profile print the 422 class
-above; the same missing headroom is what the audit
+above; the same missing headroom is what that run
 measured. `TransferSimulation` and `HotAccountSimulation` now top up every seeded account through
 balanced `OPENING` entries in `before()` — one entry per 99 accounts plus the merchant's
 `merchant_balance` liability, which keeps every entry within the 100-posting limit and the trial
 balance at zero — outside the injection window. The measured profile therefore cannot be turned into
 a tour of the funds guard by an earlier run. `LEDGERLINE_LOAD_FUNDING=off` keeps the old behaviour for
-a deliberate error-path test. The fuzz script now provisions a merchant of its own (Wave 5,
-#192), so an earlier fuzz run can no longer touch the accounts this profile uses.
+a deliberate error-path test. The fuzz script now provisions a merchant of its own
+(#192), so an earlier fuzz run can no longer touch the accounts this profile uses.
 
 `conflict_retries_per_sec` is now the API's number, not the client's. The filter retries conflicts
-server-side (K12), so counting 409/503 answers measures exhausted retries, not retries — the Wave 3
+server-side, so counting 409/503 answers measures exhausted retries, not retries — an earlier
 summary reported `0.0000` while the hot-account run reported 3.55 % client-visible conflicts.
 `LoadRetries` scrapes `ledgerline_concurrency_retries_total` from `/actuator/prometheus` in the
 simulation's `before()` and `after()` hooks (retrying a refused scrape), and `LoadSummary` divides
@@ -216,12 +212,12 @@ at 850 transfers/s opened 129,362 connections and exhausted the host's ephemeral
 half of the run failed with `Can't assign requested address` and `Premature close`, which the
 classifier counted as `000/no_response`. Sharing one connection pool across the users
 (`http.shareConnections()` in `TransferSimulation`, assertions unchanged) keeps the 64-user closed
-workload and removes that client-side ceiling: the same Wave 4 server configuration then ran 897.8
-transfers/s at p99 196 ms with zero errors. The Wave 3 → Wave 4 spread has the same shape: both
-audits measured through the same churning client, and its connection budget is a ceiling that moves
+workload and removes that client-side ceiling: the same server configuration then ran 897.8
+transfers/s at p99 196 ms with zero errors. The spread between earlier runs has the same shape: they
+measured through the same churning client, and its connection budget is a ceiling that moves
 with the host and the request rate, not with the pool or the api quota.
 
-Second, Postgres was saturated. The Wave 4 audit measured it at 100 % of its one-core quota while
+Second, Postgres was saturated. An earlier run measured it at 100 % of its one-core quota while
 the api waited; the baseline run reproduced 95.6 % mean / 108 % max. Compose now gives Postgres two
 cores (`cpus: 2`); at the final profile it uses 182.9 % mean / 212 % max, so the second core carries
 real work rather than idling. Memory stays 512m with the 128 MB `shared_buffers` default because the
@@ -229,7 +225,7 @@ seeded database is ~18 MB, and `max_connections` stays at its 100 default, which
 24-connection pool several times over.
 
 Third, the collector. The image's `ENTRYPOINT` selects SerialGC, and the baseline run recorded a
-633 ms full pause inside the measured window (Wave 4 saw 0.36-0.69 s). Compose replaces the entrypoint
+633 ms full pause inside the measured window (earlier runs saw 0.36-0.69 s). Compose replaces the entrypoint
 with the same documented heap and stack flags plus `-XX:+UseG1GC -XX:MaxGCPauseMillis=50`; the final
 run's 380 young pauses averaged 5.9 ms and no full pause appeared. The running process proves the
 flags (`/proc/1/cmdline`; the JRE image ships no `jcmd`) and the collector (Micrometer's
@@ -251,11 +247,11 @@ budget turned the surplus into `429 rate_limited` in one measured run. The local
 10,000,000/minute; the hosted demo keeps its 10.
 
 The final profile on the build Mac: 1,509.4 transfers/s, p50 29 ms, p95 87 ms, p99 147 ms, 0.00 %
-errors. The audit's 568/s at p99 312 ms was not a property of the server configuration: the same
+errors. The earlier 568/s at p99 312 ms was not a property of the server configuration: the same
 configuration with the connection fix reached 897.8/s at p99 196 ms, and the two server changes took
 it to 1,509/s at p99 147 ms. Run-to-run variance still tracks the host — these measurements were
-taken while other projects and agents shared the Mac, at load average 7-16 — so they decide the
-configuration; the orchestrator's idle run is what the README records.
+taken while other work shared the machine, at load average 7-16 — so they decide the
+configuration; the README records a run on an idle machine.
 `-Dledgerline.load.duration=short` (forwarded by `loadtest/build.gradle.kts` to the simulation JVM)
 runs a 20-second, 8-user development profile without the floors.
 
@@ -294,12 +290,12 @@ images as the rest of the project.
   comparing every step catches divergences that neither implementation's own assertions would.
 - **Races use real HTTP, not MockMvc.** The idempotency filter's retry re-dispatches through the
   servlet container and the payout lock lives in a service transaction; a mock chain is single-use, so
-  the race tests open a random port (decision G8) and overlap real requests.
+  the race tests open a random port and overlap real requests.
 - **The coverage check records, it does not list.** A static list of operations is a second spec that
   drifts on the first new endpoint. Recording the validator's accepted exchanges and comparing that to
   the parsed spec means the check can only pass when the suite really exercised the contract.
 - **Fresh idempotency keys in fuzzing and load.** Both tiers generate many requests with different
-  bodies; one shared key would make 422 the dominant response and hide handler behaviour. K32's
+  bodies; one shared key would make 422 the dominant response and hide handler behaviour. The
   token shape (`ik_` plus hex) keeps the header valid for the SF-token parser too.
 - **The summary reads Gatling's log, not its Scala API.** `LogFileReader` gives the same counts and
   percentiles as the HTML report and the assertions, so a passing assertion cannot coexist with a
@@ -317,7 +313,7 @@ images as the rest of the project.
   measurement that can tell a busy stack from a healthy one, and an unavailable scrape is reported as
   unavailable instead of zero.
 - **Size the pool, then give the core to the saturated container.** The four acquisitions per
-  transfer made the pool the first queue in Wave 4; #185 removed one of them, and the final profile
+  transfer made the pool the first queue; #185 removed one of them, and the final profile
   waits 6.5 ms per acquisition at 24 connections. The next ceiling was Postgres at one core, so the
   second core went to the database rather than to a larger pool.
 - **The load generator is part of the measurement.** A closed workload that starts a new virtual user
@@ -349,8 +345,8 @@ images as the rest of the project.
   headers) as the contract grows; the TOML config is the place for headers and generation settings.
 - **`LoadAccounts` / `LoadProfile`** keep the seed's data contract and the run profile out of the
   simulations; a new scenario reads the same feeder and key resolution.
-- **`nightly.yml` / `load.yml`** are dispatchable entry points; the orchestrator records the published
-  numbers from an idle run, not from a PR.
+- **`nightly.yml` / `load.yml`** are dispatchable entry points; the published numbers come
+  from a run on an idle machine, not from a PR.
 
 ## Deviations from the plan
 
@@ -381,7 +377,7 @@ images as the rest of the project.
   header per response and memory in the session manager. Making the bearer paths stateless is an
   `api/**` decision for the API owner; the load profile is correct without it.
 - **The published load numbers are not in this document.** They come from an idle-machine run and are
-  recorded in `summary.json` and the README by the orchestrator; a run taken while agents are building
+  recorded in `summary.json` and the README; a run on a busy machine
   is a floor check, not a measurement. The configuration evidence (pool waits, GC pauses, CPU quotas)
   is in this document; `errors.json` and the `LOAD ERRORS` line are what make a future failure
   self-describing.

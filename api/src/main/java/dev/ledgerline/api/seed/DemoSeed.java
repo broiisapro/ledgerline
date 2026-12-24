@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The demo seed of FR-1.31 and PRD section 6. It provisions the demo merchant through {@link
+ * The demo seed of FR-1.31. It provisions the demo merchant through {@link
  * MerchantProvisioner} (so the chart of accounts exists) and then drives only the public HTTP API:
  * the demo clock through {@code /sim-control/*}, payments, refunds, disputes, payouts, webhooks and
  * reconciliation. No ledger table is written directly, which is the point of the exercise — the
@@ -47,7 +47,7 @@ import tools.jackson.databind.JsonNode;
  * balance and the payouts reflect the day's settled activity. Day {@value SeedPlan#SPECIAL_DAY} has
  * exactly one payment and is reconciled with the phantom corruption on, one skew and duplicate rate
  * one, producing exactly one {@code MISSING_IN_LEDGER}, one {@code DUPLICATE} and one {@code
- * AMOUNT_MISMATCH} (decision K39).
+ * AMOUNT_MISMATCH}.
  */
 final class DemoSeed {
 
@@ -404,7 +404,7 @@ final class DemoSeed {
         return secret;
     }
 
-    /** Decision K42: hand the one-time whsec_ value to the sink so it can verify deliveries. */
+    /** Hands the one-time whsec_ value to the sink so it can verify deliveries. */
     private void registerSinkSecret(String secret) {
         api.putAbsolute(api.sinkUrl() + "/config/secret", Map.of("secret", secret));
     }
