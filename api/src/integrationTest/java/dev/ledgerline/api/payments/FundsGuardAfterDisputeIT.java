@@ -36,11 +36,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * The Wave 2 finding behind issue #122 (decision K37): {@code dispute.opened} drives
+ * Regression test for issue #122: {@code dispute.opened} drives
  * {@code processor_receivable} negative with a forced debit, and the next capture debits that same
  * receivable in the PENDING layer. The old funds guard rejected the capture because the after-state
- * was below the floor, even though the entry changed nothing, so the confirm answered 500. This is
- * the regression: the same merchant confirms a second intent after the dispute, over HTTP, and the
+ * was below the floor, even though the entry changed nothing, so the confirm answered 500. Here
+ * the same merchant confirms a second intent after the dispute, over HTTP, and the
  * books still reconcile.
  */
 @AutoConfigureMockMvc

@@ -12,6 +12,8 @@ import dev.ledgerline.db.jooq.tables.JournalEntries.JournalEntriesPath;
 import dev.ledgerline.db.jooq.tables.Merchants.MerchantsPath;
 import dev.ledgerline.db.jooq.tables.PaymentIntentTransitions.PaymentIntentTransitionsPath;
 import dev.ledgerline.db.jooq.tables.Refunds.RefundsPath;
+import dev.ledgerline.db.jooq.tables.RiskDecisions.RiskDecisionsPath;
+import dev.ledgerline.db.jooq.tables.RiskLabels.RiskLabelsPath;
 
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -330,6 +332,31 @@ public class PaymentIntents extends TableImpl<Record> {
             _refunds = new RefundsPath(this, null, Keys.REFUNDS__REFUNDS_PAYMENT_INTENT_ID_FKEY.getInverseKey());
 
         return _refunds;
+    }
+
+    private transient RiskDecisionsPath _riskDecisions;
+
+    /**
+     * Get the implicit to-many join path to the <code>risk_decisions</code>
+     * table
+     */
+    public RiskDecisionsPath riskDecisions() {
+        if (_riskDecisions == null)
+            _riskDecisions = new RiskDecisionsPath(this, null, Keys.RISK_DECISIONS__RISK_DECISIONS_INTENT_ID_FKEY.getInverseKey());
+
+        return _riskDecisions;
+    }
+
+    private transient RiskLabelsPath _riskLabels;
+
+    /**
+     * Get the implicit to-many join path to the <code>risk_labels</code> table
+     */
+    public RiskLabelsPath riskLabels() {
+        if (_riskLabels == null)
+            _riskLabels = new RiskLabelsPath(this, null, Keys.RISK_LABELS__RISK_LABELS_INTENT_ID_FKEY.getInverseKey());
+
+        return _riskLabels;
     }
 
     @Override

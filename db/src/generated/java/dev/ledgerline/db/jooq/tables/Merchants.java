@@ -13,11 +13,13 @@ import dev.ledgerline.db.jooq.tables.FxQuotes.FxQuotesPath;
 import dev.ledgerline.db.jooq.tables.Holds.HoldsPath;
 import dev.ledgerline.db.jooq.tables.IdempotencyKeys.IdempotencyKeysPath;
 import dev.ledgerline.db.jooq.tables.JournalEntries.JournalEntriesPath;
+import dev.ledgerline.db.jooq.tables.MoneyRequests.MoneyRequestsPath;
 import dev.ledgerline.db.jooq.tables.OutboxEvents.OutboxEventsPath;
 import dev.ledgerline.db.jooq.tables.PaymentIntents.PaymentIntentsPath;
 import dev.ledgerline.db.jooq.tables.PayoutSchedules.PayoutSchedulesPath;
 import dev.ledgerline.db.jooq.tables.Payouts.PayoutsPath;
 import dev.ledgerline.db.jooq.tables.Refunds.RefundsPath;
+import dev.ledgerline.db.jooq.tables.RiskDecisions.RiskDecisionsPath;
 import dev.ledgerline.db.jooq.tables.Users.UsersPath;
 import dev.ledgerline.db.jooq.tables.WebhookEndpoints.WebhookEndpointsPath;
 
@@ -279,6 +281,19 @@ public class Merchants extends TableImpl<Record> {
         return _journalEntries;
     }
 
+    private transient MoneyRequestsPath _moneyRequests;
+
+    /**
+     * Get the implicit to-many join path to the <code>money_requests</code>
+     * table
+     */
+    public MoneyRequestsPath moneyRequests() {
+        if (_moneyRequests == null)
+            _moneyRequests = new MoneyRequestsPath(this, null, Keys.MONEY_REQUESTS__MONEY_REQUESTS_MERCHANT_ID_FKEY.getInverseKey());
+
+        return _moneyRequests;
+    }
+
     private transient OutboxEventsPath _outboxEvents;
 
     /**
@@ -340,6 +355,19 @@ public class Merchants extends TableImpl<Record> {
             _refunds = new RefundsPath(this, null, Keys.REFUNDS__REFUNDS_MERCHANT_ID_FKEY.getInverseKey());
 
         return _refunds;
+    }
+
+    private transient RiskDecisionsPath _riskDecisions;
+
+    /**
+     * Get the implicit to-many join path to the <code>risk_decisions</code>
+     * table
+     */
+    public RiskDecisionsPath riskDecisions() {
+        if (_riskDecisions == null)
+            _riskDecisions = new RiskDecisionsPath(this, null, Keys.RISK_DECISIONS__RISK_DECISIONS_MERCHANT_ID_FKEY.getInverseKey());
+
+        return _riskDecisions;
     }
 
     private transient UsersPath _users;

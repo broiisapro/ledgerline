@@ -106,6 +106,11 @@ public class ReconRuns extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> COMPLETED_AT = createField(DSL.name("completed_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
 
+    /**
+     * The column <code>recon_runs.run_type</code>.
+     */
+    public final TableField<Record, String> RUN_TYPE = createField(DSL.name("run_type"), SQLDataType.CLOB.nullable(false).defaultValue(DSL.field(DSL.raw("'card'::text"), SQLDataType.CLOB)), this, "");
+
     private ReconRuns(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -180,7 +185,7 @@ public class ReconRuns extends TableImpl<Record> {
 
     @Override
     public List<UniqueKey<Record>> getUniqueKeys() {
-        return Arrays.asList(Keys.RECON_RUNS_SETTLEMENT_DATE_KEY);
+        return Arrays.asList(Keys.RECON_RUNS_SETTLEMENT_DATE_KEY, Keys.RECON_RUNS_SETTLEMENT_DATE_RUN_TYPE_KEY);
     }
 
     private transient ReconBreaksPath _reconBreaks;
@@ -212,7 +217,8 @@ public class ReconRuns extends TableImpl<Record> {
     public List<Check<Record>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("recon_runs_breaks_count_check"), "((breaks_count >= 0))", true),
-            Internal.createCheck(this, DSL.name("recon_runs_matched_count_check"), "((matched_count >= 0))", true)
+            Internal.createCheck(this, DSL.name("recon_runs_matched_count_check"), "((matched_count >= 0))", true),
+            Internal.createCheck(this, DSL.name("recon_runs_run_type_check"), "((run_type = ANY (ARRAY['card'::text, 'rail'::text])))", true)
         );
     }
 

@@ -42,7 +42,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * FR-1.18's classic race: one hundred concurrent identical requests under one key must produce
  * exactly one effect, and every answer must be either the one success body or
  * {@code 409 idempotency_request_in_progress}. It drives the real
- * {@code POST /v1/ledger/transfers} endpoint (the Wave 1 test-only effect endpoint is gone).
+ * {@code POST /v1/ledger/transfers} endpoint.
  *
  * <p>The overlap is made deterministic instead of lucky: the test holds a row lock on the source
  * account's {@code account_balances} row, so the request that wins the claim blocks inside its
