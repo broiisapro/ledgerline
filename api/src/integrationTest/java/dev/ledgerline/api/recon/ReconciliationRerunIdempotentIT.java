@@ -46,7 +46,8 @@ class ReconciliationRerunIdempotentIT extends PostgresIT {
     private static final LocalDate RERUN_DATE = LocalDate.of(2026, 10, 5);
     private static final LocalDate RACE_DATE_A = LocalDate.of(2026, 10, 6);
     private static final LocalDate RACE_DATE_B = LocalDate.of(2026, 10, 7);
-    private static final LocalDate SAME_DATE = LocalDate.of(2026, 10, 8);
+    // the test classes share a database and a date has one run, so no other class may use this date
+    private static final LocalDate SAME_DATE = LocalDate.of(2026, 9, 25);
 
     @Autowired
     private ReconciliationService service;
