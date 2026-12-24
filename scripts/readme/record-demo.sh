@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The README's demo GIF (decision K51, PRD section 14).
+# The README's demo GIF.
 #
 #   ./scripts/readme/record-demo.sh
 #

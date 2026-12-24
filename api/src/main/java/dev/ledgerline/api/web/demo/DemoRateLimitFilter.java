@@ -21,7 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Demo mode's per-IP budget for mutating requests (PRD section 14, issue #133): 10 requests per
+ * Demo mode's per-IP budget for mutating requests (issue #133): 10 requests per
  * minute under {@code /v1/**} and {@code /sim-control/**}, then {@code 429 rate_limited} with
  * {@code Retry-After} in problem+json. It is the guard that keeps a public free-tier demo from
  * being used to hammer the instance.

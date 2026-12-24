@@ -13,11 +13,11 @@ import java.util.SplittableRandom;
  *
  * <p>The first day carries exactly one successful payment, because that is the day the seed
  * corrupts: with one file record, a duplicate rate of one, one skew and one phantom produce exactly
- * one break of each kind (decision K39). It is the first day because a later day's file would also
+ * one break of each kind. It is the first day because a later day's file would also
  * contain the previous day's payout records, and the duplicate rate would multiply them too. The
  * two disputes are forced onto the last day, after that day's normal charges: a dispute debits the
  * merchant and credits {@code processor_receivable}, and processing another capture after it would
- * trip the funds guard on the receivable until the K37 fix lands (issue #143). The seed picks a
+ * trip the funds guard on the receivable until issue #143 is fixed. The seed picks a
  * processor seed that makes one dispute win and the other lose, so the demo always shows both
  * outcomes.
  */
