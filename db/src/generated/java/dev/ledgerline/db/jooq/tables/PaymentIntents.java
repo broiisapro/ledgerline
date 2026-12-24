@@ -10,6 +10,7 @@ import dev.ledgerline.db.jooq.Keys;
 import dev.ledgerline.db.jooq.tables.Disputes.DisputesPath;
 import dev.ledgerline.db.jooq.tables.JournalEntries.JournalEntriesPath;
 import dev.ledgerline.db.jooq.tables.Merchants.MerchantsPath;
+import dev.ledgerline.db.jooq.tables.PaymentIntentEvents.PaymentIntentEventsPath;
 import dev.ledgerline.db.jooq.tables.PaymentIntentTransitions.PaymentIntentTransitionsPath;
 import dev.ledgerline.db.jooq.tables.Refunds.RefundsPath;
 import dev.ledgerline.db.jooq.tables.RiskDecisions.RiskDecisionsPath;
@@ -312,6 +313,19 @@ public class PaymentIntents extends TableImpl<Record> {
             _disputes = new DisputesPath(this, null, Keys.DISPUTES__DISPUTES_PAYMENT_INTENT_ID_FKEY.getInverseKey());
 
         return _disputes;
+    }
+
+    private transient PaymentIntentEventsPath _paymentIntentEvents;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>payment_intent_events</code> table
+     */
+    public PaymentIntentEventsPath paymentIntentEvents() {
+        if (_paymentIntentEvents == null)
+            _paymentIntentEvents = new PaymentIntentEventsPath(this, null, Keys.PAYMENT_INTENT_EVENTS__PAYMENT_INTENT_EVENTS_INTENT_ID_FKEY.getInverseKey());
+
+        return _paymentIntentEvents;
     }
 
     private transient PaymentIntentTransitionsPath _paymentIntentTransitions;
