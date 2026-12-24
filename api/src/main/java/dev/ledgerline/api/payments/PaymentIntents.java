@@ -296,6 +296,9 @@ public class PaymentIntents {
         if (intent.failureCode() != null) {
             object.put("failure_code", intent.failureCode());
         }
+        if (intent.reviewStatus() != null) {
+            object.put("review_status", intent.reviewStatus().wireName());
+        }
         if (intent.hasPaymentMethod()) {
             Map<String, Object> method = new LinkedHashMap<>();
             method.put("brand", intent.pmBrand());
@@ -358,6 +361,36 @@ public class PaymentIntents {
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent recordChargeUnknown(String id) {
         return updateChargeFields(id, null, null, null, "unknown", null);
+    }
+
+    /** Records where a held payment stands in its review. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentIntent recordReview(String id, ReviewStatus status) {
+        return updateRiskFields(id, null, status);
+    }
+
+    /**
+     * Records why the risk check failed a payment. The processor was never asked, so its outcome
+     * stays empty. {@code status} is null for a payment that was blocked without a review.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentIntent recordRiskFailure(String id, String failureCode, ReviewStatus status) {
+        return updateRiskFields(id, failureCode, status);
+    }
+
+    private PaymentIntent updateRiskFields(String id, String failureCode, ReviewStatus status) {
+        Record row = requireRow(id);
+        int updated = dsl.update(PAYMENT_INTENTS)
+                .set(PAYMENT_INTENTS.FAILURE_CODE, failureCode)
+                .set(PAYMENT_INTENTS.REVIEW_STATUS, status == null ? null : status.wireName())
+                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
+                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
+                .where(PAYMENT_INTENTS.ID.eq(id).and(PAYMENT_INTENTS.VERSION.eq(row.get(PAYMENT_INTENTS.VERSION))))
+                .execute();
+        if (updated == 0) {
+            throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
+        }
+        return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
     private PaymentIntent updateChargeFields(String id, Long feeMinor, Long amountCapturedMinor,
@@ -524,6 +557,7 @@ public class PaymentIntents {
                 PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS))
                         .orElseThrow(() -> new IllegalStateException("unknown intent state")),
                 row.get(PAYMENT_INTENTS.FAILURE_CODE),
+                ReviewStatus.fromWire(row.get(PAYMENT_INTENTS.REVIEW_STATUS)),
                 row.get(PAYMENT_INTENTS.PM_BRAND),
                 row.get(PAYMENT_INTENTS.PM_LAST4),
                 row.get(PAYMENT_INTENTS.PM_EXP_MONTH),

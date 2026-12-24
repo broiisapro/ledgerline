@@ -63,6 +63,10 @@ public class PaymentConfirmations {
     /** The allowlist deals exclusively in test cards; this is only a sanity range. */
     private static final Pattern CVC = Pattern.compile("\\d{3,4}");
 
+    /** The documented tokens of the allowlist. */
+    private static final List<String> TOKENS = List.of("pm_test_visa", "pm_test_decline_generic",
+            "pm_test_decline_insufficient_funds", "pm_test_timeout", "pm_test_dispute");
+
     private static final String MERCHANT_BALANCE = "merchant_balance";
     private static final String PROCESSOR_RECEIVABLE = "processor_receivable";
     private static final String FEE_REVENUE = "fee_revenue";
@@ -110,12 +114,31 @@ public class PaymentConfirmations {
         }
         intents.recordPaymentMethod(intentId, card.brand(), card.last4(), card.expMonth(), card.expYear());
         intents.transition(intentId, PiAction.CONFIRM, "api", "Confirmation accepted");
+        return openAttempt(merchant, intent, card.processorPaymentMethod());
+    }
 
-        int attemptNo = attempts.nextAttemptNo("payment_intent", intentId, "charge");
-        String processorKey = intentId + ":attempt_" + attemptNo;
-        String attemptId = attempts.insertPending("payment_intent", intentId, "charge", attemptNo, processorKey);
-        return new ChargeAttempt(intentId, merchant, intent.amountMinor(), intent.currency(), intent.description(),
-                intent.metadata(), processorKey, attemptNo, attemptId, card.processorPaymentMethod());
+    /** Opens the processor attempt of a payment in {@code processing}, in the caller's transaction. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    ChargeAttempt openAttempt(MerchantId merchant, PaymentIntent intent, String paymentMethod) {
+        int attemptNo = attempts.nextAttemptNo("payment_intent", intent.id(), "charge");
+        String processorKey = intent.id() + ":attempt_" + attemptNo;
+        String attemptId = attempts.insertPending("payment_intent", intent.id(), "charge", attemptNo, processorKey);
+        return new ChargeAttempt(intent.id(), merchant, intent.amountMinor(), intent.currency(),
+                intent.description(), intent.metadata(), processorKey, attemptNo, attemptId, paymentMethod);
+    }
+
+    /**
+     * The token of an accepted test card. Only the brand and the last four digits are stored, and
+     * every allowlisted card has a token with the same two, so a payment that waited for a review
+     * can still be charged without its card number ever being kept.
+     */
+    String tokenFor(String brand, String last4) {
+        return TOKENS.stream()
+                .filter(token -> cards.find(token)
+                        .filter(card -> card.brand().equals(brand) && card.last4().equals(last4))
+                        .isPresent())
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("no test token for " + brand + " " + last4));
     }
 
     /** The processor call: outside any transaction, with the attempt's deterministic key. */

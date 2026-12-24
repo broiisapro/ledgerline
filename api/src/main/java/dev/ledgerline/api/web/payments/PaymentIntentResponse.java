@@ -13,6 +13,7 @@ import java.util.Map;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record PaymentIntentResponse(String id, String merchantId, long amountMinor, String currency,
                                     String description, String state, String failureCode,
+                                    String reviewStatus,
                                     PaymentMethodResponse paymentMethod, String processorRef,
                                     RefundSummaryResponse refunds, Map<String, String> metadata,
                                     Instant createdAt, Instant updatedAt) {
@@ -29,6 +30,7 @@ public record PaymentIntentResponse(String id, String merchantId, long amountMin
     public static PaymentIntentResponse from(PaymentIntent intent) {
         return new PaymentIntentResponse(intent.id(), intent.merchantId().value(), intent.amountMinor(),
                 intent.currency().name(), intent.description(), intent.state().wireName(), intent.failureCode(),
+                intent.reviewStatus() == null ? null : intent.reviewStatus().wireName(),
                 intent.hasPaymentMethod()
                         ? new PaymentMethodResponse(intent.pmBrand(), intent.pmLast4(), intent.pmExpMonth(),
                                 intent.pmExpYear())
