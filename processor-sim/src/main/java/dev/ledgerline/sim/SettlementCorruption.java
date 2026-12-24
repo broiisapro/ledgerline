@@ -18,18 +18,30 @@ import java.util.SplittableRandom;
  * seed, the business date and the record's own reference, so the same seed and inputs always
  * corrupt the same file the same way.
  */
-final class SettlementCorruption {
+public final class SettlementCorruption {
 
     private static final String PHANTOM_MERCHANT = "mch_phantom";
-    private static final long PHANTOM_FEE_MINOR = 30;
     private static final int PHANTOM_MAX_AMOUNT_MINOR = 50_000;
+    private static final Phantom CARD_PHANTOM = new Phantom("CHARGE", "ch", "pi", 30);
 
     private SettlementCorruption() {
     }
 
+    /**
+     * What an invented record looks like in a given file: its record type, the id prefixes of its
+     * processor reference and ledger object, and the fee every real record of that type carries.
+     */
+    public record Phantom(String recordType, String refPrefix, String objectPrefix, long feeMinor) {
+    }
+
     static List<SettlementRow> apply(LocalDate businessDateUtc, List<SettlementRow> rows, FaultInjection faults) {
+        return apply(businessDateUtc, rows, faults, CARD_PHANTOM);
+    }
+
+    public static List<SettlementRow> apply(LocalDate businessDateUtc, List<SettlementRow> rows,
+            FaultInjection faults, Phantom phantom) {
         List<SettlementRow> corrupted = corruptExisting(businessDateUtc, rows, faults);
-        addPhantoms(businessDateUtc, corrupted, faults);
+        addPhantoms(businessDateUtc, corrupted, faults, phantom);
         corrupted.sort(Comparator.comparing(SettlementRow::occurredAt).thenComparing(SettlementRow::processorRef));
         return corrupted;
     }
@@ -71,20 +83,21 @@ final class SettlementCorruption {
      * {@code MISSING_IN_LEDGER} break. The reference, key and amount are seed-derived, so the record
      * is identical across runs and across restarts.
      */
-    private static void addPhantoms(LocalDate businessDateUtc, List<SettlementRow> corrupted, FaultInjection faults) {
+    private static void addPhantoms(LocalDate businessDateUtc, List<SettlementRow> corrupted,
+            FaultInjection faults, Phantom phantom) {
         for (int index = 0; index < faults.settlementPhantomCount(); index++) {
             String derivation = businessDateUtc + ":phantom:" + index;
             SplittableRandom draw = DeterministicRandom.stream(faults.seed(), derivation, "settlement-phantom");
             long grossMinor = 1 + draw.nextInt(PHANTOM_MAX_AMOUNT_MINOR);
             Instant occurredAt = businessDateUtc.atTime(12, 0).toInstant(ZoneOffset.UTC).plusSeconds(index);
-            corrupted.add(SettlementRow.of("CHARGE",
-                    SimIds.derive("ch", faults.seed(), derivation),
+            corrupted.add(SettlementRow.of(phantom.recordType(),
+                    SimIds.derive(phantom.refPrefix(), faults.seed(), derivation),
                     SimIds.derive("ik", faults.seed(), derivation),
-                    SimIds.derive("pi", faults.seed(), derivation),
+                    SimIds.derive(phantom.objectPrefix(), faults.seed(), derivation),
                     PHANTOM_MERCHANT,
                     CurrencyCode.CAD,
                     grossMinor,
-                    PHANTOM_FEE_MINOR,
+                    phantom.feeMinor(),
                     occurredAt));
         }
     }
