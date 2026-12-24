@@ -73,7 +73,11 @@ echo "schemathesis: max_examples=${max_examples} seed=${seed}"
 
 # The image sets SCHEMATHESIS_COVERAGE=true; its tracecov report handler expects CLI params this
 # build does not register and crashes before the first request. We do not use coverage reports.
+#
+# The container runs as the caller: on Linux the image's own user may not write to the mounted report
+# folder, which belongs to whoever runs this script.
 docker run --rm \
+  --user "$(id -u):$(id -g)" \
   --add-host=host.docker.internal:host-gateway \
   -e "SCHEMATHESIS_COVERAGE=false" \
   -e "LEDGERLINE_SCHEMATHESIS_BASE_URL=${base_url}" \
