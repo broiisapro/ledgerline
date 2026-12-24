@@ -126,7 +126,7 @@ public final class RiskEvaluator {
         return value.setScale(SHOWN_SCALE, RoundingMode.HALF_UP);
     }
 
-    /** Alternating names and values, kept in the order given so a stored decision reads naturally. */
+    /** A map from alternating names and values. */
     private static Map<String, Object> values(Object... pairs) {
         Map<String, Object> map = new LinkedHashMap<>();
         for (int i = 0; i < pairs.length; i += 2) {
