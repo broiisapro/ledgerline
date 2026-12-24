@@ -37,9 +37,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * {@code Set-Cookie} header for the session cookie.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        // the same properties as the other tests that need a real port, so they share one context
+        // these properties replace the list in PostgresIT, so every background worker is named again
         "ledgerline.outbox.relay.enabled=false",
-        "ledgerline.webhooks.dispatcher.enabled=false"
+        "ledgerline.webhooks.dispatcher.enabled=false",
+        "ledgerline.payments.recovery.enabled=false",
+        "ledgerline.recon.scheduler.enabled=false",
+        "ledgerline.payouts.scheduler.enabled=false",
+        "ledgerline.processor.events.enabled=false",
+        "ledgerline.ledger.holds.expiry.enabled=false"
 })
 class ApiKeySessionsIT extends PostgresIT {
 
