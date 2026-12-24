@@ -29,8 +29,9 @@ import tools.jackson.databind.ObjectMapper;
         "processor-sim.seed=20261017",
         "processor-sim.injection.latency-p50-ms=0",
         "processor-sim.injection.latency-p99-ms=0",
-        "processor-sim.delays.dispute-open-ms=50",
-        "processor-sim.delays.dispute-resolve-ms=50",
+        // long enough that only advancing the simulated clock opens a dispute, however slow the machine is
+        "processor-sim.delays.dispute-open-ms=60000",
+        "processor-sim.delays.dispute-resolve-ms=60000",
         "processor-sim.delays.payout-ms=50",
         "processor-sim.delays.timeout-hold-ms=400",
 })
@@ -184,7 +185,7 @@ class SimHttpAppTest {
 
         assertThat(disputeEvents(allEvents())).isEmpty();
 
-        json(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 1}"));
+        json(post("/sim/v1/clock/advance", null, "{\"duration_seconds\": 121}"));
 
         List<JsonNode> disputes = disputeEvents(allEvents());
         assertThat(disputes).hasSize(4);
