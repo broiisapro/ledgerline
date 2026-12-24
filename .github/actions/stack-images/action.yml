@@ -17,6 +17,9 @@ runs:
         source: .
         files: compose.yaml
         load: true
+        # Runs on main fill the cache and every run reads it. A cache written by a pull request would
+        # be invisible to the others and only push useful entries out.
+        #
         # `name:` in compose.yaml wins over COMPOSE_PROJECT_NAME here, so the names are set one by one.
         set: |
           api.tags=${{ inputs.project }}-api:local
@@ -25,6 +28,6 @@ runs:
           api.cache-from=type=gha,scope=api
           processor-sim.cache-from=type=gha,scope=processor-sim
           webhook-sink.cache-from=type=gha,scope=webhook-sink
-          api.cache-to=type=gha,scope=api,mode=max,ignore-error=true
-          processor-sim.cache-to=type=gha,scope=processor-sim,mode=max,ignore-error=true
-          webhook-sink.cache-to=type=gha,scope=webhook-sink,mode=max,ignore-error=true
+          ${{ github.ref == 'refs/heads/main' && 'api.cache-to=type=gha,scope=api,mode=max,ignore-error=true' || '' }}
+          ${{ github.ref == 'refs/heads/main' && 'processor-sim.cache-to=type=gha,scope=processor-sim,mode=max,ignore-error=true' || '' }}
+          ${{ github.ref == 'refs/heads/main' && 'webhook-sink.cache-to=type=gha,scope=webhook-sink,mode=max,ignore-error=true' || '' }}
