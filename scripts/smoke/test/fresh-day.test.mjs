@@ -13,7 +13,7 @@ test("the day after the clock is fresh when the last reconciled day is behind it
   assert.equal(freshDay(clock, "2026-12-24").toISOString(), "2026-12-25T06:00:00.000Z");
 });
 
-test("a day that was already reconciled is skipped, even when the clock is behind it", () => {
-  assert.equal(freshDay(clock, "2026-12-25").toISOString(), "2026-12-26T06:00:00.000Z");
-  assert.equal(freshDay(clock, "2027-01-31").toISOString(), "2027-02-01T06:00:00.000Z");
+test("a clock behind the books skips the reconciled days and the day in progress after them", () => {
+  assert.equal(freshDay(clock, "2026-12-25").toISOString(), "2026-12-27T06:00:00.000Z");
+  assert.equal(freshDay(clock, "2027-01-30").toISOString(), "2027-02-01T06:00:00.000Z");
 });

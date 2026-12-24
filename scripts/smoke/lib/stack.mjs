@@ -184,17 +184,16 @@ export function nextDayAtSix(date) {
 }
 
 /**
- * The start of the first day nobody has used: after the clock's day and after the newest reconciled
- * one. The clock can be behind the books, and a day that already has a reconciliation answers with
- * that stored report instead of a run over the new payments.
+ * The start of the first day nobody has used: normally the day after the clock's. When the clock is
+ * behind the newest reconciled day, the days up to that one answer with their stored report instead
+ * of a run over the new payments, and the day after it can hold payments that are not reconciled
+ * yet, because a day is reconciled on the next one.
  */
 export function freshDay(clock, lastReconciledDate) {
-  const afterClock = nextDayAtSix(clock);
-  if (lastReconciledDate === undefined) {
-    return afterClock;
+  if (lastReconciledDate === undefined || businessDate(clock) >= lastReconciledDate) {
+    return nextDayAtSix(clock);
   }
-  const afterBooks = nextDayAtSix(new Date(`${lastReconciledDate}T00:00:00Z`));
-  return afterBooks > afterClock ? afterBooks : afterClock;
+  return nextDayAtSix(nextDayAtSix(new Date(`${lastReconciledDate}T00:00:00Z`)));
 }
 
 export async function advanceTo(sessionState, from, target) {
