@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,8 +37,17 @@ public class RailClientConfig {
 
     @Bean
     public RailClient railClient(EmbeddedRailEngine embedded, ProcessorProperties simulator) {
-        return embedded.engine().<RailClient>map(EmbeddedRailClient::new)
-                .orElseGet(() -> new HttpRailClient(simulator.baseUrl(), simulator.connectTimeout(),
-                        simulator.readTimeout()));
+        return embedded.engine().<RailClient>map(EmbeddedRailClient::new).orElseGet(() -> http(simulator));
+    }
+
+    /** Demo mode only: a normal deployment can't answer for the payer. */
+    @Bean
+    @ConditionalOnProperty(prefix = "ledgerline.sim", name = "enabled", havingValue = "true")
+    public SimulatedPayer simulatedPayer(EmbeddedRailEngine embedded, ProcessorProperties simulator) {
+        return embedded.engine().map(EmbeddedRailClient::payer).orElseGet(() -> http(simulator).payer());
+    }
+
+    private static HttpRailClient http(ProcessorProperties simulator) {
+        return new HttpRailClient(simulator.baseUrl(), simulator.connectTimeout(), simulator.readTimeout());
     }
 }
