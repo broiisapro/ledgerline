@@ -89,8 +89,8 @@ only the payments list (filters, cursor pagination, TanStack Table) and the page
 implemented. `tools/webhook-sink` is a Node reference consumer that verifies Standard Webhooks
 signatures with the official `standardwebhooks` library.
 
-**CI.** Four jobs on the self-hosted macOS ARM64 runners with `ci-${{ github.head_ref }}`
-concurrency: `java` (`./gradlew check`), `attribution` (the locked-decision H2 scan), `openapi`
+**CI.** Four jobs on GitHub-hosted `ubuntu-latest` runners; a newer push to a pull request cancels
+its older run: `java` (`./gradlew check`), `attribution` (the locked-decision H2 scan), `openapi`
 (Redocly lint, generated-types drift, jOOQ drift) and `dashboard` (lint, typecheck, test, build).
 Per locked decision H1 the jobs become required checks only after each has reported on a PR; the
 `java` and `attribution` jobs landed with #1, `openapi` with #5 and `dashboard` with #6.
@@ -208,7 +208,7 @@ The navigation and the router are derived from that collection, so a new page is
 and tasks; `PostgresIT` as the integration base with the roles script; percentage-free money with
 `long` minor units and the exponent table; the id prefixes (`acct_`, `je_`, `hl_`, `fxq_`, `pi_`,
 `re_`, `po_`, `whe_`, `whd_`, `evt_`, `rr_`, `brk_`, `key_`, `usr_`, `mch_`) as they appear in the
-contract; the four CI jobs and their runner labels.
+contract; the four CI jobs.
 
 ## Deviations from the plan
 

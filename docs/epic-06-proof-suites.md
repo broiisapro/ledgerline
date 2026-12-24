@@ -276,9 +276,9 @@ profile, upload `summary.json` and the HTML report, and always tear the stack do
 `./gradlew :api:propertyTestNightly :api:slowTest -Pledgerline.prop.ops=1000000`, which prints both
 the in-memory and Postgres `PROPERTY RUN` lines, and a `schemathesis` job that brings its own compose
 stack up, seeds it, runs the fuzz script, uploads the reports and tears the stack down.
-`load.yml` (dispatch only) runs the Gatling profile against a seeded compose stack. All three use the
-self-hosted macOS ARM64 runner with its one-job-at-a-time policy (decision K27), a per-run compose
-project name and the same pinned images as the rest of the project.
+`load.yml` (dispatch only) runs the Gatling profile against a seeded compose stack. All three run on
+GitHub-hosted `ubuntu-latest` runners and use a per-run compose project name and the same pinned
+images as the rest of the project.
 
 ## Key decisions and reasoning
 
@@ -372,9 +372,9 @@ project name and the same pinned images as the rest of the project.
 
 ## Known limitations and deferred items
 
-- **Schemathesis runs in the nightly and dispatch tiers, not on every PR.** The single-core runner
-  (K27) makes a full fuzz run on the PR path compete with every other job; the PR tier keeps contract
-  validation and the coverage check, which are deterministic and cheap.
+- **Schemathesis runs in the nightly and dispatch tiers, not on every PR.** A full fuzz run
+  needs its own seeded stack and its generated traffic differs between runs; the PR tier keeps
+  contract validation and the coverage check, which are deterministic and cheap.
 - **Bearer requests create a Tomcat session per request.** Spring Security's default session policy
   saves the security context to an `ll_session`, and the load profile starts a fresh user (with a
   fresh cookie jar) per request, so the final run created 226,470 sessions. It costs a `Set-Cookie`
