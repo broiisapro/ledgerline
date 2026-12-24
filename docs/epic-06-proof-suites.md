@@ -274,6 +274,10 @@ profile, upload `summary.json` and the HTML report, and always tear the stack do
 `./gradlew :api:propertyTestNightly :api:slowTest -Pledgerline.prop.ops=1000000`, which prints both
 the in-memory and Postgres `PROPERTY RUN` lines, and a `schemathesis` job that brings its own compose
 stack up, seeds it, runs the fuzz script, uploads the reports and tears the stack down.
+It also runs the suites a pull request leaves out, each in a job of its own: `streaming` (tests that
+start a broker), `failover` (tests that start a second database), and `concurrency-optimistic`,
+`concurrency-serializable` and `concurrency-pessimistic` (the integration and property tests under
+each locking strategy).
 `load.yml` (dispatch only) runs the Gatling profile against a seeded compose stack. All three run on
 GitHub-hosted `ubuntu-latest` runners and use a per-run compose project name and the same pinned
 images as the rest of the project.
