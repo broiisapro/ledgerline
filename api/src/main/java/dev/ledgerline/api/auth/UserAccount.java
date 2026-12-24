@@ -4,7 +4,7 @@ import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.versioning.ApiVersion;
 
 /**
- * One user row plus the merchant it belongs to, for the dashboard session endpoints (FR-1.22).
+ * One user row plus the merchant it belongs to, for the dashboard session endpoints.
  *
  * <p>{@code passwordHash} is Argon2id and never leaves this package except into
  * {@code PasswordEncoder.matches}; no response type carries it.

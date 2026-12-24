@@ -9,6 +9,8 @@ import static dev.ledgerline.db.jooq.Tables.WEBHOOK_DELIVERIES;
 
 import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.ledger.LedgerEntries;
+import dev.ledgerline.api.payments.risk.RiskDecisionView;
+import dev.ledgerline.api.payments.risk.RiskDecisions;
 import dev.ledgerline.core.Cursor;
 import dev.ledgerline.core.EntryId;
 import dev.ledgerline.core.JournalEntry;
@@ -29,8 +31,8 @@ import org.springframework.stereotype.Component;
  * The payment intent timeline (issue #90): one chronological feed of everything that happened to an
  * intent — state transitions with actor and reason, processor attempts with latency and outcome,
  * the ledger entries the intent references (read through {@code LedgerEntries}, the journal's only
- * access point), webhook deliveries, refunds and disputes. The other workstreams' tables are read
- * read-only; nothing here changes them.
+ * access point), webhook deliveries, refunds and disputes. These tables are only
+ * read; nothing here changes them.
  *
  * <p>Items are merged, sorted by {@code (occurred_at, source, id)} — oldest first, as the contract
  * says — and paged with an opaque cursor over that tuple, so a page boundary can never repeat or
@@ -46,14 +48,17 @@ public class PaymentTimeline {
     private final DSLContext dsl;
     private final PaymentIntents intents;
     private final LedgerEntries entries;
+    private final RiskDecisions riskDecisions;
 
-    public PaymentTimeline(DSLContext dsl, PaymentIntents intents, LedgerEntries entries) {
+    public PaymentTimeline(DSLContext dsl, PaymentIntents intents, LedgerEntries entries,
+            RiskDecisions riskDecisions) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.intents = Objects.requireNonNull(intents, "intents");
         this.entries = Objects.requireNonNull(entries, "entries");
+        this.riskDecisions = Objects.requireNonNull(riskDecisions, "riskDecisions");
     }
 
-    /** One page of the timeline for an intent the merchant owns (FR-1.10, issue #90). */
+    /** One page of the timeline for an intent the merchant owns (issue #90). */
     public Timeline timeline(MerchantId merchant, String intentId, Cursor cursor, int limit) {
         Objects.requireNonNull(merchant, "merchant");
         Objects.requireNonNull(cursor, "cursor");
@@ -77,7 +82,7 @@ public class PaymentTimeline {
         boolean more = items.size() > limit;
         List<TimelineItem> page = (more ? items.subList(0, limit) : items).stream().map(Item::item).toList();
         String next = more ? encode(items.get(limit - 1)) : null;
-        return new Timeline(page, next);
+        return new Timeline(page, next, riskDecisions.forIntent(merchant.value(), intentId).orElse(null));
     }
 
     private void transitions(List<Item> items, String intentId) {
@@ -272,8 +277,11 @@ public class PaymentTimeline {
     private record CursorKey(Instant occurredAt, String source, String id) {
     }
 
-    /** One page of the timeline; {@code nextCursor} is null on the last page. */
-    public record Timeline(List<TimelineItem> data, String nextCursor) {
+    /**
+     * One page of the timeline; {@code nextCursor} is null on the last page, and {@code risk} when
+     * the payment was never judged.
+     */
+    public record Timeline(List<TimelineItem> data, String nextCursor, RiskDecisionView risk) {
     }
 
     /** The contract's {@code TimelineItem}, canonical at LATEST. */

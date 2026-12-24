@@ -158,7 +158,7 @@ class WebhookSignatureTest {
         ArchRule rule = ArchRuleDefinition.classes()
                 .that().haveFullyQualifiedName(StandardWebhooksSigner.class.getName())
                 .should().callMethod(MessageDigest.class, "isEqual", byte[].class, byte[].class)
-                .because("FR-1.20: signature comparison must be constant time, never String.equals");
+                .because("signature comparison must be constant time, never String.equals");
         rule.check(classes);
     }
 

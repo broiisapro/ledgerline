@@ -10,7 +10,7 @@ import java.util.Objects;
 
 /**
  * A clock the payouts integration tests move by hand, so an entry's effective instant and an
- * {@code as_of} read (FR-1.7) are asserted without sleeping. Instants are truncated to microseconds
+ * {@code as_of} read are asserted without sleeping. Instants are truncated to microseconds
  * because that is the precision PostgreSQL stores.
  */
 public final class PayoutTestClock extends Clock {

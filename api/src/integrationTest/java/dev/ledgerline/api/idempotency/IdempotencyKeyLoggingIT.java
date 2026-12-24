@@ -36,8 +36,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
- * FR-1.18's no-secrets rule for the idempotency key: it is client-chosen, credential-shaped input,
- * so it must never appear in a log line — only a hash prefix may identify it (FR-1.30). This drives
+ * The idempotency key never reaches a log line: it is client-chosen, credential-shaped input,
+ * so it must never appear in a log line — only a hash prefix may identify it. This drives
  * the success, replay, mismatch and failure paths of the filter against the real
  * {@code POST /v1/ledger/transfers} endpoint and scans every captured message and its logging
  * context with the shared {@link LogCapture}; {@link IdempotencyKeyLoggingFilter} is what puts the

@@ -14,7 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The request fingerprint of FR-1.18: SHA-256 over the HTTP method, the path, the
+ * The request fingerprint: SHA-256 over the HTTP method, the path, the
  * {@code Ledgerline-Version} and the canonical JSON body.
  *
  * <p>Canonical JSON means sorted object keys, no insignificant whitespace and numbers kept at their
@@ -61,7 +61,7 @@ public final class RequestFingerprint {
         }
         if (tree == null || tree.isMissingNode()) {
             // Jackson answers a whitespace-only body with MissingNode: there is no JSON content to
-            // canonicalise, so it is the same request as an absent body (FR-1.18)
+            // canonicalise, so it is the same request as an absent body
             return "";
         }
         StringBuilder canonical = new StringBuilder(body.length);

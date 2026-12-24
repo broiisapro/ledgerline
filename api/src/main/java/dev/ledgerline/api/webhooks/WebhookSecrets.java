@@ -5,7 +5,7 @@ import java.util.Base64;
 import java.util.Objects;
 
 /**
- * Serializes and parses Standard Webhooks symmetric signing secrets (FR-1.20).
+ * Serializes and parses Standard Webhooks symmetric signing secrets.
  *
  * <p>The spec presents a secret base64-encoded with a {@code whsec_} prefix; the value that signs
  * and verifies is the decoded bytes. {@link #decode} accepts both the prefixed and the bare form

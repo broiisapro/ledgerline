@@ -39,7 +39,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * FR-1.18's classic race: one hundred concurrent identical requests under one key must produce
+ * The classic idempotency race: one hundred concurrent identical requests under one key must produce
  * exactly one effect, and every answer must be either the one success body or
  * {@code 409 idempotency_request_in_progress}. It drives the real
  * {@code POST /v1/ledger/transfers} endpoint.
@@ -50,7 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * it waits. Replacing the atomic claim with a read-then-insert turns those losers into duplicate
  * key failures (the classic bug this test exists to catch).
  *
- * <p>Real HTTP on a random port (decision G8), because the filter's conflict retry re-dispatches
+ * <p>Real HTTP on a random port, because the filter's conflict retry re-dispatches
  * through the servlet container, which a mock chain cannot do.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {

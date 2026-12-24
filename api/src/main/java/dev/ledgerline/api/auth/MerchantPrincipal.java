@@ -9,7 +9,7 @@ import java.util.Objects;
  * session (issue #20), together with the API version the request is rendered at.
  *
  * <p>The version is already resolved when this record is built: {@code Ledgerline-Version} header
- * first, then the key's pinned version, then {@link ApiVersion#DEFAULT} (decision K9).
+ * first, then the key's pinned version, then {@link ApiVersion#DEFAULT}.
  *
  * <p>{@code userId} is set for session principals and null for API keys, which belong to a merchant
  * rather than to a person; {@link CurrentMerchant#userId()} exposes it.

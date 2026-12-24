@@ -35,7 +35,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * FR-1.21's two-version proof for a succeeded-and-partially-refunded intent: the same object over
+ * The two-version proof for a succeeded-and-partially-refunded intent: the same object over
  * HTTP and inside a webhook envelope, rendered as `2026-11-01` (Unix timestamps,
  * `amount_refunded_minor`) and `2027-02-01` (RFC 3339 timestamps, `refunds: {total_minor, count}`);
  * a delivered envelope is byte-identical to the event feed's rendering of the same event.
@@ -159,7 +159,7 @@ class PaymentIntentVersioningProofIT extends RefundTestBase {
                 "the feed's object and the delivered envelope's object are the same rendering");
     }
 
-    /** Confirmed and partially refunded: the object FR-1.21's proof is about. */
+    /** Confirmed and partially refunded: the object the proof is about. */
     private String refundedIntent(AuthTestSupport.NewMerchant merchant) {
         String intentId = confirmedIntent(merchant, 10_000, CurrencyCode.CAD);
         seedAvailableFunds(merchant, CurrencyCode.CAD, 1_000_000);

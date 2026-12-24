@@ -24,7 +24,7 @@ import org.springframework.http.server.PathContainer;
  * returning a Tomcat error page.
  *
  * <p>Spring resolves more specific mappings first, so a real controller for a path takes over as
- * soon as a workstream adds it; this class is the fallback, not an override. It is removed once
+ * soon as it is added; this class is the fallback, not an override. It is removed once
  * every path in the contract has an implementation.
  *
  * <p>A method the path never declares is a different case: RFC 9110 requires {@code 405 Method Not

@@ -1,4 +1,4 @@
-# Authentication configuration (workstream E, Epic 03, FR-1.22): API keys and dashboard sessions.
+# Authentication configuration: API keys and dashboard sessions.
 ledgerline:
   auth:
     # Pepper for the HMAC-SHA256 that stands in for every stored API key. The default is for local
@@ -8,7 +8,7 @@ ledgerline:
     # Set true wherever the service is served over HTTPS so the session cookie is Secure.
     secure-cookies: ${LEDGERLINE_SECURE_COOKIES:false}
 
-# The dashboard session cookie (FR-1.22): never readable from JavaScript, never sent cross-site,
+# The dashboard session cookie: never readable from JavaScript, never sent cross-site,
 # and Secure outside development.
 server:
   servlet:

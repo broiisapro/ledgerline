@@ -14,7 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * FR-1.3, database half: the journal is append-only for every role.
+ * Enforced by the database: the journal is append-only for every role.
  *
  * <p>{@code ledgerline_owner} owns the tables and may issue the statement, so the trigger is what
  * stops it. {@code ledgerline_app} has no UPDATE/DELETE/TRUNCATE privilege, so the statement fails

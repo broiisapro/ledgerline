@@ -23,13 +23,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The architecture rules of PRD section 5 as executable tests, over the whole {@code dev.ledgerline}
+ * The architecture rules as executable tests, over the whole {@code dev.ledgerline}
  * tree on this module's classpath: ledger-core, the committed jOOQ classes, the API and the
  * simulator.
  *
  * <p>The journal-table rule is a plain assertion over the imported classes rather than an ArchUnit
  * DSL condition, because the DSL's field-access conditions read as "and nothing else", which would
- * make the rule say something different from what decision A5 requires.
+ * make the rule say something different from what is meant.
  */
 @AnalyzeClasses(packages = "dev.ledgerline", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
@@ -51,7 +51,7 @@ class ArchitectureTest {
             .orShould().callMethod(Clock.class, "systemDefaultZone")
             .orShould().callMethod(Clock.class, "system")
             .orShould().callMethod(System.class, "currentTimeMillis")
-            .because("PRD section 5: all business time comes from the injected Clock, and TimeConfig is the "
+            .because("all business time comes from the injected Clock, and TimeConfig is the "
                     + "only class allowed to touch the system clock");
 
     @ArchTest
@@ -59,7 +59,7 @@ class ArchitectureTest {
             .that().areDeclaredInClassesThat().resideInAPackage("dev.ledgerline.core..")
             .should().haveRawType(double.class)
             .orShould().haveRawType(float.class)
-            .because("PRD section 5: money is never a float");
+            .because("money is never a float");
 
     @ArchTest
     static final ArchRule moneyFieldsAreNeverFloatingPoint = noFields()
@@ -67,10 +67,10 @@ class ArchitectureTest {
             .and().areDeclaredInClassesThat().resideInAPackage("dev.ledgerline..")
             .should().haveRawType(double.class)
             .orShould().haveRawType(float.class)
-            .because("PRD section 5: amounts are minor units in a long, or BigDecimal for rates");
+            .because("amounts are minor units in a long, or BigDecimal for rates");
 
     /**
-     * Decision A5: exactly one application class references the append-only jOOQ tables, so no
+     * Exactly one application class references the append-only jOOQ tables, so no
      * accidental query can appear anywhere else, and that class really does reference them (a
      * positive control, so the rule cannot start passing because the writer lost its dependency).
      *

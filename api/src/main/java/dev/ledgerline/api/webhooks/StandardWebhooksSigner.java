@@ -13,7 +13,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Component;
 
 /**
- * The Standard Webhooks symmetric signer of FR-1.20.
+ * The Standard Webhooks symmetric signer.
  *
  * <p>The signed content is exactly {@code "{msgId}.{timestamp}.{body}"}, with the body's own bytes,
  * never a re-serialised copy. The signature is {@code v1,<base64(HMAC-SHA256(secret, content))>},

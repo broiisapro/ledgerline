@@ -19,7 +19,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * The payout schedule of FR-1.16 (issue #91): a new merchant starts {@code manual}, a daily
+ * The payout schedule (issue #91): a new merchant starts {@code manual}, a daily
  * schedule carries its UTC hour, a manual schedule carries none, and every request and response is
  * validated against the committed contract. Cross-merchant isolation is a read of the merchant's
  * own row, so another merchant's schedule is simply not visible.

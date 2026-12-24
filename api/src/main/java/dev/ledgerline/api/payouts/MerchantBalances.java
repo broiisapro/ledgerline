@@ -18,16 +18,16 @@ import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 
 /**
- * Merchant balances (FR-1.4): the merchant's {@code merchant_balance} account in every currency it
+ * Merchant balances: the merchant's {@code merchant_balance} account in every currency it
  * holds, presented pending / posted / available. It is a read of the ledger's balance projection
- * and, with {@code as_of}, of the postings up to that instant (FR-1.7 boundary is inclusive), so it
+ * and, with {@code as_of}, of the postings up to that instant (the boundary is inclusive), so it
  * goes through {@link LedgerService#balances} and {@link LedgerService#balancesAsOf} — the one
  * place balances are turned into normal-side presentation.
  */
 @Component
 public class MerchantBalances {
 
-    /** The chart-of-accounts code of the account these balances present (FR-1.1). */
+    /** The chart-of-accounts code of the account these balances present. */
     public static final String MERCHANT_BALANCE_CODE = "merchant_balance";
 
     private final DSLContext dsl;

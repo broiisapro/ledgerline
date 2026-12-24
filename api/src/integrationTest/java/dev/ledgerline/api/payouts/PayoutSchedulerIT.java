@@ -25,7 +25,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The daily payout run of FR-1.16 (issue #92): a {@code daily} merchant whose UTC time the injected
+ * The daily payout run (issue #92): a {@code daily} merchant whose UTC time the injected
  * clock has reached is paid out once per currency, a second run in the same UTC day creates nothing
  * (the unique index), and a {@code manual} merchant is never touched. The scheduler is driven by
  * hand here; the worker only wakes it up on its own tick.

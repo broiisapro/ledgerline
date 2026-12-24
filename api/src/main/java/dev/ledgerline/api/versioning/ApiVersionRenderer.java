@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Applies the {@link ResponseTransformer} chain to a canonical (LATEST) object (FR-1.21).
+ * Applies the {@link ResponseTransformer} chain to a canonical (LATEST) object.
  *
  * <p>This is the one place the chain is evaluated, so the HTTP response advice and non-HTTP callers
  * — {@code WebhookEnvelopeRenderer} renders webhook envelopes with it — produce byte-identical

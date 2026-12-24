@@ -78,6 +78,18 @@ class RailsTablesIT {
     }
 
     @Test
+    void aCardRunAndARailRunCanShareADateButEachOnlyOnce() throws Exception {
+        LocalDate date = LocalDate.of(2031, 2, 1);
+        try (Connection connection = PostgresSupport.asApp()) {
+            assertEquals(1, execute(connection, RUN, PostgresSupport.id("rr"), date, "card"));
+            assertEquals(1, execute(connection, RUN, PostgresSupport.id("rr"), date, "rail"));
+
+            assertRefused("23505", connection, RUN, PostgresSupport.id("rr"), date, "card");
+            assertRefused("23505", connection, RUN, PostgresSupport.id("rr"), date, "rail");
+        }
+    }
+
+    @Test
     void aSettlementRecordCanBeAMoneyRequest() throws Exception {
         try (Connection connection = PostgresSupport.asApp()) {
             assertEquals(1, execute(connection, RECORD, PostgresSupport.id("sr"), "MONEY_REQUEST"));

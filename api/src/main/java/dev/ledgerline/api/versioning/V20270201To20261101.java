@@ -9,7 +9,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Renders the canonical {@link ApiVersion#V_2027_02_01} representation down to
- * {@link ApiVersion#V_2026_11_01} (FR-1.21).
+ * {@link ApiVersion#V_2026_11_01}.
  *
  * <p>Two differences define the older version:
  *
@@ -31,8 +31,9 @@ public class V20270201To20261101 implements ResponseTransformer {
     /** Every property the contract declares with {@code format: date-time}. */
     private static final Set<String> TIMESTAMP_FIELDS = Set.of(
             "as_of", "attempted_at", "captured_at", "checked_at", "completed_at", "created", "created_at",
-            "delivered_at", "effective_at", "expires_at", "last_used_at", "next_attempt_at", "now",
-            "occurred_at", "paid_at", "released_at", "revoked_at", "rolled_at", "started_at", "updated_at");
+            "decided_at", "delivered_at", "effective_at", "expires_at", "last_used_at", "next_attempt_at", "now",
+            "occurred_at", "paid_at", "previous_secret_expires_at", "released_at", "resolved_at", "revoked_at",
+            "rolled_at", "started_at", "updated_at");
 
     private static final String REFUNDS = "refunds";
     private static final String TOTAL_MINOR = "total_minor";

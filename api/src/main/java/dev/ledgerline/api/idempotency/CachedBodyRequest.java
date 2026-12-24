@@ -15,7 +15,7 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
  * A request whose body is read from the wire once and then served from memory. The idempotency
  * filter retries a conflicted business transaction, which re-enters the controller and re-reads the
  * body; the underlying stream is already consumed by then, so every read after the first must come
- * from this cache (decision K12).
+ * from this cache.
  */
 final class CachedBodyRequest extends HttpServletRequestWrapper {
 
