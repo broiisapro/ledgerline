@@ -28,6 +28,7 @@ describe("AppLayout and routing", () => {
       "Webhooks",
       "API keys",
       "Reconciliation",
+      "Risk backtest",
       "Simulator",
     ]);
   });
