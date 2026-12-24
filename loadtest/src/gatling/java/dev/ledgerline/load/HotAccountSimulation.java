@@ -14,8 +14,8 @@ import java.util.Locale;
 
 /**
  * The hot-account scenario (FR-1.28): every transfer moves between the same two seeded accounts at
- * 16 concurrent users for a minute. It exists to measure optimistic-concurrency retry pressure, so
- * it has no throughput floor and no assertions; {@code after()} prints the observed conflict rate
+ * 16 concurrent users for a minute. It exists to measure what contention costs under the configured
+ * {@code ledgerline.ledger.concurrency}, so it has no throughput floor and no assertions; {@code after()} prints the observed conflict rate
  * as {@code RETRY RATE: conflicts=… retry_rate=…%} and the summary writer leaves
  * {@code build/reports/summary-hot-account.json} so a hot run never overwrites the published
  * transfer numbers.
@@ -30,6 +30,9 @@ public class HotAccountSimulation extends Simulation {
 
     private final HttpProtocolBuilder protocol = http
             .baseUrl(BASE_URL)
+            // Like TransferSimulation: without a shared pool every request opens its own TCP
+            // connection, and the comparison would measure that instead of the contention.
+            .shareConnections()
             .acceptHeader("application/json, application/problem+json")
             .contentTypeHeader("application/json");
 
