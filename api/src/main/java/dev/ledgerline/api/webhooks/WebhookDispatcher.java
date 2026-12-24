@@ -7,7 +7,8 @@ import static dev.ledgerline.db.jooq.Tables.WEBHOOK_ENDPOINTS;
 
 import dev.ledgerline.api.common.IdGenerator;
 import dev.ledgerline.api.common.MerchantId;
-import dev.ledgerline.api.common.TransactionHelper;
+import dev.ledgerline.api.ledger.ConcurrencyConflictException;
+import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
 import dev.ledgerline.api.versioning.ApiVersion;
@@ -33,6 +34,8 @@ import java.util.Optional;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -48,6 +51,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class WebhookDispatcher {
 
+    private static final Logger LOG = LoggerFactory.getLogger(WebhookDispatcher.class);
+
     static final String PENDING = "pending";
     static final String DELIVERED = "delivered";
     static final String FAILED = "failed";
@@ -61,7 +66,7 @@ public class WebhookDispatcher {
     static final int RESPONSE_EXCERPT_BYTES = 2048;
 
     private final DSLContext dsl;
-    private final TransactionHelper transactions;
+    private final MerchantLedgers ledgers;
     private final Clock clock;
     private final IdGenerator ids;
     private final WebhookSigner signer;
@@ -74,12 +79,12 @@ public class WebhookDispatcher {
     private final HttpClient http;
     private final int batchSize;
 
-    public WebhookDispatcher(DSLContext dsl, TransactionHelper transactions, Clock clock, IdGenerator ids,
+    public WebhookDispatcher(DSLContext dsl, MerchantLedgers ledgers, Clock clock, IdGenerator ids,
             WebhookSigner signer, WebhookEnvelopeRenderer renderer, WebhookSecretCipher cipher,
             ReplacedWebhookSecrets replacedSecrets, WebhookSchedule schedule, EventPublisher publisher,
             MeterRegistry metrics, WebhookProperties properties) {
         this.dsl = dsl;
-        this.transactions = transactions;
+        this.ledgers = ledgers;
         this.clock = clock;
         this.ids = ids;
         this.signer = signer;
@@ -100,7 +105,13 @@ public class WebhookDispatcher {
     public int dispatchDue() {
         List<ClaimedDelivery> claimed = claimDue();
         for (ClaimedDelivery delivery : claimed) {
-            record(delivery, attempt(delivery));
+            AttemptResult result = attempt(delivery);
+            try {
+                record(delivery, result);
+            } catch (ConcurrencyConflictException conflict) {
+                LOG.warn("could not record the attempt of webhook delivery {}; it is sent again once its claim "
+                        + "runs out", delivery.deliveryId(), conflict);
+            }
         }
         return claimed.size();
     }
@@ -110,7 +121,7 @@ public class WebhookDispatcher {
      * concurrent dispatcher skips them and a crash releases them for the next poll.
      */
     public List<ClaimedDelivery> claimDue() {
-        return transactions.inTransaction(() -> {
+        return ledgers.inRetryingTransaction(() -> {
             OffsetDateTime now = now();
             Field<String> deliveryId = WEBHOOK_DELIVERIES.ID.as("delivery_id");
             Field<String> endpointId = WEBHOOK_ENDPOINTS.ID.as("endpoint_id");
@@ -194,12 +205,17 @@ public class WebhookDispatcher {
         return ApiVersion.parse(delivery.apiVersion()).orElse(ApiVersion.LATEST);
     }
 
-    /** Records the attempt and its consequences in one transaction. */
+    /** Records the attempt and its consequences in one transaction, and counts it once that is committed. */
     public void record(ClaimedDelivery delivery, AttemptResult result) {
-        transactions.inTransaction(() -> recordWithinTransaction(delivery, result));
+        String status = ledgers.inRetryingTransaction(() -> recordWithinTransaction(delivery, result));
+        metrics.counter("ledgerline.webhooks.attempts", "outcome", result.outcome()).increment();
+        if (FAILED.equals(status)) {
+            metrics.counter("ledgerline.webhooks.deliveries", "outcome", "failed").increment();
+        }
     }
 
-    private void recordWithinTransaction(ClaimedDelivery delivery, AttemptResult result) {
+    /** Returns the delivery's status after this attempt. */
+    private String recordWithinTransaction(ClaimedDelivery delivery, AttemptResult result) {
         OffsetDateTime now = now();
         int attemptNumber = delivery.attemptCount() + 1;
         dsl.insertInto(WEBHOOK_ATTEMPTS)
@@ -210,7 +226,6 @@ public class WebhookDispatcher {
                         result.statusCode() == 0 ? null : result.statusCode(), result.latencyMs(),
                         result.responseExcerpt(), result.transportError())
                 .execute();
-        metrics.counter("ledgerline.webhooks.attempts", "outcome", result.outcome()).increment();
 
         if (result.succeeded()) {
             dsl.update(WEBHOOK_DELIVERIES)
@@ -225,7 +240,7 @@ public class WebhookDispatcher {
                     .where(WEBHOOK_ENDPOINTS.ID.eq(delivery.endpointId())
                             .and(WEBHOOK_ENDPOINTS.CONSECUTIVE_FAILURES.ne(0)))
                     .execute();
-            return;
+            return DELIVERED;
         }
 
         Optional<Duration> next = schedule.delayAfter(attemptNumber);
@@ -237,7 +252,7 @@ public class WebhookDispatcher {
                     .set(WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT, now.plus(next.get()))
                     .where(WEBHOOK_DELIVERIES.ID.eq(delivery.deliveryId()))
                     .execute();
-            return;
+            return PENDING;
         }
 
         dsl.update(WEBHOOK_DELIVERIES)
@@ -247,7 +262,6 @@ public class WebhookDispatcher {
                 .set(WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT, (OffsetDateTime) null)
                 .where(WEBHOOK_DELIVERIES.ID.eq(delivery.deliveryId()))
                 .execute();
-        metrics.counter("ledgerline.webhooks.deliveries", "outcome", "failed").increment();
         Integer consecutiveFailures = dsl.update(WEBHOOK_ENDPOINTS)
                 .set(WEBHOOK_ENDPOINTS.CONSECUTIVE_FAILURES, WEBHOOK_ENDPOINTS.CONSECUTIVE_FAILURES.plus(1))
                 .where(WEBHOOK_ENDPOINTS.ID.eq(delivery.endpointId()))
@@ -256,6 +270,7 @@ public class WebhookDispatcher {
         if (consecutiveFailures != null && consecutiveFailures >= DISABLE_AFTER_CONSECUTIVE_FAILURES) {
             disableEndpoint(delivery, now);
         }
+        return FAILED;
     }
 
     private void disableEndpoint(ClaimedDelivery delivery, OffsetDateTime now) {

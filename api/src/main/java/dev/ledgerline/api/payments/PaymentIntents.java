@@ -2,6 +2,7 @@ package dev.ledgerline.api.payments;
 
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENT_TRANSITIONS;
+import static dev.ledgerline.db.jooq.Tables.REFUNDS;
 
 import dev.ledgerline.api.auth.NotFoundException;
 import dev.ledgerline.api.common.IdGenerator;
@@ -409,6 +410,61 @@ public class PaymentIntents {
                 .where(PAYMENT_INTENTS.ID.eq(id)
                         .and(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR.ge(amountMinor)))
                 .execute();
+    }
+
+    /**
+     * Moves an intent on after one of its refunds succeeded; the refund's own row must say so
+     * already. The intent is {@code refunded} only when nothing is left and no other refund is still
+     * open, because an open one can be declined and give its amount back.
+     *
+     * <p>While the refund was at the processor, the customer may have opened a dispute. The money is
+     * paid back all the same, so this never refuses: the dispute keeps the status, and winning it
+     * leads back to a refunded intent.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordRefundSucceeded(String id) {
+        // Of two refunds that finish at once, the second must see the first as finished, or neither
+        // would complete the refund. Their ledger entries already make them take turns at the
+        // merchant's balance; the lock keeps this right without relying on that.
+        Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).forUpdate().fetchOne();
+        if (row == null) {
+            throw new NotFoundException("No payment intent " + id + ".");
+        }
+        PiState state = PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS)).orElseThrow();
+        if (PaymentIntentStateMachine.allowedActions(state).contains(PiAction.REFUND_PARTIAL)) {
+            if (isRefundedInFull(row)) {
+                transition(id, PiAction.REFUND_FULL, "api", "Refunded in full");
+            } else {
+                transition(id, PiAction.REFUND_PARTIAL, "api", "Partially refunded");
+            }
+            return;
+        }
+        dsl.update(PAYMENT_INTENTS)
+                .set(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE, state == PiState.DISPUTED
+                        ? PiState.PARTIALLY_REFUNDED.wireName()
+                        : row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE))
+                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
+                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
+                .where(PAYMENT_INTENTS.ID.eq(id))
+                .execute();
+    }
+
+    /**
+     * Ends a dispute the merchant won. The intent gets back the status it had, or becomes
+     * {@code refunded} if refunds that were under way have used up the rest in the meantime.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDisputeWon(String id, String reason) {
+        PaymentIntent restored = transition(id, PiAction.DISPUTE_WON, "processor", reason);
+        if (restored.state() == PiState.PARTIALLY_REFUNDED && isRefundedInFull(requireRow(id))) {
+            transition(id, PiAction.REFUND_FULL, "processor", "Refunded in full during the dispute");
+        }
+    }
+
+    private boolean isRefundedInFull(Record intent) {
+        long left = intent.get(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR) - intent.get(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR);
+        return left == 0 && !dsl.fetchExists(REFUNDS, REFUNDS.PAYMENT_INTENT_ID.eq(intent.get(PAYMENT_INTENTS.ID))
+                .and(REFUNDS.STATUS.eq("pending")));
     }
 
     /** The merchant of an intent, for callers that only have the id (the recovery worker). */

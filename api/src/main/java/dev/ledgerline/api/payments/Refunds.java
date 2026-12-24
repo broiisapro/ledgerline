@@ -19,7 +19,6 @@ import dev.ledgerline.core.EntryType;
 import dev.ledgerline.core.JournalEntry;
 import dev.ledgerline.core.Layer;
 import dev.ledgerline.core.Page;
-import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
 import dev.ledgerline.core.PaymentIntentStateMachine;
 import dev.ledgerline.core.PostResult;
@@ -223,10 +222,7 @@ public class Refunds {
                 .where(REFUNDS.ID.eq(preparation.refundId()))
                 .execute();
 
-        PaymentIntent intent = intents.require(preparation.merchant(), preparation.paymentIntentId());
-        PiAction action = intent.refundableMinor() == 0 ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL;
-        intents.transition(preparation.paymentIntentId(), action, "api",
-                action == PiAction.REFUND_FULL ? "Refunded in full" : "Partially refunded");
+        intents.recordRefundSucceeded(preparation.paymentIntentId());
 
         Refund refund = require(preparation.merchant(), preparation.refundId());
         publisher.publish(new DomainEvent("refund.succeeded", "refund", refund.id(), preparation.merchant(),
