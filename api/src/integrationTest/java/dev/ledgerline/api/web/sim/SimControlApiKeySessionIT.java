@@ -23,8 +23,12 @@ import org.springframework.context.ApplicationContext;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "ledgerline.sim.enabled=true",
+        // these replace the properties of PostgresIT, so the background workers are switched off again
         "ledgerline.outbox.relay.enabled=false",
         "ledgerline.webhooks.dispatcher.enabled=false",
+        "ledgerline.payments.recovery.enabled=false",
+        "ledgerline.recon.scheduler.enabled=false",
+        "ledgerline.payouts.scheduler.enabled=false",
         "spring.datasource.hikari.maximum-pool-size=2"
 })
 class SimControlApiKeySessionIT extends PostgresIT {
