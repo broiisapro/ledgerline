@@ -57,14 +57,14 @@ import org.springframework.test.web.servlet.MockMvc;
  * The permanent K45 regression: the demo clock's offset and instant are persisted, so a fresh
  * application context on the same database restores the same business time and a
  * {@code processor_attempts} row that ran into a processor timeout becomes due again instead of
- * sitting a month in the future. Before K45 this test fails: the restarted clock falls back to
- * wall time, {@code PaymentRecovery.recoverDue()} finds nothing, and the intent stays
+ * sitting a month in the future. Without the stored clock offset this test fails: the restarted
+ * clock falls back to wall time, {@code PaymentRecovery.recoverDue()} finds nothing, and the intent stays
  * {@code processing}.
  *
  * <p>The restart is real: the second context is built with {@link SpringApplicationBuilder} against
  * the same Testcontainers database, with its own bean graph, its own {@code SimClock} and its own
  * recovery worker. The simulator engine is shared across the two contexts (the rail did not
- * restart), exactly like the Wave 3 audit where the api was killed and the simulator was not.
+ * restart), as when the api process is killed and the simulator keeps running.
  */
 @AutoConfigureMockMvc
 @Import(PaymentRecoveryAfterRestartIT.SharedProcessorConfiguration.class)

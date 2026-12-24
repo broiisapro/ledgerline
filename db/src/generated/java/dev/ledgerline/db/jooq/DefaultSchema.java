@@ -7,13 +7,18 @@ package dev.ledgerline.db.jooq;
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
+import dev.ledgerline.db.jooq.tables.ConsumerDedupe;
+import dev.ledgerline.db.jooq.tables.ConsumerOffsets;
 import dev.ledgerline.db.jooq.tables.DemoClock;
 import dev.ledgerline.db.jooq.tables.Disputes;
 import dev.ledgerline.db.jooq.tables.FxQuotes;
 import dev.ledgerline.db.jooq.tables.Holds;
 import dev.ledgerline.db.jooq.tables.IdempotencyKeys;
 import dev.ledgerline.db.jooq.tables.JournalEntries;
+import dev.ledgerline.db.jooq.tables.LedgerBrokerOffsets;
 import dev.ledgerline.db.jooq.tables.Merchants;
+import dev.ledgerline.db.jooq.tables.MoneyRequests;
+import dev.ledgerline.db.jooq.tables.OutboxBrokerOffsets;
 import dev.ledgerline.db.jooq.tables.OutboxEvents;
 import dev.ledgerline.db.jooq.tables.PaymentIntentTransitions;
 import dev.ledgerline.db.jooq.tables.PaymentIntents;
@@ -24,6 +29,10 @@ import dev.ledgerline.db.jooq.tables.ProcessorAttempts;
 import dev.ledgerline.db.jooq.tables.ReconBreaks;
 import dev.ledgerline.db.jooq.tables.ReconRuns;
 import dev.ledgerline.db.jooq.tables.Refunds;
+import dev.ledgerline.db.jooq.tables.RiskDecisions;
+import dev.ledgerline.db.jooq.tables.RiskLabels;
+import dev.ledgerline.db.jooq.tables.RmMerchantDailySummary;
+import dev.ledgerline.db.jooq.tables.RmPaymentsList;
 import dev.ledgerline.db.jooq.tables.SettlementRecords;
 import dev.ledgerline.db.jooq.tables.SystemSettings;
 import dev.ledgerline.db.jooq.tables.Users;
@@ -70,6 +79,16 @@ public class DefaultSchema extends SchemaImpl {
     public final ApiKeys API_KEYS = ApiKeys.API_KEYS;
 
     /**
+     * The table <code>consumer_dedupe</code>.
+     */
+    public final ConsumerDedupe CONSUMER_DEDUPE = ConsumerDedupe.CONSUMER_DEDUPE;
+
+    /**
+     * The table <code>consumer_offsets</code>.
+     */
+    public final ConsumerOffsets CONSUMER_OFFSETS = ConsumerOffsets.CONSUMER_OFFSETS;
+
+    /**
      * Demo mode only: the simulated offset and instant a restart restores from
      * (decision K45).
      */
@@ -101,9 +120,24 @@ public class DefaultSchema extends SchemaImpl {
     public final JournalEntries JOURNAL_ENTRIES = JournalEntries.JOURNAL_ENTRIES;
 
     /**
+     * The table <code>ledger_broker_offsets</code>.
+     */
+    public final LedgerBrokerOffsets LEDGER_BROKER_OFFSETS = LedgerBrokerOffsets.LEDGER_BROKER_OFFSETS;
+
+    /**
      * The table <code>merchants</code>.
      */
     public final Merchants MERCHANTS = Merchants.MERCHANTS;
+
+    /**
+     * The table <code>money_requests</code>.
+     */
+    public final MoneyRequests MONEY_REQUESTS = MoneyRequests.MONEY_REQUESTS;
+
+    /**
+     * The table <code>outbox_broker_offsets</code>.
+     */
+    public final OutboxBrokerOffsets OUTBOX_BROKER_OFFSETS = OutboxBrokerOffsets.OUTBOX_BROKER_OFFSETS;
 
     /**
      * The table <code>outbox_events</code>.
@@ -154,6 +188,26 @@ public class DefaultSchema extends SchemaImpl {
      * The table <code>refunds</code>.
      */
     public final Refunds REFUNDS = Refunds.REFUNDS;
+
+    /**
+     * The table <code>risk_decisions</code>.
+     */
+    public final RiskDecisions RISK_DECISIONS = RiskDecisions.RISK_DECISIONS;
+
+    /**
+     * The table <code>risk_labels</code>.
+     */
+    public final RiskLabels RISK_LABELS = RiskLabels.RISK_LABELS;
+
+    /**
+     * The table <code>rm_merchant_daily_summary</code>.
+     */
+    public final RmMerchantDailySummary RM_MERCHANT_DAILY_SUMMARY = RmMerchantDailySummary.RM_MERCHANT_DAILY_SUMMARY;
+
+    /**
+     * The table <code>rm_payments_list</code>.
+     */
+    public final RmPaymentsList RM_PAYMENTS_LIST = RmPaymentsList.RM_PAYMENTS_LIST;
 
     /**
      * The table <code>settlement_records</code>.
@@ -209,13 +263,18 @@ public class DefaultSchema extends SchemaImpl {
             AccountBalances.ACCOUNT_BALANCES,
             Accounts.ACCOUNTS,
             ApiKeys.API_KEYS,
+            ConsumerDedupe.CONSUMER_DEDUPE,
+            ConsumerOffsets.CONSUMER_OFFSETS,
             DemoClock.DEMO_CLOCK,
             Disputes.DISPUTES,
             FxQuotes.FX_QUOTES,
             Holds.HOLDS,
             IdempotencyKeys.IDEMPOTENCY_KEYS,
             JournalEntries.JOURNAL_ENTRIES,
+            LedgerBrokerOffsets.LEDGER_BROKER_OFFSETS,
             Merchants.MERCHANTS,
+            MoneyRequests.MONEY_REQUESTS,
+            OutboxBrokerOffsets.OUTBOX_BROKER_OFFSETS,
             OutboxEvents.OUTBOX_EVENTS,
             PaymentIntentTransitions.PAYMENT_INTENT_TRANSITIONS,
             PaymentIntents.PAYMENT_INTENTS,
@@ -226,6 +285,10 @@ public class DefaultSchema extends SchemaImpl {
             ReconBreaks.RECON_BREAKS,
             ReconRuns.RECON_RUNS,
             Refunds.REFUNDS,
+            RiskDecisions.RISK_DECISIONS,
+            RiskLabels.RISK_LABELS,
+            RmMerchantDailySummary.RM_MERCHANT_DAILY_SUMMARY,
+            RmPaymentsList.RM_PAYMENTS_LIST,
             SettlementRecords.SETTLEMENT_RECORDS,
             SystemSettings.SYSTEM_SETTINGS,
             Users.USERS,

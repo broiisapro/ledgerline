@@ -8,6 +8,7 @@ import dev.ledgerline.db.jooq.DefaultSchema;
 import dev.ledgerline.db.jooq.Indexes;
 import dev.ledgerline.db.jooq.Keys;
 import dev.ledgerline.db.jooq.tables.Merchants.MerchantsPath;
+import dev.ledgerline.db.jooq.tables.OutboxBrokerOffsets.OutboxBrokerOffsetsPath;
 import dev.ledgerline.db.jooq.tables.WebhookDeliveries.WebhookDeliveriesPath;
 import dev.ledgerline.db.jooq.tables.WebhookEndpoints.WebhookEndpointsPath;
 
@@ -215,6 +216,19 @@ public class OutboxEvents extends TableImpl<Record> {
             _merchants = new MerchantsPath(this, Keys.OUTBOX_EVENTS__OUTBOX_EVENTS_MERCHANT_ID_FKEY, null);
 
         return _merchants;
+    }
+
+    private transient OutboxBrokerOffsetsPath _outboxBrokerOffsets;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>outbox_broker_offsets</code> table
+     */
+    public OutboxBrokerOffsetsPath outboxBrokerOffsets() {
+        if (_outboxBrokerOffsets == null)
+            _outboxBrokerOffsets = new OutboxBrokerOffsetsPath(this, null, Keys.OUTBOX_BROKER_OFFSETS__OUTBOX_BROKER_OFFSETS_EVENT_ID_FKEY.getInverseKey());
+
+        return _outboxBrokerOffsets;
     }
 
     private transient WebhookDeliveriesPath _webhookDeliveries;
