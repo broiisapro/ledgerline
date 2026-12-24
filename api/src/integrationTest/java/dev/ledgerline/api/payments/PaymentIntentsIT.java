@@ -16,7 +16,6 @@ import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.support.AuthTestSupport;
 import dev.ledgerline.api.support.ContractValidation;
 import dev.ledgerline.core.CurrencyCode;
-import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +49,9 @@ class PaymentIntentsIT extends PostgresIT {
 
     @Autowired
     private PaymentIntents intents;
+
+    @Autowired
+    private PaymentConfirmations confirmations;
 
     @Autowired
     private TransactionHelper transactions;
@@ -215,10 +217,10 @@ class PaymentIntentsIT extends PostgresIT {
         PaymentIntent created = intents.create(merchant.merchantId(), 2500, CurrencyCode.CAD,
                 "transition test", Map.of());
 
-        PaymentIntent succeeded = transactions.inTransaction(() -> {
-            intents.transition(created.id(), PiAction.CONFIRM, "api", "Confirmation accepted");
-            return intents.transition(created.id(), PiAction.SUCCEED, "processor", "Charge approved");
-        });
+        PaymentConfirmations.ChargeAttempt attempt = confirmations.begin(merchant.merchantId(), created.id(),
+                new PaymentConfirmations.ConfirmCommand("pm_test_visa", null, null, null));
+        PaymentConfirmations.ChargeCall charge = confirmations.charge(attempt);
+        PaymentIntent succeeded = transactions.inTransaction(() -> confirmations.finish(attempt, charge));
 
         assertEquals(PiState.SUCCEEDED, succeeded.state());
         var events = dsl.selectFrom(OUTBOX_EVENTS)

@@ -8,7 +8,6 @@ import dev.ledgerline.api.payments.risk.PaymentContext;
 import dev.ledgerline.api.payments.risk.RiskGate;
 import dev.ledgerline.api.payments.risk.RiskVerdict;
 import dev.ledgerline.core.PaymentIntentStateMachine;
-import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -83,18 +82,14 @@ public class PaymentReviews {
     /** Fails a payment the gate blocked, with the failed event and without a processor call. */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent block(MerchantId merchant, String intentId, PaymentConfirmations.ConfirmCommand command) {
-        recordCard(merchant, intentId, command);
-        PaymentIntent confirmed = intents.transition(intentId, PiAction.CONFIRM, "api", "Confirmation accepted");
-        intents.recordRiskFailure(confirmed, "risk_blocked", null);
-        return intents.transition(intentId, PiAction.FAIL, "system", "Blocked by the risk check");
+        PaymentIntent confirmed = confirm(merchant, intentId, command, "Confirmation accepted");
+        return intents.recordRiskFailure(confirmed, "risk_blocked", null);
     }
 
     /** Parks a payment the gate wants a person to look at. */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent hold(MerchantId merchant, String intentId, PaymentConfirmations.ConfirmCommand command) {
-        recordCard(merchant, intentId, command);
-        PaymentIntent confirmed = intents.transition(intentId, PiAction.CONFIRM, "api",
-                "Held for review by the risk check");
+        PaymentIntent confirmed = confirm(merchant, intentId, command, "Held for review by the risk check");
         return intents.recordReview(confirmed, ReviewStatus.PENDING);
     }
 
@@ -123,14 +118,14 @@ public class PaymentReviews {
             return intent;
         }
         requirePending(intent);
-        intents.recordRiskFailure(intent, "risk_rejected", ReviewStatus.REJECTED);
-        return intents.transition(intentId, PiAction.FAIL, "api", "Rejected in review");
+        return intents.recordRiskFailure(intent, "risk_rejected", ReviewStatus.REJECTED);
     }
 
-    private void recordCard(MerchantId merchant, String intentId, PaymentConfirmations.ConfirmCommand command) {
-        requireConfirmable(intents.require(merchant, intentId));
-        PaymentConfirmations.ValidatedCard card = confirmations.requireCard(command);
-        intents.recordPaymentMethod(intentId, card.brand(), card.last4(), card.expMonth(), card.expYear());
+    private PaymentIntent confirm(MerchantId merchant, String intentId, PaymentConfirmations.ConfirmCommand command,
+            String reason) {
+        PaymentIntent intent = intents.require(merchant, intentId);
+        requireConfirmable(intent);
+        return intents.confirm(intent, confirmations.requireCard(command), reason);
     }
 
     private static void requireConfirmable(PaymentIntent intent) {

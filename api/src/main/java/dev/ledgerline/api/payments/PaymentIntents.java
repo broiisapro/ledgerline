@@ -2,7 +2,6 @@ package dev.ledgerline.api.payments;
 
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENT_TRANSITIONS;
-import static dev.ledgerline.db.jooq.Tables.REFUNDS;
 
 import dev.ledgerline.api.auth.NotFoundException;
 import dev.ledgerline.api.common.IdGenerator;
@@ -12,11 +11,12 @@ import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
+import dev.ledgerline.api.payments.es.PaymentIntentAggregate;
+import dev.ledgerline.api.payments.es.PaymentIntentEvent;
 import dev.ledgerline.core.CurrencyCode;
+import dev.ledgerline.core.PaymentIntentStateMachine;
 import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
-import dev.ledgerline.core.PaymentIntentStateMachine;
-import dev.ledgerline.core.Transition;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -36,17 +36,18 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Payment intents: create, read, cancel, and the transition API that
- * disputes, recovery and refunds use. Listing is a separate query, {@link PaymentsListQuery}.
+ * Payment intents: create, read, cancel, and one method for everything that can happen to a payment.
+ * Listing is a separate query, {@link PaymentsListQuery}.
  *
- * <p>{@link #transition(String, PiAction, String, String)} is {@link Propagation#MANDATORY}: the
- * caller owns the transaction that contains the effect, the transition row and the event, so they
- * commit together. It validates against {@link PaymentIntentStateMachine} — the
- * three-argument form answers {@code dispute_won} from the row's {@code status_before_dispute}
- * — updates the row under its optimistic {@code version}, writes
- * {@code payment_intent_transitions}, and publishes the matching event when the action has one in
- * the contract's {@code EventType} vocabulary. An illegal action is a
- * {@code 409 invalid_state_transition} that carries the current state and the allowed actions.
+ * <p>Every change is an event in the payment's log, which {@link PaymentEvents} adds together with
+ * the row the events then give. A change of the status also writes a
+ * {@code payment_intent_transitions} row, with who did it and why, and publishes the matching event
+ * when the contract's {@code EventType} vocabulary has one. All of it commits with the caller's
+ * transaction, so the methods are {@link Propagation#MANDATORY}.
+ *
+ * <p>What the status doesn't allow is a {@code 409 invalid_state_transition} with the current state
+ * and the allowed actions. When another transaction has changed the payment in the meantime, the
+ * change is a {@link ConcurrencyConflictException} and the owner of the transaction repeats it.
  *
  * <p>Three actions deliberately publish nothing: {@code confirm}, {@code refund_partial} and
  * {@code refund_full} have no contract event type ({@code EventType} has no
@@ -54,9 +55,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * own {@code refund.created} (at creation) and {@code refund.succeeded} (when the processor
  * approves it) with the refund object. Publishing an unlisted type would make the
  * {@code /v1/events} responses fail their own contract validation.
- *
- * <p>Every write either joins the caller's transaction or owns one with the shared
- * {@link ConcurrencyRetryPolicy}, exactly like the ledger engine.
  */
 @Component
 public class PaymentIntents {
@@ -70,9 +68,11 @@ public class PaymentIntents {
     private final ConcurrencyRetryPolicy retryPolicy;
     private final TransactionHelper transactions;
     private final PaymentIntentRows rows;
+    private final PaymentEvents events;
 
     public PaymentIntents(DSLContext dsl, IdGenerator ids, Clock clock, EventPublisher publisher,
-            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows) {
+            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows,
+            PaymentEvents events) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -80,6 +80,7 @@ public class PaymentIntents {
         this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.rows = Objects.requireNonNull(rows, "rows");
+        this.events = Objects.requireNonNull(events, "events");
     }
 
     /** Creates an intent in {@code requires_payment_method}. */
@@ -93,18 +94,8 @@ public class PaymentIntents {
         Map<String, String> safeMetadata = metadata == null ? Map.of() : metadata;
         return inCallerTransactionOrRetrying(() -> {
             String id = ids.next("pi");
-            Instant now = truncatedNow();
-            dsl.insertInto(PAYMENT_INTENTS)
-                    .set(PAYMENT_INTENTS.ID, id)
-                    .set(PAYMENT_INTENTS.MERCHANT_ID, merchant.value())
-                    .set(PAYMENT_INTENTS.AMOUNT_MINOR, amountMinor)
-                    .set(PAYMENT_INTENTS.CURRENCY, currency.name())
-                    .set(PAYMENT_INTENTS.STATUS, PiState.REQUIRES_PAYMENT_METHOD.wireName())
-                    .set(PAYMENT_INTENTS.DESCRIPTION, description == null ? "" : description)
-                    .set(PAYMENT_INTENTS.METADATA, PaymentJson.toJsonb(safeMetadata))
-                    .set(PAYMENT_INTENTS.CREATED_AT, offsetDateTime(now))
-                    .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(now))
-                    .execute();
+            events.create(id, new PaymentIntentEvent.Created(merchant.value(), amountMinor, currency,
+                    description == null ? "" : description, safeMetadata), truncatedNow());
             return find(merchant, id).orElseThrow();
         });
     }
@@ -136,74 +127,61 @@ public class PaymentIntents {
             throw PaymentException.invalidStateTransition(intent.state(),
                     PaymentIntentStateMachine.allowedActions(intent.state()));
         }
-        return inCallerTransactionOrRetrying(() -> transition(id, PiAction.CANCEL, "api",
-                reason == null || reason.isBlank() ? "Canceled" : reason));
+        return inCallerTransactionOrRetrying(() -> changeStatus(events.load(id), new PaymentIntentEvent.Canceled(),
+                PiAction.CANCEL, "api", reason == null || reason.isBlank() ? "Canceled" : reason));
     }
 
     /**
-     * The one place a payment intent changes state: validate, update under
-     * the row's version, record the transition and publish the matching event — all in the caller's
-     * transaction.
-     *
-     * @throws PaymentException with {@code INVALID_STATE_TRANSITION} when the action is not legal
-     * @throws ConcurrencyConflictException when the row changed since it was read
+     * Changes the status: checks that it allows the action, adds the event, and records the
+     * transition and the outgoing event.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentIntent transition(String id, PiAction action, String actor, String reason) {
-        Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(action, "action");
-        Objects.requireNonNull(actor, "actor");
-        if (!List.of("api", "system", "processor", "dashboard").contains(actor)) {
-            throw new IllegalArgumentException("actor must be api, system, processor or dashboard: " + actor);
+    private PaymentIntent changeStatus(PaymentIntentAggregate before, PaymentIntentEvent event, PiAction action,
+            String actor, String reason) {
+        if (!PaymentIntentStateMachine.allowedActions(before.status()).contains(action)) {
+            throw PaymentException.invalidStateTransition(before.status(),
+                    PaymentIntentStateMachine.allowedActions(before.status()));
         }
-        Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).fetchOne();
-        if (row == null) {
-            throw new NotFoundException("No payment intent " + id + ".");
-        }
-        PiState current = PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS))
-                .orElseThrow(() -> new IllegalStateException("unknown intent state: "
-                        + row.get(PAYMENT_INTENTS.STATUS)));
-        PiState statusBeforeDispute = row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE) == null
-                ? null
-                : PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE)).orElse(null);
-        Transition transition = PaymentIntentStateMachine.next(current, action, statusBeforeDispute);
-        if (transition instanceof Transition.Illegal illegal) {
-            throw PaymentException.invalidStateTransition(current, illegal.allowed());
-        }
-        PiState next = ((Transition.Allowed) transition).next();
-
         Instant now = truncatedNow();
-        int updated = dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.STATUS, next.wireName())
-                .set(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE, action == PiAction.DISPUTE_OPENED
-                        ? current.wireName()
-                        : row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE))
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(now))
-                .where(PAYMENT_INTENTS.ID.eq(id).and(PAYMENT_INTENTS.VERSION.eq(row.get(PAYMENT_INTENTS.VERSION))))
-                .execute();
-        if (updated == 0) {
-            throw new ConcurrencyConflictException(
-                    "payment intent " + id + " changed version since it was read; the transaction must be retried");
+        PaymentIntentAggregate after = events.append(before, event, now);
+        if (action == PiAction.DISPUTE_WON && after.status() != before.statusBeforeDispute()) {
+            // refunds that were under way have used up the rest in the meantime
+            recordTransition(before.id(), before.status(), before.statusBeforeDispute(), action, actor, reason, now);
+            recordTransition(before.id(), before.statusBeforeDispute(), after.status(), PiAction.REFUND_FULL, actor,
+                    "Refunded in full during the dispute", now);
+        } else {
+            recordTransition(before.id(), before.status(), after.status(), action, actor, reason, now);
         }
+        PaymentIntent changed = require(new MerchantId(after.merchantId()), after.id());
+        eventTypeFor(action).ifPresent(type -> publisher.publish(new DomainEvent(type, "payment_intent", changed.id(),
+                changed.merchantId(), canonicalObject(changed), now)));
+        return changed;
+    }
 
+    private void recordTransition(String id, PiState from, PiState to, PiAction action, String actor, String reason,
+            Instant now) {
         dsl.insertInto(PAYMENT_INTENT_TRANSITIONS)
                 .columns(PAYMENT_INTENT_TRANSITIONS.ID, PAYMENT_INTENT_TRANSITIONS.PAYMENT_INTENT_ID,
                         PAYMENT_INTENT_TRANSITIONS.FROM_STATUS, PAYMENT_INTENT_TRANSITIONS.TO_STATUS,
                         PAYMENT_INTENT_TRANSITIONS.ACTION, PAYMENT_INTENT_TRANSITIONS.ACTOR,
                         PAYMENT_INTENT_TRANSITIONS.REASON, PAYMENT_INTENT_TRANSITIONS.OCCURRED_AT)
-                .values(ids.next("pit"), id, current.wireName(), next.wireName(), action.wireName(), actor,
-                        reason == null ? "" : reason, offsetDateTime(now))
+                .values(ids.next("pit"), id, from.wireName(), to.wireName(), action.wireName(), actor, reason,
+                        offsetDateTime(now))
                 .execute();
+    }
 
-        MerchantId merchant = new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID));
-        PaymentIntent updatedIntent = find(merchant, id).orElseThrow();
-        eventTypeFor(action).ifPresent(type -> {
-            DomainEvent event = new DomainEvent(type, "payment_intent", id, merchant,
-                    canonicalObject(updatedIntent), now);
-            publisher.publish(event);
-        });
-        return updatedIntent;
+    /** Adds an event that leaves the status as it is. */
+    private PaymentIntent change(PaymentIntentAggregate before, PaymentIntentEvent event) {
+        PaymentIntentAggregate after = events.append(before, event, truncatedNow());
+        return require(new MerchantId(after.merchantId()), after.id());
+    }
+
+    /** The payment as the caller has read it, or a conflict when it has changed since. */
+    private PaymentIntentAggregate unchanged(PaymentIntent read) {
+        PaymentIntentAggregate state = events.load(read.id());
+        if (state.version() != read.version()) {
+            throw new ConcurrencyConflictException("payment intent " + read.id() + " changed version since it was read");
+        }
+        return state;
     }
 
     /**
@@ -264,189 +242,114 @@ public class PaymentIntents {
         return object;
     }
 
-    /**
-     * Records the reduced card on an intent and moves it to {@code processing} (tx1 of the confirm
-     * flow). The transition itself publishes no event: {@code payment_intent.processing} is not in
-     * the contract's event vocabulary.
-     */
+    /** Records the reduced card on an intent and moves it to {@code processing}. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentIntent recordPaymentMethod(String id, String brand, String last4, int expMonth, int expYear) {
-        Record row = requireRow(id);
-        Instant now = truncatedNow();
-        int updated = dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.PM_BRAND, brand)
-                .set(PAYMENT_INTENTS.PM_LAST4, last4)
-                .set(PAYMENT_INTENTS.PM_EXP_MONTH, expMonth)
-                .set(PAYMENT_INTENTS.PM_EXP_YEAR, expYear)
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(now))
-                .where(PAYMENT_INTENTS.ID.eq(id).and(PAYMENT_INTENTS.VERSION.eq(row.get(PAYMENT_INTENTS.VERSION))))
-                .execute();
-        if (updated == 0) {
-            throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
-        }
-        return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
+    PaymentIntent confirm(PaymentIntent intent, PaymentConfirmations.ValidatedCard card, String reason) {
+        return changeStatus(unchanged(intent), new PaymentIntentEvent.Confirmed(card.brand(), card.last4(),
+                card.expMonth(), card.expYear()), PiAction.CONFIRM, "api", reason);
     }
 
     /** Records an approved charge: the fee, the capture link and the processor's answer. */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent recordChargeApproved(String id, long feeMinor, long amountCapturedMinor,
-            String captureEntryId) {
-        return updateChargeFields(id, feeMinor, amountCapturedMinor, captureEntryId, "approved", null);
+            String captureEntryId, String actor) {
+        return changeStatus(events.load(id),
+                new PaymentIntentEvent.ChargeApproved(feeMinor, amountCapturedMinor, captureEntryId),
+                PiAction.SUCCEED, actor, "Charge approved");
     }
 
     /** Records a declined charge: the decline code as the intent's failure code. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentIntent recordChargeDeclined(String id, String failureCode) {
-        return updateChargeFields(id, null, null, null, "declined", failureCode);
+    public PaymentIntent recordChargeDeclined(String id, String failureCode, String actor) {
+        return changeStatus(events.load(id), new PaymentIntentEvent.ChargeDeclined(failureCode), PiAction.FAIL, actor,
+                "Charge declined (" + failureCode + ")");
     }
 
     /** Records that the processor's answer is not known yet; the recovery worker resolves it. */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent recordChargeUnknown(String id) {
-        return updateChargeFields(id, null, null, null, "unknown", null);
+        return change(events.load(id), new PaymentIntentEvent.ChargeUnknown());
     }
 
     /**
-     * Records where a held payment stands in its review. Fails with a conflict when the payment has
-     * changed since {@code intent} was read, so a decision can't be made on an outdated state.
+     * Holds a payment for a review, or lets a held one through. Fails with a conflict when the
+     * payment has changed since {@code intent} was read, so a decision can't be made on an outdated
+     * state.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent recordReview(PaymentIntent intent, ReviewStatus status) {
-        return updateRiskFields(intent, null, status);
+        return change(unchanged(intent), switch (status) {
+            case PENDING -> new PaymentIntentEvent.HeldForReview();
+            case APPROVED -> new PaymentIntentEvent.ReviewApproved();
+            case REJECTED -> throw new IllegalArgumentException("a rejected review fails the payment");
+        });
     }
 
     /**
-     * Records why the risk check failed a payment. The processor was never asked, so its outcome
+     * Fails a payment because of the risk check. The processor was never asked, so its outcome
      * stays empty. {@code status} is null for a payment that was blocked without a review. Fails
      * with a conflict when the payment has changed since {@code intent} was read.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntent recordRiskFailure(PaymentIntent intent, String failureCode, ReviewStatus status) {
-        return updateRiskFields(intent, failureCode, status);
-    }
-
-    private PaymentIntent updateRiskFields(PaymentIntent intent, String failureCode, ReviewStatus status) {
-        int updated = dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.FAILURE_CODE, failureCode)
-                .set(PAYMENT_INTENTS.REVIEW_STATUS, status == null ? null : status.wireName())
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
-                .where(PAYMENT_INTENTS.ID.eq(intent.id()).and(PAYMENT_INTENTS.VERSION.eq(intent.version())))
-                .execute();
-        if (updated == 0) {
-            throw new ConcurrencyConflictException(
-                    "payment intent " + intent.id() + " changed version since it was read");
-        }
-        return require(intent.merchantId(), intent.id());
-    }
-
-    private PaymentIntent updateChargeFields(String id, Long feeMinor, Long amountCapturedMinor,
-            String captureEntryId, String processorOutcome, String failureCode) {
-        Record row = requireRow(id);
-        var update = dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.PROCESSOR_OUTCOME, processorOutcome)
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()));
-        if (feeMinor != null) {
-            update = update.set(PAYMENT_INTENTS.FEE_MINOR, feeMinor);
-        }
-        if (amountCapturedMinor != null) {
-            update = update.set(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR, amountCapturedMinor);
-        }
-        if (captureEntryId != null) {
-            update = update.set(PAYMENT_INTENTS.CAPTURE_ENTRY_ID, captureEntryId);
-        }
-        if (failureCode != null) {
-            update = update.set(PAYMENT_INTENTS.FAILURE_CODE, failureCode);
-        }
-        int updated = update
-                .where(PAYMENT_INTENTS.ID.eq(id).and(PAYMENT_INTENTS.VERSION.eq(row.get(PAYMENT_INTENTS.VERSION))))
-                .execute();
-        if (updated == 0) {
-            throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
-        }
-        return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
+        PaymentIntentAggregate state = unchanged(intent);
+        return status == null
+                ? changeStatus(state, new PaymentIntentEvent.Blocked(failureCode), PiAction.FAIL, "system",
+                        "Blocked by the risk check")
+                : changeStatus(state, new PaymentIntentEvent.ReviewRejected(failureCode), PiAction.FAIL, "api",
+                        "Rejected in review");
     }
 
     /**
-     * Reserves {@code amountMinor} against the intent's remaining refundable amount, under the
-     * row's version so two concurrent refunds can never both pass the limit check. The
-     * reservation happens before the processor is called; a declined refund releases it again.
+     * Reserves {@code amountMinor} for a refund against the intent's remaining refundable amount, so
+     * two concurrent refunds can never both pass the limit check. The reservation happens before
+     * the processor is called; a declined refund releases it again.
      *
      * @throws PaymentException with {@code REFUND_EXCEEDS_CAPTURED} when the reservation would exceed
-     * @throws ConcurrencyConflictException when the row changed since it was read
+     * @throws ConcurrencyConflictException when the payment has changed since {@code intent} was read
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public PaymentIntent reserveRefund(String id, long amountMinor) {
-        Record row = requireRow(id);
-        long captured = row.get(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR);
-        long alreadyRefunded = row.get(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR);
-        if (alreadyRefunded + amountMinor > captured) {
-            throw PaymentException.refundExceedsCaptured(amountMinor, id, captured, alreadyRefunded);
+    public void reserveRefund(PaymentIntent intent, String refundId, long amountMinor) {
+        PaymentIntentAggregate state = unchanged(intent);
+        if (amountMinor > state.refundableMinor()) {
+            throw PaymentException.refundExceedsCaptured(amountMinor, intent.id(), state.amountCapturedMinor(),
+                    state.amountRefundedMinor());
         }
-        int updated = dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR,
-                        PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR.plus(amountMinor))
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
-                .where(PAYMENT_INTENTS.ID.eq(id)
-                        .and(PAYMENT_INTENTS.VERSION.eq(row.get(PAYMENT_INTENTS.VERSION))))
-                .execute();
-        if (updated == 0) {
-            throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
-        }
-        return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
-    }
-
-    /** Releases a reservation made by {@link #reserveRefund(String, long)} after a declined refund. */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public void releaseRefundReservation(String id, long amountMinor) {
-        dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR,
-                        PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR.minus(amountMinor))
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
-                .where(PAYMENT_INTENTS.ID.eq(id)
-                        .and(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR.ge(amountMinor)))
-                .execute();
+        change(state, new PaymentIntentEvent.RefundReserved(refundId, amountMinor));
     }
 
     /**
-     * Moves an intent on after one of its refunds succeeded; the refund's own row must say so
-     * already. The intent is {@code refunded} only when nothing is left and no other refund is still
-     * open, because an open one can be declined and give its amount back.
+     * Records that the processor paid a refund back. The intent is {@code refunded} only when
+     * nothing is left and no other refund is still open, because an open one can be declined and
+     * give its amount back.
      *
      * <p>While the refund was at the processor, the customer may have opened a dispute. The money is
      * paid back all the same, so this never refuses: the dispute keeps the status, and winning it
      * leads back to a refunded intent.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void recordRefundSucceeded(String id) {
-        // Of two refunds that finish at once, the second must see the first as finished, or neither
-        // would complete the refund. Their ledger entries already make them take turns at the
-        // merchant's balance; the lock keeps this right without relying on that.
-        Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).forUpdate().fetchOne();
-        if (row == null) {
-            throw new NotFoundException("No payment intent " + id + ".");
+    public void recordRefundSucceeded(String id, String refundId) {
+        PaymentIntentAggregate before = events.load(id);
+        Instant now = truncatedNow();
+        PaymentIntentAggregate after = events.append(before, new PaymentIntentEvent.RefundSucceeded(refundId), now);
+        if (PaymentIntentStateMachine.allowedActions(before.status()).contains(PiAction.REFUND_PARTIAL)) {
+            boolean full = after.status() == PiState.REFUNDED;
+            recordTransition(id, before.status(), after.status(), full ? PiAction.REFUND_FULL : PiAction.REFUND_PARTIAL,
+                    "api", full ? "Refunded in full" : "Partially refunded", now);
         }
-        PiState state = PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS)).orElseThrow();
-        if (PaymentIntentStateMachine.allowedActions(state).contains(PiAction.REFUND_PARTIAL)) {
-            if (isRefundedInFull(row)) {
-                transition(id, PiAction.REFUND_FULL, "api", "Refunded in full");
-            } else {
-                transition(id, PiAction.REFUND_PARTIAL, "api", "Partially refunded");
-            }
-            return;
-        }
-        dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE, state == PiState.DISPUTED
-                        ? PiState.PARTIALLY_REFUNDED.wireName()
-                        : row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE))
-                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
-                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
-                .where(PAYMENT_INTENTS.ID.eq(id))
-                .execute();
+    }
+
+    /** Gives back what {@link #reserveRefund} took, after the processor declined the refund. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void releaseRefund(String id, String refundId) {
+        change(events.load(id), new PaymentIntentEvent.RefundReleased(refundId));
+    }
+
+    /** Records a dispute the cardholder's bank opened. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDisputeOpened(String id, String disputeId, String reason) {
+        changeStatus(events.load(id), new PaymentIntentEvent.DisputeOpened(disputeId), PiAction.DISPUTE_OPENED,
+                "processor", reason);
     }
 
     /**
@@ -454,17 +357,30 @@ public class PaymentIntents {
      * {@code refunded} if refunds that were under way have used up the rest in the meantime.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void recordDisputeWon(String id, String reason) {
-        PaymentIntent restored = transition(id, PiAction.DISPUTE_WON, "processor", reason);
-        if (restored.state() == PiState.PARTIALLY_REFUNDED && isRefundedInFull(requireRow(id))) {
-            transition(id, PiAction.REFUND_FULL, "processor", "Refunded in full during the dispute");
-        }
+    public void recordDisputeWon(String id, String disputeId, String reason) {
+        changeStatus(events.load(id), new PaymentIntentEvent.DisputeWon(disputeId), PiAction.DISPUTE_WON, "processor",
+                reason);
     }
 
-    private boolean isRefundedInFull(Record intent) {
-        long left = intent.get(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR) - intent.get(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR);
-        return left == 0 && !dsl.fetchExists(REFUNDS, REFUNDS.PAYMENT_INTENT_ID.eq(intent.get(PAYMENT_INTENTS.ID))
-                .and(REFUNDS.STATUS.eq("pending")));
+    /** Ends a dispute the merchant lost, which is final. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDisputeLost(String id, String disputeId, String reason) {
+        changeStatus(events.load(id), new PaymentIntentEvent.DisputeLost(disputeId), PiAction.DISPUTE_LOST,
+                "processor", reason);
+    }
+
+    /**
+     * Records the entry that settled the charge. Returns false when it was settled before, which
+     * changes nothing.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean recordSettled(String id, String settlementEntryId) {
+        PaymentIntentAggregate state = events.load(id);
+        if (state.settlementEntryId() != null) {
+            return false;
+        }
+        events.append(state, new PaymentIntentEvent.Settled(settlementEntryId), truncatedNow());
+        return true;
     }
 
     /** The merchant of an intent, for callers that only have the id (the recovery worker). */

@@ -145,12 +145,12 @@ public class Refunds {
             throw PaymentException.invalidRequest("reason must be one of " + REASONS);
         }
 
-        // The reservation is the limit check's concurrency control: the versioned increment can
-        // only succeed while the intent's remaining amount still covers it, so two concurrent
-        // refunds serialize here and the retry of the loser re-reads the reduced remaining.
-        intents.reserveRefund(paymentIntentId, requested);
-
+        // The reservation is the limit check's concurrency control: of two concurrent refunds only
+        // one can add the payment's next event, and the retry of the other re-reads the reduced
+        // remaining amount.
         String refundId = ids.next("re");
+        intents.reserveRefund(intent, refundId, requested);
+
         Instant now = truncatedNow();
         dsl.insertInto(REFUNDS)
                 .columns(REFUNDS.ID, REFUNDS.MERCHANT_ID, REFUNDS.PAYMENT_INTENT_ID, REFUNDS.AMOUNT_MINOR,
@@ -215,14 +215,13 @@ public class Refunds {
                 Map.of("payment_intent_id", preparation.paymentIntentId(), "refund_id", preparation.refundId()));
         JournalEntry posted = posted(ledgers.forMerchant(preparation.merchant()).post(entry));
 
+        intents.recordRefundSucceeded(preparation.paymentIntentId(), preparation.refundId());
         dsl.update(REFUNDS)
                 .set(REFUNDS.PROCESSOR_REF, processorRef)
                 .set(REFUNDS.ENTRY_ID, posted.id().value())
                 .set(REFUNDS.STATUS, "succeeded")
                 .where(REFUNDS.ID.eq(preparation.refundId()))
                 .execute();
-
-        intents.recordRefundSucceeded(preparation.paymentIntentId());
 
         Refund refund = require(preparation.merchant(), preparation.refundId());
         publisher.publish(new DomainEvent("refund.succeeded", "refund", refund.id(), preparation.merchant(),
@@ -236,7 +235,7 @@ public class Refunds {
         }
         attempts.recordResolution(preparation.attemptId(), "declined", null, null, declineCode, latencyMs);
         // a declined refund never happened: take the reservation back so the amount is refundable again
-        intents.releaseRefundReservation(preparation.paymentIntentId(), preparation.amountMinor());
+        intents.releaseRefund(preparation.paymentIntentId(), preparation.refundId());
         dsl.update(REFUNDS)
                 .set(REFUNDS.STATUS, "failed")
                 .set(REFUNDS.FAILURE_CODE, declineCode)
