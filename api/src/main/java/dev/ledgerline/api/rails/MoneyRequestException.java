@@ -31,6 +31,12 @@ public final class MoneyRequestException extends RuntimeException {
                 "The money request is already " + status.wireName() + ".", status, null);
     }
 
+    public static MoneyRequestException noTransferIn(MoneyRequestStatus status) {
+        return new MoneyRequestException(Kind.INVALID_STATE_TRANSITION,
+                "Only an accepted money request has a transfer; this one is " + status.wireName() + ".", status,
+                null);
+    }
+
     public static MoneyRequestException notOnTheRailYet() {
         return new MoneyRequestException(Kind.INVALID_STATE_TRANSITION,
                 "The money request has not reached the bank rail yet.", MoneyRequestStatus.REQUESTED, null);
