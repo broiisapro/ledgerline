@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -13,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.common.MerchantId;
+import dev.ledgerline.api.iso20022.InterbankTransfer;
+import dev.ledgerline.api.iso20022.Pacs008;
 import dev.ledgerline.api.ledger.LedgerAccounts;
 import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.ledger.ProjectionConsistency;
@@ -24,6 +27,7 @@ import dev.ledgerline.api.support.AuthTestSupport;
 import dev.ledgerline.api.support.ContractValidation;
 import dev.ledgerline.core.Balances;
 import dev.ledgerline.core.CurrencyCode;
+import dev.ledgerline.core.Money;
 import dev.ledgerline.sim.FaultInjection;
 import dev.ledgerline.sim.rail.RailEngine;
 import java.nio.charset.StandardCharsets;
@@ -384,6 +388,31 @@ class MoneyRequestFlowIT extends PostgresIT {
     }
 
     @Test
+    void onlyAnAcceptedRequestIsExportedAsATransferAndOnlyToItsMerchant() throws Exception {
+        String id = createRequest();
+        export(id)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("invalid_state_transition"))
+                .andExpect(jsonPath("$.current_state").value("requested"));
+        engine().accept(railRef(id));
+        rail.followUp();
+
+        byte[] message = export(id)
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        InterbankTransfer transfer = Pacs008.read(message);
+        assertThat(transfer.endToEndId()).isEqualTo(id);
+        assertThat(transfer.transactionId()).isEqualTo(railRef(id));
+        assertThat(transfer.amount()).isEqualTo(Money.of(AMOUNT, CurrencyCode.CAD));
+        assertThat(transfer.creditor().account()).isEqualTo(merchantId());
+        assertThat(transfer.remittance()).contains("Invoice 7, päid");
+        merchant = AuthTestSupport.from(context).newMerchant();
+        export(id).andExpect(status().isNotFound());
+    }
+
+    @Test
     void theListIsNewestFirstWithAStatusFilterAndPages() throws Exception {
         String first = createRequest();
         String second = createRequest();
@@ -499,6 +528,11 @@ class MoneyRequestFlowIT extends PostgresIT {
         return mockMvc.perform(authorized(get("/v1/money_requests/" + id)))
                 .andExpect(status().isOk())
                 .andExpect(ContractValidation.valid());
+    }
+
+    private ResultActions export(String id) throws Exception {
+        return mockMvc.perform(authorized(get("/v1/money_requests/" + id + "/pacs008"))
+                .accept(MediaType.APPLICATION_XML));
     }
 
     private ResultActions list(String query) throws Exception {

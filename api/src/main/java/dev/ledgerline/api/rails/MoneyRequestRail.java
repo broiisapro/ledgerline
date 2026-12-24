@@ -6,6 +6,7 @@ import dev.ledgerline.api.rails.RailClient.RailRequest;
 import dev.ledgerline.api.rails.RailClient.RailStatus;
 import dev.ledgerline.api.rails.RailClient.State;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -112,6 +113,18 @@ public class MoneyRequestRail {
             last = Optional.empty();
         }
         return resolved;
+    }
+
+    /**
+     * Asks the rail about these requests now, skipping the ones that are already final.
+     *
+     * @throws RailClientException when the rail can't be reached
+     */
+    public void followUp(Collection<String> ids) {
+        for (MoneyRequest request : requests.openAmong(ids)) {
+            rail.lookup(request.railKey()).filter(standing -> isNews(request, standing))
+                    .ifPresent(standing -> requests.applyNow(request.id(), standing));
+        }
     }
 
     /** Most open requests are still open on the rail, and those need no transaction. */
