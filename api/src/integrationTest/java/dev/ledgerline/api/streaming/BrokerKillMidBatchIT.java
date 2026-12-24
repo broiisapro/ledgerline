@@ -39,6 +39,7 @@ import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -141,8 +142,8 @@ class BrokerKillMidBatchIT extends PostgresIT {
             return outcome;
         };
         OutboxProperties outbox = new OutboxProperties(OutboxMode.BOTH, new OutboxProperties.Relay(true, BATCH, 50));
-        BrokerRelayWorker worker = new BrokerRelayWorker(new BrokerRelay(dsl, dataSource, transactions, killing,
-                envelopes, clock, outbox, settings), outbox);
+        BrokerRelayWorker worker = new BrokerRelayWorker(List.of(new BrokerRelay(dsl, dataSource,
+                transactions, killing, envelopes, clock, outbox, settings)), outbox);
         worker.start();
         try {
             await("the broker's death", () -> rounds.get() >= KILL_AT_ROUND);
@@ -263,8 +264,27 @@ class BrokerKillMidBatchIT extends PostgresIT {
                     ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.bootstrapServers(),
                     ProducerConfig.LINGER_MS_CONFIG, 0,
                     ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, timeout / 2,
-                    ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeout),
+                    ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeout,
+                    // the client forgets the topic when the broker dies; with the default it would
+                    // hold a message back until the broker returns, and sometimes nothing got lost
+                    ProducerConfig.MAX_BLOCK_MS_CONFIG, 20),
                     new StringSerializer(), new ByteArraySerializer());
+            learnTheTopic();
+        }
+
+        /** With so little patience the first message would fail although the broker is well. */
+        private void learnTheTopic() {
+            long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+            while (true) {
+                try {
+                    producer.partitionsFor(Topics.PAYOUTS);
+                    return;
+                } catch (TimeoutException notYet) {
+                    if (System.nanoTime() > deadline) {
+                        throw notYet;
+                    }
+                }
+            }
         }
 
         @Override
