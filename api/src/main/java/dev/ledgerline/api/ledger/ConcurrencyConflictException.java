@@ -1,7 +1,7 @@
 package dev.ledgerline.api.ledger;
 
 /**
- * Raised when a ledger write lost an optimistic-concurrency race on the {@code account_balances}
+ * Raised when a ledger write lost a concurrency race on the {@code account_balances}
  * projection: a touched account's {@code version} changed between the lock-free read and the
  * conditional update, or PostgreSQL reported a serialization failure ({@code 40001}) or a deadlock
  * ({@code 40P01}).
