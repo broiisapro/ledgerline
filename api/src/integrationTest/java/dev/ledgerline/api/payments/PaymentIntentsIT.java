@@ -222,7 +222,8 @@ class PaymentIntentsIT extends PostgresIT {
 
         assertEquals(PiState.SUCCEEDED, succeeded.state());
         var events = dsl.selectFrom(OUTBOX_EVENTS)
-                .where(OUTBOX_EVENTS.AGGREGATE_ID.eq(created.id()))
+                .where(OUTBOX_EVENTS.AGGREGATE_ID.eq(created.id())
+                        .and(OUTBOX_EVENTS.AGGREGATE_TYPE.eq("payment_intent")))
                 .fetch();
         assertEquals(1, events.size(),
                 "confirm has no contract event type; succeed publishes payment_intent.succeeded: " + events);

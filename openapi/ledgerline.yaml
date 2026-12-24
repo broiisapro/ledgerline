@@ -1192,8 +1192,6 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/read_models/status:
     get:
       operationId: getReadModelStatus
@@ -1227,8 +1225,6 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/fx/quotes:
     post:
       operationId: createFxQuote
@@ -2468,8 +2464,6 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
     get:
@@ -2521,8 +2515,6 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/money_requests/{id}:
     get:
       operationId: getMoneyRequest
@@ -2565,8 +2557,6 @@ paths:
           $ref: '#/components/responses/NotFound404'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/money_requests/{id}/cancel:
     post:
       operationId: cancelMoneyRequest
@@ -2622,8 +2612,6 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
         '503':
           $ref: '#/components/responses/ServiceUnavailable503'
   /v1/money_requests/{id}/pacs008:
@@ -3169,8 +3157,6 @@ paths:
           $ref: '#/components/responses/Unauthorized401'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/risk/backtest:
     post:
       operationId: runRiskBacktest
@@ -3237,8 +3223,6 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity422'
         '429':
           $ref: '#/components/responses/RateLimited429'
-        '501':
-          $ref: '#/components/responses/NotImplemented501'
   /v1/reconciliation/runs:
     post:
       operationId: createReconciliationRun
@@ -4627,6 +4611,7 @@ components:
         - quote_expired
         - idempotency_key_reused
         - concurrency_conflict
+        - rail_unavailable
         - rate_limited
       example: unbalanced_entry
     AccountId:

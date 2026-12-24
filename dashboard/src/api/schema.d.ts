@@ -1239,7 +1239,7 @@ export interface components {
          * @example unbalanced_entry
          * @enum {string}
          */
-        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "method_not_allowed" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict" | "rate_limited";
+        ProblemCode: "invalid_request" | "idempotency_key_required" | "unknown_api_version" | "test_mode_only" | "unauthenticated" | "invalid_credentials" | "csrf_token_invalid" | "not_found" | "method_not_allowed" | "not_implemented" | "invalid_state_transition" | "already_reversed" | "quote_used" | "idempotency_request_in_progress" | "unbalanced_entry" | "currency_mismatch" | "zero_amount" | "unknown_account" | "insufficient_funds" | "refund_exceeds_captured" | "quote_expired" | "idempotency_key_reused" | "concurrency_conflict" | "rail_unavailable" | "rate_limited";
         /**
          * @description Prefixed, time-ordered account id.
          * @example acct_h1wb7znbys5bbagmw80mb05qmr
@@ -3873,7 +3873,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     getReadModelStatus: {
@@ -3902,7 +3901,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     listFxQuotes: {
@@ -4801,7 +4799,6 @@ export interface operations {
             400: components["responses"]["BadRequest400"];
             401: components["responses"]["Unauthorized401"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     createMoneyRequest: {
@@ -4849,7 +4846,6 @@ export interface operations {
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -4883,7 +4879,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     cancelMoneyRequest: {
@@ -4931,7 +4926,6 @@ export interface operations {
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -5372,7 +5366,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized401"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     runRiskBacktest: {
@@ -5420,7 +5413,6 @@ export interface operations {
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     listReconciliationRuns: {
