@@ -79,7 +79,7 @@ class ApiKeysIT extends PostgresIT {
                 .andExpect(ContractValidation.valid());
 
         // the plaintext is only ever in the create response, but it does authenticate
-        mockMvc.perform(get("/v1/money_requests").header(HttpHeaders.AUTHORIZATION, "Bearer " + secret))
+        mockMvc.perform(get("/v1/no_such_resource").header(HttpHeaders.AUTHORIZATION, "Bearer " + secret))
                 .andExpect(status().isNotImplemented());
     }
 
@@ -99,9 +99,9 @@ class ApiKeysIT extends PostgresIT {
         String newSecret = JsonPath.read(rolled.getResponse().getContentAsString(), "$.secret");
         assertNotEquals(key.secret(), newSecret, "roll must mint a new secret");
 
-        mockMvc.perform(get("/v1/money_requests").header(HttpHeaders.AUTHORIZATION, "Bearer " + key.secret()))
+        mockMvc.perform(get("/v1/no_such_resource").header(HttpHeaders.AUTHORIZATION, "Bearer " + key.secret()))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/v1/money_requests").header(HttpHeaders.AUTHORIZATION, "Bearer " + newSecret))
+        mockMvc.perform(get("/v1/no_such_resource").header(HttpHeaders.AUTHORIZATION, "Bearer " + newSecret))
                 .andExpect(status().isNotImplemented());
     }
 
@@ -117,7 +117,7 @@ class ApiKeysIT extends PostgresIT {
                 .andExpect(jsonPath("$.secret").doesNotExist())
                 .andExpect(ContractValidation.valid());
 
-        mockMvc.perform(get("/v1/money_requests").header(HttpHeaders.AUTHORIZATION, "Bearer " + key.secret()))
+        mockMvc.perform(get("/v1/no_such_resource").header(HttpHeaders.AUTHORIZATION, "Bearer " + key.secret()))
                 .andExpect(status().isUnauthorized());
     }
 
