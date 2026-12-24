@@ -11,7 +11,10 @@ public final class Topics {
     public static final String PAYMENTS = "ledgerline.payments.v1";
     public static final String PAYOUTS = "ledgerline.payouts.v1";
 
-    static final List<String> ALL = List.of(PAYMENTS, PAYOUTS);
+    /** Journal entries. They don't come from the outbox, so no aggregate type leads here. */
+    public static final String LEDGER = "ledgerline.ledger.v1";
+
+    static final List<String> ALL = List.of(PAYMENTS, PAYOUTS, LEDGER);
 
     private static final Map<String, String> BY_AGGREGATE_TYPE = Map.of(
             "payment_intent", PAYMENTS,
