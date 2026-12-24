@@ -4,8 +4,8 @@
 # seeded database is a no-op.
 #
 # Passwords and ports come from .env (see .env.example). Every image is pinned by tag *and* index
-# digest, and every image is linux/arm64-capable (decision S10). Host ports are overridable
-# through LEDGERLINE_*_PORT so several stacks (agents, CI runs) coexist on one machine, and CI
+# digest, and every image is linux/arm64-capable. Host ports are overridable
+# through LEDGERLINE_*_PORT so several stacks coexist on one machine, and CI
 # always picks its own compose project name (`docker compose -p ll-${GITHUB_RUN_ID}-${GITHUB_JOB}`).
 name: ledgerline
 
@@ -30,9 +30,9 @@ services:
       timeout: 3s
       retries: 30
       start_period: 5s
-    # Several agents, the CI runner and Docker share this machine (PRD section 8).
+    # Limits keep the whole stack small enough to run beside a build on a laptop.
     # FR-1.28 (issue #191): under the 64-user profile every transfer commits the idempotency claim
-    # and the business transaction, and the Wave 4 audit measured Postgres pinned at 100% of this
+    # and the business transaction, and an earlier run measured Postgres pinned at 100% of this
     # one-core quota while the api waited on it. The database is the bottleneck, not the api: a
     # second core lets the concurrent backends run their statements in parallel. Memory stays 512m
     # because the seeded database is 18 MB against 128 MB shared_buffers, and the default 100
@@ -45,7 +45,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.sim
-    image: ledgerline-processor-sim:local
+    image: ${COMPOSE_PROJECT_NAME}-processor-sim:local
     environment:
       PROCESSOR_SIM_PORT: "8081"
       PROCESSOR_SIM_SEED: ${PROCESSOR_SIM_SEED:-20261017}
@@ -61,15 +61,42 @@ services:
     cpus: 1
     restart: unless-stopped
 
+  # The Kafka-compatible broker, only with `docker compose --profile streaming up`. One node with a
+  # small fixed memory budget; the data lives in the container, because every topic can be rebuilt
+  # from the database. Other containers reach it as redpanda:9092, the host as localhost on
+  # LEDGERLINE_KAFKA_PORT.
+  redpanda:
+    profiles: [streaming]
+    image: redpandadata/redpanda:v26.2.8@sha256:4c1941bf2ed85373bca4fc1a290b0462738e0ef2369c018ef006e56461f77f5d
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${LEDGERLINE_KAFKA_PORT:-19092}
+    ports:
+      - "${LEDGERLINE_KAFKA_PORT:-19092}:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -Eq 'Healthy:.+true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    mem_limit: 768m
+    cpus: 1
+    restart: unless-stopped
+
   api:
     build:
       context: .
       dockerfile: docker/Dockerfile.api
-    image: ledgerline-api:local
+    image: ${COMPOSE_PROJECT_NAME}-api:local
     # The Playwright webhook receiver (dashboard/e2e/receiver.ts) listens on the host and the api
     # has to reach it from inside the container. Docker Desktop resolves host.docker.internal on
-    # its own; native Linux Docker does not, so the name is mapped to the bridge gateway here
-    # (decision K56). `host-gateway` is a Docker feature, not a Docker Desktop one, and Desktop
+    # its own; native Linux Docker does not, so the name is mapped to the bridge gateway here.
+    # `host-gateway` is a Docker feature, not a Docker Desktop one, and Desktop
     # accepts it too.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -87,20 +114,20 @@ services:
       LEDGERLINE_DB_APP_PASSWORD: ${LEDGERLINE_DB_APP_PASSWORD:-ledgerline_app}
       LEDGERLINE_DB_OWNER_USER: ledgerline_owner
       LEDGERLINE_DB_OWNER_PASSWORD: ${LEDGERLINE_DB_OWNER_PASSWORD:-ledgerline_owner}
-      # HTTP mode against the simulator service (decision K17); the events feed and the demo
+      # HTTP mode against the simulator service; the events feed and the demo
       # clock controls are what make the two clocks move together (FR-1.29).
       LEDGERLINE_PROCESSOR_MODE: http
       PROCESSOR_SIM_BASE_URL: http://processor-sim:8081
       # The simulator console and /sim-control/* exist in demo mode only (FR-1.29).
       LEDGERLINE_DEMO_MODE: ${LEDGERLINE_DEMO_MODE:-true}
-      # Clock advances also move the reference sink's signature-verification clock (decision K45);
+      # Clock advances also move the reference sink's signature-verification clock;
       # the sink is optional, so a failed call is logged and never fails the advance.
       LEDGERLINE_DEMO_WEBHOOK_SINK_URL: http://webhook-sink:8090
       # Local development fallbacks; non-local runs set real values (see .env.example).
       LEDGERLINE_SECRETS_KEY: ${LEDGERLINE_SECRETS_KEY:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
       LEDGERLINE_API_KEY_PEPPER: ${LEDGERLINE_API_KEY_PEPPER:-local-development-pepper}
       LEDGERLINE_SECURE_COOKIES: ${LEDGERLINE_SECURE_COOKIES:-false}
-      # The compose webhook-sink is plain HTTP on the compose network (decision K23).
+      # The compose webhook-sink is plain HTTP on the compose network.
       LEDGERLINE_WEBHOOKS_ALLOW_INSECURE_URLS: "true"
       # The seed, smoke and Playwright mutate far more than the hosted demo's 10 requests per
       # minute; the local stack is not the public demo. The per-IP limiter stays for a real
@@ -114,6 +141,23 @@ services:
       # was 90-100% busy at 64 users and queued 22-46 ms per acquisition. 24 halves that wait and
       # keeps the database fed without changing its share of the machine.
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "24"
+      # Optional features. Every value here is the default, so the stack needs none of them set; a
+      # setting has no effect until the API version in use reads it.
+      #   read models   on | off: serve lists and reports from tables fed by the broker
+      #   outbox mode   webhooks | broker | both: where committed events are sent
+      #   concurrency   optimistic | serializable | pessimistic: how transfers lock balances
+      #   rate limit    requests per second and burst for one API key
+      #   risk          on | off, and the rules file (a Spring resource location)
+      #   rail mode     embedded | http: where the simulated bank rail runs, like the processor
+      LEDGERLINE_READ_MODELS: ${LEDGERLINE_READ_MODELS:-off}
+      LEDGERLINE_OUTBOX_MODE: ${LEDGERLINE_OUTBOX_MODE:-webhooks}
+      LEDGERLINE_KAFKA_BOOTSTRAP: ${LEDGERLINE_KAFKA_BOOTSTRAP:-redpanda:9092}
+      LEDGERLINE_CONCURRENCY: ${LEDGERLINE_CONCURRENCY:-optimistic}
+      LEDGERLINE_RATELIMIT_PER_SECOND: ${LEDGERLINE_RATELIMIT_PER_SECOND:-100}
+      LEDGERLINE_RATELIMIT_BURST: ${LEDGERLINE_RATELIMIT_BURST:-200}
+      LEDGERLINE_RISK_ENABLED: ${LEDGERLINE_RISK_ENABLED:-on}
+      LEDGERLINE_RISK_RULES: ${LEDGERLINE_RISK_RULES:-classpath:risk/rules.yaml}
+      LEDGERLINE_RAIL_MODE: ${LEDGERLINE_RAIL_MODE:-http}
     ports:
       - "${LEDGERLINE_API_PORT:-8080}:8080"
     # FR-1.28 tail (issue #191): the image's ENTRYPOINT selects SerialGC, which produced 0.36-0.96 s
@@ -149,7 +193,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.webhook-sink
-    image: ledgerline-webhook-sink:local
+    image: ${COMPOSE_PROJECT_NAME}-webhook-sink:local
     environment:
       WEBHOOK_SINK_PORT: "8090"
       # Must match the registered endpoint's whsec_ value to verify deliveries. The default is the
@@ -167,14 +211,14 @@ services:
     cpus: "0.5"
     restart: unless-stopped
 
-  # The one-command demo's data (FR-1.31, PRD section 6). It runs the same API image with the seed
+  # The one-command demo's data (FR-1.31). It runs the same API image with the seed
   # entry point, uses MerchantProvisioner for the merchant and drives everything else through the
   # public HTTP API of the running stack. Its own context serves nothing (SERVER_PORT=0) and every
   # background worker is off, so the running API remains the only writer of deliveries and events.
   # `docker compose run --rm seed` reruns the seed; on a seeded database it detects the demo
   # merchant and exits 0.
   seed:
-    image: ledgerline-api:local
+    image: ${COMPOSE_PROJECT_NAME}-api:local
     depends_on:
       postgres:
         condition: service_healthy

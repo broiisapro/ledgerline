@@ -1,46 +1,47 @@
 name: ci
 
-# Pull-request pipeline. CI runs on one single-core self-hosted runner (decision K27), one job at
-# a time, so every job first asks the `changes` job whether its area was touched at all: a job
-# whose area did not change is *skipped*, and a skipped job concludes successfully, which keeps
-# the required checks (`java`, `attribution`, `openapi`, `dashboard`) reporting so a PR that
-# contains no code change stays mergeable.
+# Runs on every pull request that is open and ready for review, and on every push to main. A draft
+# starts nothing until it is marked ready.
 #
-# Path filters (the first job computes them from `git diff --name-only origin/$BASE...HEAD`, no
-# third-party action). When in doubt a job runs: the filters are deliberately generous.
+# On a pull request the `changes` job works out which areas were touched, and a job whose area did
+# not change is skipped. A push to main runs every job, so a problem that only shows up once two
+# pull requests are combined is still noticed. `required` is the one check to look at: it passes
+# only when every other job passed, or was skipped because its files did not change.
+#
+# Path filters (`git diff --name-only`, no third-party action; when in doubt a job runs):
 #   java      build-logic/, gradle/, any *.gradle.kts or *.lockfile, gradle.properties,
 #             ledger-core/, db/, api/, processor-sim/, loadtest/, openapi/, docker/
 #             (the roles script the integration tests mount), .github/
-#   dashboard dashboard/, tools/, package.json, pnpm-*, openapi/, .github/
-#   openapi   openapi/, dashboard/src/api/, dashboard/src/mocks/, db/, build-logic/,
-#             redocly.yaml, .github/ (its jOOQ drift step only when db/ or build-logic/ changed)
-#   attribution always runs.
-#   secrets   always runs (no path filter); it scans the PR's commits with gitleaks.
-#
-# Single-core settings (K27): JAVA_TOOL_OPTIONS caps the JVM, Gradle runs with one worker,
-# Vitest with one worker (the CI worker setting in each package's config), and Testcontainers
-# Postgres starts with one CPU and a `ledgerline.ci.run=${GITHUB_RUN_ID}` label when the
-# workflow environment provides it.
+#   dashboard dashboard/, tools/, scripts/smoke/, package.json, pnpm-*, openapi/, .github/
+#   openapi   openapi/, dashboard/src/api/, the generated mocks, db/, build-logic/, redocly.yaml,
+#             .github/ (its jOOQ drift step only when db/ or build-logic/ changed)
+#   e2e       always runs, but starts the stack only for docker/, compose.yaml, dashboard/e2e/,
+#             .github/ or the `run-e2e` label
+#   attribution and secrets have no filter; they scan the commits being added.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
 
+# A newer push to a pull request replaces its running checks. Every commit on main keeps its own.
 concurrency:
-  group: ci-${{ github.head_ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1
-  LEDGERLINE_CI_CPUS: "1"
+  # The commit or branch the new commits are compared with.
+  BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref) }}
 
 jobs:
   changes:
     name: changes
-    runs-on: [self-hosted, macOS, ARM64]
+    if: github.event_name == 'push' || (github.event.pull_request.state == 'open' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       java: ${{ steps.filter.outputs.java }}
@@ -55,22 +56,25 @@ jobs:
       - name: Detect the changed areas
         id: filter
         shell: bash
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            echo "push to main: every job runs"
+            printf '%s=true\n' java dashboard openapi jooq >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          changed="$(git diff --name-only "${BASE}...HEAD")"
           echo "changed files:"; printf '%s\n' "${changed}"
 
           matches() {
             # $1 = extended regexp over the changed paths
-            printf '%s\n' "${changed}" | grep -Eq "$1"
+            grep -Eq "$1" <<< "${changed}"
           }
 
           if matches '^(build-logic|gradle|ledger-core|db|api|processor-sim|loadtest|openapi|docker)/|\.gradle\.kts$|\.lockfile$|^gradle\.properties$|^\.github/'; then
             java=true
           else java=false; fi
-          if matches '^(dashboard|tools)/|^package\.json$|^pnpm-|^openapi/|^\.github/'; then
+          if matches '^(dashboard|tools|scripts/smoke)/|^package\.json$|^pnpm-|^openapi/|^\.github/'; then
             dashboard=true
           else dashboard=false; fi
           if matches '^(openapi|build-logic)/|^dashboard/src/(api|mocks)/|^db/|^redocly\.yaml$|^\.github/'; then
@@ -87,36 +91,28 @@ jobs:
   java:
     name: java
     needs: changes
-    # Skip only when the filter says so; if `changes` itself failed, run (a skipped job would
-    # count as success for the required check).
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
-    runs-on: [self-hosted, macOS, ARM64]
-    # K33: a full check on the one single-core runner shared with five agents can stretch far beyond
-    # its quiet wall time; the timeout only stops a hang.
+    # Skip only when the filter says so. If `changes` itself failed, run anyway.
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && (needs.changes.result != 'success' || needs.changes.outputs.java == 'true') }}
+    runs-on: ubuntu-latest
+    # A full check on a hosted runner is well inside this; the timeout only stops a hang.
     timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: Install Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
       - name: Build and test
-        run: ./gradlew check --no-daemon --max-workers=1
-      - name: Remove containers left behind by this run
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Only containers this run started carry the run label (Testcontainers sets it from
-          # GITHUB_RUN_ID); every other container on the shared Docker daemon belongs to another
-          # agent or job and must survive.
-          docker ps -aq --filter "label=ledgerline.ci.run=${GITHUB_RUN_ID}" > "${RUNNER_TEMP}/ledgerline-containers.txt" || true
-          while read -r container; do
-            if [ -n "${container}" ]; then
-              docker rm -f "${container}" >/dev/null
-            fi
-          done < "${RUNNER_TEMP}/ledgerline-containers.txt"
+        # Downloaded dependencies are cached, test results are not: every run executes every test.
+        run: ./gradlew check --no-daemon --no-build-cache
 
   attribution:
     name: attribution
-    runs-on: [self-hosted, macOS, ARM64]
+    if: github.event_name == 'push' || (github.event.pull_request.state == 'open' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check out the full history
@@ -126,7 +122,6 @@ jobs:
       - name: Scan commits, PR title and PR body
         shell: bash
         env:
-          BASE_REF: ${{ github.base_ref }}
           DENYLIST: ${{ vars.ATTRIBUTION_DENYLIST }}
           EXPECTED_AUTHOR_EMAIL: ${{ vars.EXPECTED_AUTHOR_EMAIL }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -159,7 +154,7 @@ jobs:
             fi
           }
 
-          for sha in $(git rev-list --no-merges "origin/${BASE_REF}..HEAD"); do
+          for sha in $(git rev-list --no-merges "${BASE}..HEAD"); do
             check "commit ${sha} message" "$(git show -s --format=%B "${sha}")"
             author="$(git show -s --format=%ae "${sha}")"
             committer="$(git show -s --format=%ce "${sha}")"
@@ -184,58 +179,80 @@ jobs:
           fi
           echo "attribution scan passed"
 
-  # Secret scanning (PRD section 7, decision K52). gitleaks runs on every PR over the commits the
-  # PR adds, with the repository's .gitleaks.toml. The version is pinned: the runner installs the
-  # Homebrew formula once (decision K51), and a formula update must not silently change what the
-  # gate scans for. The full-history scan (`--log-opts="--all"`) is part of the definition of done
-  # and stays clean; this job is the per-PR version of it.
+  # Secret scanning. gitleaks runs over the commits being added, with the repository's
+  # .gitleaks.toml. The release binary is pinned and checked against its published SHA-256, so an
+  # update can never silently change what is scanned for. The full-history scan
+  # (`gitleaks detect --source . --log-opts="--all"`) is a release step.
   secrets:
     name: secrets
-    runs-on: [self-hosted, macOS, ARM64]
+    if: github.event_name == 'push' || (github.event.pull_request.state == 'open' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Check out with the base branch history
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Scan the PR's commits with gitleaks
+      - name: Install the pinned gitleaks binary
         shell: bash
         env:
-          BASE_REF: ${{ github.base_ref }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
         run: |
           set -euo pipefail
-          if ! command -v gitleaks >/dev/null 2>&1; then
-            echo "gitleaks is not installed on the runner (brew install gitleaks)" >&2
-            exit 1
-          fi
+          case "$(uname -m)" in
+            x86_64)
+              asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+              expected="${GITLEAKS_SHA256_X64}"
+              ;;
+            aarch64|arm64)
+              asset="gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
+              expected="${GITLEAKS_SHA256_ARM64}"
+              ;;
+            *)
+              echo "unsupported architecture $(uname -m) for the gitleaks binary" >&2
+              exit 1
+              ;;
+          esac
+          archive="${RUNNER_TEMP}/${asset}"
+          curl -fsSL -o "${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${asset}"
+          printf '%s  %s\n' "${expected}" "${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${RUNNER_TEMP}" gitleaks
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+      - name: Scan the new commits with gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
           installed="$(gitleaks version)"
           if [ "${installed}" != "8.30.1" ]; then
-            echo "gitleaks ${installed} is installed; this job pins 8.30.1 (brew install gitleaks)" >&2
+            echo "gitleaks ${installed} is installed; this job pins 8.30.1" >&2
             exit 1
           fi
-          # The range is the commits the PR adds, not the whole history: a leak that predates the
-          # branch is caught by the full-history scan in the definition of done, while every new
-          # commit is checked here before it can merge. Findings are redacted in the log.
-          gitleaks detect --source . --log-opts="origin/${BASE_REF}..HEAD" --redact --verbose
+          # Only the commits being added, not the whole history. Findings are redacted in the log.
+          gitleaks detect --source . --log-opts="${BASE}..HEAD" --redact --verbose
 
   openapi:
     name: openapi
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.openapi == 'true') }}
-    runs-on: [self-hosted, macOS, ARM64]
-    # pnpm plus (when db/ or build-logic/ changed) the jOOQ codegen, which starts a container;
-    # the quiet-machine time is minutes, this only stops a hang.
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && (needs.changes.result != 'success' || needs.changes.outputs.openapi == 'true') }}
+    runs-on: ubuntu-latest
+    # pnpm plus (when db/ or build-logic/ changed) the jOOQ codegen, which starts a container.
     timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: Install the project's Node version
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm from packageManager
+        run: corepack enable
       - name: Lint the contract and check the generated types and mocks for drift
         shell: bash
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
-          corepack enable
           pnpm install --frozen-lockfile
           pnpm openapi:lint
           pnpm openapi:types
@@ -245,12 +262,19 @@ jobs:
             dashboard/src/api/enums.generated.ts \
             dashboard/src/api/currency-exponents.generated.ts \
             dashboard/src/mocks/handlers.generated.ts
+      - name: Install Java
+        if: needs.changes.outputs.jooq == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
       - name: Regenerate the jOOQ classes and fail on drift
         if: needs.changes.outputs.jooq == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew :db:jooqCodegen --no-daemon --max-workers=1
+          ./gradlew :db:jooqCodegen --no-daemon
           if [ -n "$(git status --porcelain db/)" ]; then
             echo "db/ changed after :db:jooqCodegen; commit the regenerated classes" >&2
             git status --porcelain db/
@@ -260,33 +284,36 @@ jobs:
   dashboard:
     name: dashboard
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.dashboard == 'true') }}
-    runs-on: [self-hosted, macOS, ARM64]
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && (needs.changes.result != 'success' || needs.changes.outputs.dashboard == 'true') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
+      - name: Install the project's Node version
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm from packageManager
+        run: corepack enable
       - name: Lint, typecheck, test and build the workspace
         shell: bash
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
-          corepack enable
           pnpm install --frozen-lockfile
           pnpm -r lint
           pnpm -r typecheck
           pnpm -r test
+          pnpm test:smoke
           pnpm -r build
 
-  # End-to-end tests against the compose stack (Epic 08, #102). The stack is heavy and CI runs on
-  # one single-core runner (decision K27), so the job starts only when the PR has the `run-e2e`
-  # label or touched docker/, compose.yaml, dashboard/e2e/ or .github/; otherwise every heavy step
-  # is skipped and the job concludes successfully. It is not a required check yet (H1): the `e2e`
-  # name is added to the ruleset only after it has reported on a later PR.
+  # End-to-end tests against the compose stack. The stack takes minutes to build, so on a pull
+  # request it starts only with the `run-e2e` label or a change to docker/, compose.yaml,
+  # dashboard/e2e/ or .github/; otherwise the heavy steps are skipped and the job passes.
   e2e:
     name: e2e
-    runs-on: [self-hosted, macOS, ARM64]
+    if: github.event_name == 'push' || (github.event.pull_request.state == 'open' && !github.event.pull_request.draft)
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       # The compose seed uses this for the demo login; Playwright signs in with the same value.
@@ -302,15 +329,14 @@ jobs:
         shell: bash
         env:
           RUN_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
-          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
-          if [ "${RUN_LABEL}" = "true" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] || [ "${RUN_LABEL}" = "true" ]; then
             echo "run=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          if printf '%s\n' "${changed}" | grep -qE '^(docker/|compose\.yaml|dashboard/e2e/|\.github/)'; then
+          changed="$(git diff --name-only "${BASE}...HEAD")"
+          if grep -qE '^(docker/|compose\.yaml|dashboard/e2e/|\.github/)' <<< "${changed}"; then
             echo "run=true" >> "${GITHUB_OUTPUT}"
           else
             echo "run=false" >> "${GITHUB_OUTPUT}"
@@ -319,9 +345,7 @@ jobs:
       - name: Copy the fresh-clone environment
         if: steps.scope.outputs.run == 'true'
         shell: bash
-        # The definition of done is `cp .env.example .env && docker compose up -d --build --wait`
-        # (decision K46). Copying the template here exercises exactly that path, so a default that
-        # breaks the local stack (demo mode off, for one) fails this job instead of going unnoticed.
+        # The same first step as in the README, so a default that breaks the local stack fails here.
         run: cp .env.example .env
       - name: Start the compose stack
         if: steps.scope.outputs.run == 'true'
@@ -330,7 +354,7 @@ jobs:
           PROJECT: ll-${{ github.run_id }}-${{ github.job }}
         run: |
           set -euo pipefail
-          base=$(( 20000 + (${GITHUB_RUN_ID} % 20000) ))
+          base=$(( 20000 + (GITHUB_RUN_ID % 10000) ))
           export LEDGERLINE_DB_PORT=$(( base + 1 ))
           export LEDGERLINE_API_PORT="${base}"
           export LEDGERLINE_SIM_PORT=$(( base + 2 ))
@@ -340,13 +364,23 @@ jobs:
           # raises the demo rate limit for the local stack (issue #126), so the suite is not
           # throttled from the Docker gateway.
           docker compose -p "${PROJECT}" up -d --build --wait
-          echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}" >> "${GITHUB_ENV}"
-          echo "LEDGERLINE_E2E_SINK_URL=http://localhost:$(( base + 3 ))" >> "${GITHUB_ENV}"
-          # the smoke's `docker compose run seed` reads the same overrides
-          echo "LEDGERLINE_DB_PORT=${LEDGERLINE_DB_PORT}" >> "${GITHUB_ENV}"
-          echo "LEDGERLINE_API_PORT=${LEDGERLINE_API_PORT}" >> "${GITHUB_ENV}"
-          echo "LEDGERLINE_SIM_PORT=${LEDGERLINE_SIM_PORT}" >> "${GITHUB_ENV}"
-          echo "LEDGERLINE_WEBHOOK_SINK_PORT=${LEDGERLINE_WEBHOOK_SINK_PORT}" >> "${GITHUB_ENV}"
+          {
+            echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}"
+            echo "LEDGERLINE_E2E_SINK_URL=http://localhost:$(( base + 3 ))"
+            # the smoke's `docker compose run seed` reads the same overrides
+            echo "LEDGERLINE_DB_PORT=${LEDGERLINE_DB_PORT}"
+            echo "LEDGERLINE_API_PORT=${LEDGERLINE_API_PORT}"
+            echo "LEDGERLINE_SIM_PORT=${LEDGERLINE_SIM_PORT}"
+            echo "LEDGERLINE_WEBHOOK_SINK_PORT=${LEDGERLINE_WEBHOOK_SINK_PORT}"
+          } >> "${GITHUB_ENV}"
+      - name: Install the project's Node version
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm from packageManager
+        if: steps.scope.outputs.run == 'true'
+        run: corepack enable
       - name: Run the smoke check
         if: steps.scope.outputs.run == 'true'
         shell: bash
@@ -356,9 +390,8 @@ jobs:
           LEDGERLINE_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
           ./scripts/smoke.sh
+          LEDGERLINE_SMOKE_MODES=scripts/smoke/test/modes ./scripts/smoke.sh --example
           ./scripts/smoke.sh --inject-breaks
       - name: Run Playwright against the stack
         if: steps.scope.outputs.run == 'true'
@@ -367,11 +400,8 @@ jobs:
           LEDGERLINE_E2E_COMPOSE_PROJECT: ll-${{ github.run_id }}-${{ github.job }}
         run: |
           set -euo pipefail
-          eval "$(fnm env)"
-          fnm use
-          corepack enable
           pnpm install --frozen-lockfile
-          pnpm -C dashboard exec playwright install chromium
+          pnpm -C dashboard exec playwright install --with-deps chromium
           pnpm -C dashboard test:e2e
       - name: Tear the compose stack down
         if: always() && steps.scope.outputs.run == 'true'
@@ -379,3 +409,33 @@ jobs:
         env:
           PROJECT: ll-${{ github.run_id }}-${{ github.job }}
         run: docker compose -p "${PROJECT}" down -v --remove-orphans || true
+
+  # The one check a merge depends on. A skipped job counts as passing on GitHub, so this job looks
+  # at each result itself: a job may be skipped only when `changes` succeeded and said that the
+  # job's files did not change. It runs even after a failure or a cancellation, and then fails.
+  required:
+    name: required
+    needs: [changes, java, attribution, secrets, openapi, dashboard, e2e]
+    if: always() && (github.event_name == 'push' || (github.event.pull_request.state == 'open' && !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the result of every other job
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r '
+            .changes as $changes
+            | to_entries[]
+            | (.value.result == "success"
+               or (.value.result == "skipped"
+                   and $changes.result == "success"
+                   and $changes.outputs[.key] == "false")) as $ok
+            | "\(if $ok then "ok  " else "FAIL" end) \(.key): \(.value.result)"
+          ' <<< "${NEEDS}" | tee results.txt
+          if grep -q '^FAIL' results.txt; then
+            echo "at least one job did not pass" >&2
+            exit 1
+          fi

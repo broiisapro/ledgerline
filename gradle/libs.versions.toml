@@ -1,10 +1,10 @@
 # Ledgerline version catalog: every dependency version used by the build lives here.
 #
 # Versions of jOOQ, Flyway, JUnit, Testcontainers, Jackson 3, Spring Security,
-# Micrometer and Awaitility are managed by the Spring Boot BOM
+# Micrometer, Awaitility and kafka-clients are managed by the Spring Boot BOM
 # (org.springframework.boot:spring-boot-dependencies) and are deliberately not
 # pinned a second time in this file, so they can never diverge from the BOM.
-# Testcontainers is additionally pinned via its own BOM (decision S6).
+# Testcontainers is additionally pinned via its own BOM.
 
 [versions]
 spring-boot = "4.1.1"
@@ -47,6 +47,9 @@ flyway-core = { module = "org.flywaydb:flyway-core" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 postgresql = { module = "org.postgresql:postgresql" }
 
+# --- streaming ---
+kafka-clients = { module = "org.apache.kafka:kafka-clients" }
+
 # --- serialization (Jackson 3 keeps com.fasterxml.jackson.annotation) ---
 jackson-databind = { module = "tools.jackson.core:jackson-databind" }
 
@@ -56,6 +59,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version.ref = "testcontainers" }
 testcontainers = { module = "org.testcontainers:testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-redpanda = { module = "org.testcontainers:testcontainers-redpanda" }
 testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 jetcheck = { module = "org.jetbrains:jetCheck", version.ref = "jetcheck" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
@@ -81,5 +85,5 @@ ll-java = { id = "ll.java" }
 ll-spring-app = { id = "ll.spring-app" }
 ll-integration-test = { id = "ll.integration-test" }
 ll-property-test = { id = "ll.property-test" }
-# Applied by the loadtest module in Epic 06 (decision K7).
+# Applied by the loadtest module in Epic 06.
 gatling = { id = "io.gatling.gradle", version.ref = "gatling" }

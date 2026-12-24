@@ -1,14 +1,14 @@
 name: load
 
-# FR-1.28: the Gatling transfer load test against the composed, seeded stack (decision K27's
-# single-core runner: this is dispatch-only and never runs on pull requests). The published
-# numbers come from an idle-machine run of this workflow; the orchestrator records them.
+# The Gatling transfer load test against a freshly built and seeded stack. It runs only on demand.
+# A run here checks that the load test works; the published numbers come from an idle machine whose
+# details are recorded next to them.
 
 on:
   workflow_dispatch:
     inputs:
       duration:
-        description: "full (FR-1.28: 30 s warm-up + 120 s at 64 users) or short (20 s smoke)"
+        description: "full (30 s warm-up + 120 s at 64 users) or short (20 s smoke)"
         type: choice
         options: [full, short]
         default: full
@@ -21,8 +21,6 @@ permissions:
   contents: read
 
 env:
-  # The load stack runs beside the developer's own stack: a dedicated project name, and host
-  # ports away from the compose defaults (tests themselves never bind fixed ports, decision G8).
   COMPOSE_PROJECT_NAME: ll-load-${{ github.run_id }}
   LEDGERLINE_API_PORT: "18080"
   LEDGERLINE_SIM_PORT: "18081"
@@ -33,7 +31,7 @@ env:
 jobs:
   load:
     name: load
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Check out
@@ -66,12 +64,20 @@ jobs:
           echo "::add-mask::$(cat "${key_file}")"
           echo "LEDGERLINE_LOAD_API_KEY=$(cat "${key_file}")" >> "${GITHUB_ENV}"
 
+      - name: Install Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
       - name: Run Gatling
         shell: bash
+        env:
+          DURATION: ${{ inputs.duration }}
         run: |
           set -euo pipefail
           ./gradlew :loadtest:gatlingRun --simulation=dev.ledgerline.load.TransferSimulation \
-            "-Dledgerline.load.duration=${{ inputs.duration }}" --no-daemon
+            "-Dledgerline.load.duration=${DURATION}" --no-daemon
 
       - name: Upload the summary and the HTML report
         if: always()
