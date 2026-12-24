@@ -4322,7 +4322,6 @@ export interface operations {
             409: components["responses"]["Conflict409"];
             422: components["responses"]["UnprocessableEntity422"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
             503: components["responses"]["ServiceUnavailable503"];
         };
     };
@@ -4686,7 +4685,6 @@ export interface operations {
             401: components["responses"]["Unauthorized401"];
             404: components["responses"]["NotFound404"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     getPayoutSchedule: {

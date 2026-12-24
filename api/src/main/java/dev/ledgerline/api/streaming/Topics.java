@@ -1,0 +1,38 @@
+package dev.ledgerline.api.streaming;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** The topics, and which outbox events go to which of them. */
+public final class Topics {
+
+    /** Payment intents with their disputes, refunds and money requests. */
+    public static final String PAYMENTS = "ledgerline.payments.v1";
+    public static final String PAYOUTS = "ledgerline.payouts.v1";
+
+    static final List<String> ALL = List.of(PAYMENTS, PAYOUTS);
+
+    private static final Map<String, String> BY_AGGREGATE_TYPE = Map.of(
+            "payment_intent", PAYMENTS,
+            "refund", PAYMENTS,
+            "dispute", PAYMENTS,
+            "money_request", PAYMENTS,
+            "payout", PAYOUTS);
+
+    private Topics() {
+    }
+
+    /** The aggregate types whose events are relayed; the others are only sent as webhooks. */
+    static Set<String> aggregateTypes() {
+        return BY_AGGREGATE_TYPE.keySet();
+    }
+
+    static String forAggregateType(String aggregateType) {
+        String topic = BY_AGGREGATE_TYPE.get(aggregateType);
+        if (topic == null) {
+            throw new IllegalArgumentException("no topic for aggregate type " + aggregateType);
+        }
+        return topic;
+    }
+}
