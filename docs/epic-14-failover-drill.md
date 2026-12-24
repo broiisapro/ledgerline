@@ -18,8 +18,8 @@ databases, both API instances and the load:
 | 2 | 2,612 | 0 | 2.8 s | 5.2 → 6.9 |
 | 3 | 3,683 | 0 | 2.4 s | 6.9 → 5.5 |
 
-Three earlier drills, with a load average of 78 to 90, confirmed fewer transfers (1,630, 1,486 and 1,123) but
-also lost none and recovered in 2.3, 2.7 and 2.5 seconds.
+Four more drills ran while the laptop was very busy, with a load average of 53 to 90. They confirmed fewer
+transfers (1,630, 1,486, 1,123 and 1,304), lost none, and recovered in 2.3, 2.7, 2.5 and 4.0 seconds.
 
 `Confirmed` counts the transfers answered with `201` during the drill. `Lost` counts those that the new
 primary does not have. The recovery time runs from the kill until both API instances have confirmed a
