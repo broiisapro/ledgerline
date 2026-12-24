@@ -3,7 +3,7 @@
 # The score of a payment is the sum of the weights of the rules that fire. A score below `review`
 # is allowed, from `review` it waits for a person, and from `block` it is refused without a call to
 # the processor. Change `version` whenever anything below changes: it is stored with every decision.
-version: "2026-12-24"
+version: "2026-12-24.2"
 
 thresholds:
   review: 50
@@ -11,11 +11,12 @@ thresholds:
 
 rules:
   # The same card tried many times in a short time at one merchant (card testing). The attempt being
-  # judged counts, and an attempt exactly `window_seconds` old no longer does.
+  # judged counts, and an attempt exactly `window_seconds` old no longer does. There are only a few
+  # test cards, so every customer of a merchant shares one; the limit leaves room for that.
   velocity_card_fingerprint:
     weight: 100
     window_seconds: 60
-    max_attempts: 10
+    max_attempts: 30
 
   # An amount far above what this merchant usually charges in the same currency, measured in
   # standard deviations over its succeeded payments. Below `min_samples` payments the average means
