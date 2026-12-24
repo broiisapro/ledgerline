@@ -37,9 +37,14 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
+      - name: Build the images
+        uses: ./.github/actions/stack-images
+        with:
+          project: ${{ env.COMPOSE_PROJECT_NAME }}
+
       - name: Start the stack and seed it
         shell: bash
-        run: docker compose up -d --build --wait
+        run: docker compose up -d --no-build --wait
 
       - name: Resolve the seeded merchant's API key
         shell: bash
