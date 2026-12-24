@@ -4,9 +4,9 @@ import { expect } from "vitest";
 
 /**
  * `user-event` with its per-keystroke delay disabled. The default delay types character by
- * character with a pause after every one; under CPU load (several agents and CI runners share this
- * machine) that alone pushed whole tests past their timeout. `delay: null` keeps the event
- * sequence identical without the artificial pacing, so assertions stay exactly as strict.
+ * character with a pause after every one; on a busy machine that alone pushed whole tests past
+ * their timeout. `delay: null` keeps the event sequence identical without the artificial pacing,
+ * so assertions stay exactly as strict.
  */
 export function setupUser(): UserEvent {
   return userEvent.setup({ delay: null });

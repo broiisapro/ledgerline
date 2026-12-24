@@ -22,7 +22,7 @@ export interface ApiNow {
 }
 
 /**
- * The dashboard's "now" for default dates (decision K49). In demo mode the API is the source of
+ * The dashboard's "now" for default dates. In demo mode the API is the source of
  * truth: its clock is the one the seed and the simulator advance, so it can be weeks ahead of the
  * browser's wall clock. Outside demo mode the browser clock is right.
  *

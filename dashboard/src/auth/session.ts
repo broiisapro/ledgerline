@@ -10,7 +10,7 @@ export type User = components["schemas"]["User"];
 export const sessionQueryKey = ["session"] as const;
 
 /**
- * The CSRF token the session declares (decisions K14, K26): `GET /auth/me` and the login response
+ * The CSRF token the session declares: `GET /auth/me` and the login response
  * carry it, and every mutating session request sends it back as `X-CSRF-Token`. The client stores
  * it from the session response so no request has to invent one.
  */
