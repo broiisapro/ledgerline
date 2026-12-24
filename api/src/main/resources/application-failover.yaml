@@ -1,0 +1,16 @@
+# The `failover` profile: one primary and one standby, either of which may be the primary. The
+# driver tries the hosts in order and keeps only a connection that accepts writes, so the
+# application finds a promoted standby on its own.
+spring:
+  datasource:
+    # hostRecheckSeconds: the driver remembers that a host was a standby, for 10 s by default, which
+    # would add that long to the recovery. connectTimeout bounds the attempt on a host that is gone,
+    # and socketTimeout the wait on a connection whose server vanished without closing it.
+    url: jdbc:postgresql://${LEDGERLINE_DB_HOSTS:pg-primary,pg-standby}/${LEDGERLINE_DB_NAME:ledgerline}?targetServerType=primary&hostRecheckSeconds=1&connectTimeout=2&socketTimeout=10&tcpKeepAlive=true
+    hikari:
+      connection-timeout: 5000
+      validation-timeout: 2000
+  flyway:
+    # Migrations run on the primary only; the standby receives them through replication. There is no
+    # socketTimeout here, because a migration may legitimately take longer than a request.
+    url: jdbc:postgresql://${LEDGERLINE_DB_HOSTS:pg-primary,pg-standby}/${LEDGERLINE_DB_NAME:ledgerline}?targetServerType=primary&connectTimeout=2

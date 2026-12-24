@@ -1,0 +1,186 @@
+# The failover stack: a primary and a standby PostgreSQL with synchronous replication over a delayed
+# link, and two API instances that find whichever of the two accepts writes.
+#
+#   docker compose -f compose.failover.yaml up -d --build --wait
+#
+# It is separate from compose.yaml, which stays the one-command demo. Ports and passwords come from
+# .env like there, and every image is pinned by tag and index digest.
+name: ledgerline-failover
+
+x-postgres: &postgres
+  image: postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+  mem_limit: 512m
+  cpus: 1
+  # A killed primary must stay down: if it came back by itself after the standby was promoted, two
+  # servers would accept writes.
+  restart: "no"
+
+x-api-environment: &api-environment
+  SPRING_PROFILES_ACTIVE: failover
+  LEDGERLINE_DB_HOSTS: pg-primary,pg-standby
+  LEDGERLINE_DB_NAME: ledgerline
+  LEDGERLINE_DB_APP_USER: ledgerline_app
+  LEDGERLINE_DB_APP_PASSWORD: ${LEDGERLINE_DB_APP_PASSWORD:-ledgerline_app}
+  LEDGERLINE_DB_OWNER_USER: ledgerline_owner
+  LEDGERLINE_DB_OWNER_PASSWORD: ${LEDGERLINE_DB_OWNER_PASSWORD:-ledgerline_owner}
+  # One simulator for both instances. The embedded one would give each its own charges.
+  LEDGERLINE_PROCESSOR_MODE: http
+  PROCESSOR_SIM_BASE_URL: http://processor-sim:8081
+  LEDGERLINE_DEMO_MODE: "false"
+  LEDGERLINE_SECRETS_KEY: ${LEDGERLINE_SECRETS_KEY:-AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=}
+  LEDGERLINE_API_KEY_PEPPER: ${LEDGERLINE_API_KEY_PEPPER:-local-development-pepper}
+  LEDGERLINE_SECURE_COOKIES: "false"
+
+x-api: &api
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.api
+  image: ${COMPOSE_PROJECT_NAME}-api:local
+  environment: *api-environment
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/healthcheck", "8080"]
+    interval: 3s
+    timeout: 6s
+    retries: 60
+    start_period: 30s
+  mem_limit: 768m
+  cpus: 1
+  restart: unless-stopped
+
+services:
+  pg-primary:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LEDGERLINE_DB_SUPERUSER_PASSWORD:-postgres}
+      POSTGRES_DB: ledgerline
+      LEDGERLINE_DB_OWNER_PASSWORD: ${LEDGERLINE_DB_OWNER_PASSWORD:-ledgerline_owner}
+      LEDGERLINE_DB_APP_PASSWORD: ${LEDGERLINE_DB_APP_PASSWORD:-ledgerline_app}
+      LEDGERLINE_DB_REPLICATION_PASSWORD: ${LEDGERLINE_DB_REPLICATION_PASSWORD:-ledgerline_replicator}
+    # `on` makes a commit wait until the standby has flushed it to disk, so a write the API has
+    # confirmed is on both servers. FAILOVER_SYNCHRONOUS_COMMIT=local is the unsafe comparison.
+    command: ["postgres", "-c", "synchronous_commit=${FAILOVER_SYNCHRONOUS_COMMIT:-on}"]
+    ports:
+      - "${LEDGERLINE_DB_PORT:-5432}:5432"
+    volumes:
+      - ./docker/postgres/init/01-roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+      - ./docker/failover/primary-init.sh:/docker-entrypoint-initdb.d/02-replication.sh:ro
+      - pg-primary-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server that runs the init scripts listens on the socket only, and
+      # it must not count as ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "ledgerline"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  # The cross-region link. The standby replicates through this proxy, which delays both directions;
+  # clients reach both servers directly.
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0@sha256:9378ed52a28bc50edc1350f936f518f31fa95f0d15917d6eb40b8e376d1a214e
+    command: ["-host=0.0.0.0", "-config=/etc/toxiproxy.json"]
+    volumes:
+      - ./docker/failover/toxiproxy.json:/etc/toxiproxy.json:ro
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    mem_limit: 64m
+    cpus: "0.5"
+    restart: unless-stopped
+
+  pg-standby:
+    <<: *postgres
+    depends_on:
+      pg-primary:
+        condition: service_healthy
+      toxiproxy:
+        condition: service_healthy
+    environment:
+      LEDGERLINE_DB_REPLICATION_PASSWORD: ${LEDGERLINE_DB_REPLICATION_PASSWORD:-ledgerline_replicator}
+      FAILOVER_REPLICATION_DELAY_MS: ${FAILOVER_REPLICATION_DELAY_MS:-10}
+    entrypoint: ["sh", "/usr/local/bin/standby-entrypoint.sh"]
+    ports:
+      - "${LEDGERLINE_DB_STANDBY_PORT:-5433}:5432"
+    volumes:
+      - ./docker/failover/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+      - pg-standby-data:/var/lib/postgresql/data
+    healthcheck:
+      # Healthy means it can take over: it is streaming from the primary, or it was promoted.
+      test:
+        - CMD-SHELL
+        - >-
+          psql -h 127.0.0.1 -U postgres -d ledgerline -Atc
+          "SELECT NOT pg_is_in_recovery() OR EXISTS (SELECT FROM pg_stat_wal_receiver WHERE status = 'streaming')"
+          | grep -qx t
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+
+  processor-sim:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.sim
+    image: ${COMPOSE_PROJECT_NAME}-processor-sim:local
+    environment:
+      PROCESSOR_SIM_PORT: "8081"
+      PROCESSOR_SIM_SEED: ${PROCESSOR_SIM_SEED:-20261017}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck", "8081"]
+      interval: 3s
+      timeout: 6s
+      retries: 30
+      start_period: 20s
+    mem_limit: 384m
+    cpus: 1
+    restart: unless-stopped
+
+  # The API waits for the standby as well: until it is streaming, no commit on the primary returns.
+  api-1:
+    <<: *api
+    depends_on: &api-dependencies
+      pg-primary:
+        condition: service_healthy
+      pg-standby:
+        condition: service_healthy
+      processor-sim:
+        condition: service_healthy
+    ports:
+      - "${LEDGERLINE_API_PORT:-8080}:8080"
+
+  api-2:
+    <<: *api
+    depends_on: *api-dependencies
+    ports:
+      - "${LEDGERLINE_API_2_PORT:-8082}:8080"
+
+  # Creates a merchant with an API key and prints them; `up` does not start it.
+  #   docker compose -f compose.failover.yaml run --rm provision
+  provision:
+    <<: *api
+    profiles: [tools]
+    depends_on:
+      api-1:
+        condition: service_healthy
+    environment:
+      <<: *api-environment
+      SERVER_PORT: "0"
+      LEDGERLINE_OUTBOX_RELAY_ENABLED: "false"
+      LEDGERLINE_WEBHOOKS_DISPATCHER_ENABLED: "false"
+      LEDGERLINE_PAYMENTS_RECOVERY_ENABLED: "false"
+      LEDGERLINE_RECON_SCHEDULER_ENABLED: "false"
+      LEDGERLINE_LEDGER_HOLDS_EXPIRY_ENABLED: "false"
+      LEDGERLINE_PAYOUTS_SCHEDULER_ENABLED: "false"
+      LEDGERLINE_PROCESSOR_EVENTS_ENABLED: "false"
+      LEDGERLINE_SEED_MODE: provision
+    entrypoint:
+      ["java", "-XX:MaxRAMPercentage=70", "-Dloader.main=dev.ledgerline.api.seed.SeedMain",
+       "-cp", "/app/app.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    restart: "no"
+
+volumes:
+  pg-primary-data:
+  pg-standby-data:
