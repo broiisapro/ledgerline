@@ -72,6 +72,45 @@ val slowTestTask = tasks.register<Test>("slowTest") {
     }
 }
 
+// Switches for the suites that need more than PostgreSQL, or that repeat the suite another way:
+//
+//   -Pledgerline.streaming=true      runs the tests tagged `streaming` (they start a broker)
+//   -Pledgerline.failover=true       runs the tests tagged `failover` (they start a second database)
+//   -Pledgerline.concurrency=<name>  runs every test with that ledger concurrency strategy
+//
+// Each value also reaches the test JVM as a system property of the same name. With no switch the
+// tagged tests are left out and the application's own defaults apply.
+fun onOffSwitch(name: String): Boolean {
+    val value = providers.gradleProperty(name).getOrElse("false")
+    require(value == "true" || value == "false") { "-P$name must be true or false, not '$value'" }
+    return value == "true"
+}
+
+val taggedSuites = listOf("streaming", "failover").associateWith { onOffSwitch("ledgerline.$it") }
+val concurrencyStrategies = listOf("optimistic", "serializable", "pessimistic")
+val concurrency = providers.gradleProperty("ledgerline.concurrency").orNull
+require(concurrency == null || concurrency in concurrencyStrategies) {
+    "-Pledgerline.concurrency must be one of $concurrencyStrategies, not '$concurrency'"
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform {
+        taggedSuites.filterValues { on -> !on }.keys.forEach { excludeTags(it) }
+    }
+    taggedSuites.forEach { (suite, on) -> systemProperty("ledgerline.$suite", on.toString()) }
+    if (concurrency != null) {
+        systemProperty("ledgerline.concurrency", concurrency)
+        // the property the application reads
+        systemProperty("ledgerline.ledger.concurrency", concurrency)
+    }
+}
+
+integrationTestTask.configure {
+    val messages = taggedSuites.filterValues { on -> !on }.keys
+        .map { "Tests tagged '$it' are left out; run them with -Pledgerline.$it=true" }
+    doFirst { messages.forEach { logger.lifecycle(it) } }
+}
+
 tasks.matching { it.name == "propertyTestNightly" }.configureEach {
     dependsOn(slowTestTask)
 }
