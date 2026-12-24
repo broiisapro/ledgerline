@@ -1,0 +1,5 @@
+# Read models: tables fed by the broker that lists and reports can be served from. They need
+# ledgerline.outbox.mode to send events to the broker.
+ledgerline:
+  readmodels:
+    enabled: ${LEDGERLINE_READ_MODELS:off}
