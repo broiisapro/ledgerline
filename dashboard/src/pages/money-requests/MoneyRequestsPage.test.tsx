@@ -277,12 +277,20 @@ describe("new money request", () => {
     expect(within(reopened).getByLabelText("Amount")).toHaveValue("");
   });
 
-  it("repeats a request whose answer was lost with the same idempotency key", async () => {
+  it("keeps the idempotency key after a lost answer until the request is really answered", async () => {
     const keys: (string | null)[] = [];
     server.use(
       http.post("/v1/money_requests", ({ request }) => {
         keys.push(request.headers.get("Idempotency-Key"));
-        return keys.length === 1 ? HttpResponse.error() : HttpResponse.json(EXAMPLE, { status: 201 });
+        switch (keys.length) {
+          case 1:
+            return HttpResponse.error();
+          // The first request is still running on the server, so it may yet ask the payer.
+          case 2:
+            return HttpResponse.json(problem(409, "idempotency_request_in_progress", "This request is still being processed."), { status: 409 });
+          default:
+            return HttpResponse.json(EXAMPLE, { status: 201 });
+        }
       }),
     );
     await renderList();
@@ -293,10 +301,12 @@ describe("new money request", () => {
     await user.click(within(dialog).getByRole("button", { name: "Send request" }));
     await within(dialog).findByRole("alert", undefined, FIND_TIMEOUT);
     await clickWhenEnabled(user, within(dialog).getByRole("button", { name: "Send request" }));
+    await within(dialog).findByText("This request is still being processed.", undefined, FIND_TIMEOUT);
+    await clickWhenEnabled(user, within(dialog).getByRole("button", { name: "Send request" }));
 
     await screen.findByText(/^Asked payer@example\.test/, undefined, FIND_TIMEOUT);
-    expect(keys).toHaveLength(2);
+    expect(keys).toHaveLength(3);
     expect(keys[0]).not.toBeNull();
-    expect(keys[1]).toBe(keys[0]);
+    expect(new Set(keys).size).toBe(1);
   });
 });

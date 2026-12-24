@@ -93,7 +93,8 @@ export function CreateMoneyRequestForm({
         params: { header: { "Idempotency-Key": key } },
         body,
       });
-      if (response.status < 500) {
+      // A 409 can mean that the first try is still running, so the key is still needed.
+      if (response.status < 500 && response.status !== 409) {
         unanswered.current = null;
       }
       if (data === undefined) {
