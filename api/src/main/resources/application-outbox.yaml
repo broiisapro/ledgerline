@@ -1,8 +1,11 @@
-# Transactional outbox configuration (workstream C, Epic 03, decision K4).
+# Transactional outbox configuration.
 ledgerline:
   outbox:
+    # Where committed events are sent: webhooks, broker or both. The broker's own settings are in
+    # application-streaming.yaml.
+    mode: ${LEDGERLINE_OUTBOX_MODE:webhooks}
     relay:
-      # The relay is the only writer of webhook_deliveries; integration tests call it directly.
+      # Runs the relays in the background; integration tests switch this off and call them directly.
       enabled: true
       batch-size: 100
       poll-interval-ms: 500
