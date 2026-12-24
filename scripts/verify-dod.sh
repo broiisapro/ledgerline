@@ -129,6 +129,18 @@ property_run() {
   fi
 }
 
+# fuzz_result: the fuzzer generated test cases and every one of them passed.
+fuzz_result() {
+  local result
+  result="$(grep -E '^ *[0-9]+ generated, ' "${log}" | tail -1 | sed 's/^ *//')"
+  if awk '/^[0-9]+ generated, [0-9]+ passed$/ { ok = ($1 > 0 && $1 == $3) } END { exit !ok }' \
+      <<< "${result}"; then
+    report PASS "  prints ${result}"
+  else
+    report FAIL "  ${result:-no test case count} (every generated case must pass; see ${log})"
+  fi
+}
+
 # load_floors: at least 300 transfers/s, p99 below 250 ms and errors below 0.5 %.
 load_floors() {
   local result
@@ -191,7 +203,7 @@ prints "^\[smoke\] reconciliation ${date} breaks=3 MISSING_IN_LEDGER=1 DUPLICATE
 prints '^SMOKE OK$' "SMOKE OK"
 
 step schemathesis "./scripts/schemathesis.sh"
-prints '^ *([0-9]+) generated, \1 passed$' "<n> generated, <n> passed"
+fuzz_result
 
 step property-nightly "./gradlew :api:propertyTestNightly -Pledgerline.prop.ops=1000000 --console=plain --rerun-tasks --no-build-cache"
 property_run :ledger-core:propertyTestNightly 1000000
