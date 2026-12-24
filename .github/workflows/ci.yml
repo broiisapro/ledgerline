@@ -347,6 +347,11 @@ jobs:
         shell: bash
         # The same first step as in the README, so a default that breaks the local stack fails here.
         run: cp .env.example .env
+      - name: Build the images
+        if: steps.scope.outputs.run == 'true'
+        uses: ./.github/actions/stack-images
+        with:
+          project: ll-${{ github.run_id }}-${{ github.job }}
       - name: Start the compose stack
         if: steps.scope.outputs.run == 'true'
         shell: bash
@@ -363,7 +368,7 @@ jobs:
           # settlement faults through /sim-control, which exists only in demo mode. The compose api
           # raises the demo rate limit for the local stack (issue #126), so the suite is not
           # throttled from the Docker gateway.
-          docker compose -p "${PROJECT}" up -d --build --wait
+          docker compose -p "${PROJECT}" up -d --no-build --wait
           {
             echo "LEDGERLINE_E2E_BASE_URL=http://localhost:${base}"
             echo "LEDGERLINE_E2E_SINK_URL=http://localhost:$(( base + 3 ))"
