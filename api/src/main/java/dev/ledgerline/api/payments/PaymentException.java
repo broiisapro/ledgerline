@@ -1,5 +1,6 @@
 package dev.ledgerline.api.payments;
 
+import dev.ledgerline.core.PaymentIntentStateMachine;
 import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
 import java.util.List;
@@ -67,6 +68,14 @@ public class PaymentException extends RuntimeException {
         return new PaymentException(Kind.INVALID_STATE_TRANSITION,
                 "The intent is " + currentState.wireName() + "; that action is not allowed from this state.",
                 currentState, allowedActions);
+    }
+
+    public static PaymentException notAwaitingReview(PiState currentState, ReviewStatus review) {
+        return new PaymentException(Kind.INVALID_STATE_TRANSITION,
+                review == null
+                        ? "The payment was not held for review."
+                        : "The payment was already " + review.wireName() + ".",
+                currentState, PaymentIntentStateMachine.allowedActions(currentState));
     }
 
     public static PaymentException refundExceedsCaptured(long requested, String intentId,

@@ -112,6 +112,7 @@ public class PaymentIntentRows {
                 PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS))
                         .orElseThrow(() -> new IllegalStateException("unknown intent state")),
                 row.get(PAYMENT_INTENTS.FAILURE_CODE),
+                ReviewStatus.fromWire(row.get(PAYMENT_INTENTS.REVIEW_STATUS)),
                 row.get(PAYMENT_INTENTS.PM_BRAND),
                 row.get(PAYMENT_INTENTS.PM_LAST4),
                 row.get(PAYMENT_INTENTS.PM_EXP_MONTH),
