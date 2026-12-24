@@ -33,7 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
  * The only writer of {@code payment_intents}: it adds an event to {@code payment_intent_events} and
  * sets the row to the state the events then give, in the caller's transaction.
  *
- * <p>Two writers that read the same last event both try to add the next number. One of them gets a
+ * <p>Writers of one payment take turns: {@link #load} locks its row. The numbers of the events are
+ * the guarantee behind that. Of two writers that still add the same number, one gets a
  * {@link ConcurrencyConflictException} and has to repeat its transaction, so no event is lost.
  */
 @Component
@@ -76,7 +77,8 @@ class PaymentEvents {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public PaymentIntentAggregate load(String id) {
-        Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).fetchOne();
+        // Without the lock, a commit between this query and the next would look like a missing event.
+        Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).forUpdate().fetchOne();
         if (row == null) {
             throw new NotFoundException("No payment intent " + id + ".");
         }

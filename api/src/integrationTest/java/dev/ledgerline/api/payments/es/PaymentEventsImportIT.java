@@ -65,21 +65,9 @@ class PaymentEventsImportIT extends PostgresIT {
 
             migrate(schema, "latest");
 
-            Map<String, List<SequencedEvent>> events = events(dsl);
-            List<String> differences = new ArrayList<>();
+            Map<String, List<SequencedEvent>> events = PaymentReplay.events(dsl, DSL.noCondition());
             List<Record> rows = new ArrayList<>(dsl.selectFrom(PAYMENT_INTENTS).fetch());
-            for (Record row : rows) {
-                PaymentIntentAggregate replayed =
-                        PaymentIntentAggregate.replay(events.get(row.get(PAYMENT_INTENTS.ID)));
-                for (Field<?> column : PAYMENT_INTENTS.fields()) {
-                    Object stored = row.get(column) instanceof OffsetDateTime time ? time.toInstant() : row.get(column);
-                    if (!Objects.equals(stored, value(replayed, column.getName()))) {
-                        differences.add("%s %s: the row has %s, the replay %s".formatted(replayed.id(),
-                                column.getName(), stored, value(replayed, column.getName())));
-                    }
-                }
-            }
-            assertEquals(List.of(), differences);
+            assertEquals(List.of(), PaymentReplay.differences(dsl, DSL.noCondition()));
             assertEquals(Stream.of(PiState.values()).map(PiState::wireName).collect(Collectors.toSet()),
                     rows.stream().map(row -> row.get(PAYMENT_INTENTS.STATUS)).collect(Collectors.toSet()),
                     "every status is covered");
@@ -101,40 +89,6 @@ class PaymentEventsImportIT extends PostgresIT {
         try (Connection connection = connect(schema)) {
             assertEquals(0, DSL.using(connection, SQLDialect.POSTGRES).fetchCount(PAYMENT_INTENT_EVENTS));
         }
-    }
-
-    /** Fails for a column it doesn't know, so a new one can't be forgotten in the events. */
-    private static Object value(PaymentIntentAggregate payment, String column) {
-        return switch (column) {
-            case "id" -> payment.id();
-            case "merchant_id" -> payment.merchantId();
-            case "amount_minor" -> payment.amountMinor();
-            case "currency" -> payment.currency().name();
-            case "status" -> payment.status().wireName();
-            case "description" -> payment.description();
-            case "metadata" -> JSONB.valueOf(JsonMapper.shared().writeValueAsString(payment.metadata()));
-            case "pm_brand" -> payment.pmBrand();
-            case "pm_last4" -> payment.pmLast4();
-            case "pm_exp_month" -> payment.pmExpMonth();
-            case "pm_exp_year" -> payment.pmExpYear();
-            case "failure_code" -> payment.failureCode();
-            case "review_status" -> payment.reviewStatus() == null ? null : payment.reviewStatus().wireName();
-            case "processor_outcome" -> payment.processorOutcome() == null
-                    ? null
-                    : payment.processorOutcome().name().toLowerCase(Locale.ROOT);
-            case "fee_minor" -> payment.feeMinor();
-            case "amount_captured_minor" -> payment.amountCapturedMinor();
-            case "amount_refunded_minor" -> payment.amountRefundedMinor();
-            case "status_before_dispute" -> payment.statusBeforeDispute() == null
-                    ? null
-                    : payment.statusBeforeDispute().wireName();
-            case "capture_entry_id" -> payment.captureEntryId();
-            case "settlement_entry_id" -> payment.settlementEntryId();
-            case "version" -> payment.version();
-            case "created_at" -> payment.createdAt();
-            case "updated_at" -> payment.updatedAt();
-            default -> throw new AssertionError("no event carries payment_intents." + column);
-        };
     }
 
     /** One payment for every way a row can look today, with the columns the application would have set. */
@@ -265,18 +219,6 @@ class PaymentEventsImportIT extends PostgresIT {
                         .execute();
             }
         });
-    }
-
-    private static Map<String, List<SequencedEvent>> events(DSLContext dsl) {
-        return dsl.selectFrom(PAYMENT_INTENT_EVENTS)
-                .orderBy(PAYMENT_INTENT_EVENTS.INTENT_ID, PAYMENT_INTENT_EVENTS.SEQ)
-                .fetch()
-                .stream()
-                .map(row -> new SequencedEvent(row.get(PAYMENT_INTENT_EVENTS.INTENT_ID),
-                        row.get(PAYMENT_INTENT_EVENTS.SEQ), row.get(PAYMENT_INTENT_EVENTS.OCCURRED_AT).toInstant(),
-                        PaymentEventJson.read(row.get(PAYMENT_INTENT_EVENTS.TYPE),
-                                row.get(PAYMENT_INTENT_EVENTS.PAYLOAD))))
-                .collect(Collectors.groupingBy(SequencedEvent::intentId));
     }
 
     private static List<String> types(Map<String, List<SequencedEvent>> events, String paymentId) {
