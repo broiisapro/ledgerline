@@ -8,7 +8,7 @@ import java.time.Instant;
  * {@code occurredAt} and is not stored separately; {@code netMinor} is always {@code grossMinor −
  * processorFeeMinor} unless the deterministic corruption skewed it.
  */
-record SettlementRow(
+public record SettlementRow(
         String recordType,
         String processorRef,
         String idempotencyKey,
@@ -20,7 +20,7 @@ record SettlementRow(
         long netMinor,
         Instant occurredAt) {
 
-    static SettlementRow of(String recordType, String processorRef, String idempotencyKey,
+    public static SettlementRow of(String recordType, String processorRef, String idempotencyKey,
                             String ledgerlineObjectId, String merchantRef, CurrencyCode currency,
                             long grossMinor, long processorFeeMinor, Instant occurredAt) {
         return new SettlementRow(recordType, processorRef, idempotencyKey, ledgerlineObjectId, merchantRef,
