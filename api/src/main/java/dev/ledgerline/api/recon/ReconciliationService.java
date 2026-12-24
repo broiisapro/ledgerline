@@ -60,7 +60,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * breaks, and a later run of the same date answers with that stored report and posts nothing again.
  * Even so, the guards that make the first run safe are database guards, not application
  * checks: the run claim is an upsert that locks the row, a record's file position is unique per
- * run, and the settled-entry columns are only ever written with conditional updates.
+ * run, and an item that already has its settlement entry is never given another.
  */
 @Component
 public class ReconciliationService {
@@ -366,10 +366,11 @@ public class ReconciliationService {
      * PENDING postings to POSTED, and {@code DISPUTE}, {@code DISPUTE_REVERSAL} and {@code PAYOUT}
      * are matched without new entries.
      *
-     * <p>The settled-entry column is only written while it is empty. If it is not, another writer
-     * settled the item between the read and the write, so the whole run transaction retries and
-     * reclassifies the record as a {@code DUPLICATE}. The entry posted just before rolls back with
-     * the transaction, which is what keeps a re-run from ever double-posting.
+     * <p>A charge is settled through {@link PaymentIntents}, which keeps the history of a payment;
+     * the other items by a conditional update. Either refuses an item that another writer settled
+     * between the read and the write, so the whole run transaction retries and reclassifies the
+     * record as a {@code DUPLICATE}. The entry posted just before the refusal rolls back
+     * with the transaction, which is what keeps a re-run from ever double-posting.
      */
     private void settleMatch(String runId, LocalDate settlementDate, ProcessorClient.SettlementRecord record,
             String recordId, Classification classification) {

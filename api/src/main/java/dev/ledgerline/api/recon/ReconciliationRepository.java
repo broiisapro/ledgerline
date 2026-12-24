@@ -38,7 +38,7 @@ import org.springframework.stereotype.Component;
  * settlement records and the breaks. It never touches the append-only journal tables; the ledger
  * side of a match is read from {@code processor_attempts}, {@code payment_intents},
  * {@code refunds}, {@code payouts} and {@code disputes}, and the only writes are the settlement
- * bookkeeping columns of those tables plus the reconciliation tables themselves.
+ * bookkeeping columns of refunds and money requests plus the reconciliation tables themselves.
  *
  * <p>{@link #claimRun} is the run's database guard: a concurrent
  * second run of the same type and date waits for the first to commit and then gets its row, so two of
@@ -129,7 +129,7 @@ class ReconciliationRepository {
     }
 
     /**
-     * Marks a refund settled if it isn't yet (FR-1.12). False means another writer was first; the
+     * Marks a refund settled, if it isn't yet. False means another writer settled it first; the
      * caller turns that into a retried run.
      */
     boolean settleRefund(String refundId, String entryId) {
