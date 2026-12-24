@@ -315,7 +315,7 @@ public class PaymentIntents {
             throw PaymentException.refundExceedsCaptured(amountMinor, intent.id(), state.amountCapturedMinor(),
                     state.amountRefundedMinor());
         }
-        change(state, new PaymentIntentEvent.RefundReserved(refundId, amountMinor));
+        events.append(state, new PaymentIntentEvent.RefundReserved(refundId, amountMinor), truncatedNow());
     }
 
     /**
@@ -342,7 +342,7 @@ public class PaymentIntents {
     /** Gives back what {@link #reserveRefund} took, after the processor declined the refund. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void releaseRefund(String id, String refundId) {
-        change(events.load(id), new PaymentIntentEvent.RefundReleased(refundId));
+        events.append(events.load(id), new PaymentIntentEvent.RefundReleased(refundId), truncatedNow());
     }
 
     /** Records a dispute the cardholder's bank opened. */
