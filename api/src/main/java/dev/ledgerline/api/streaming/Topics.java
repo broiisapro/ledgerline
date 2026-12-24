@@ -3,6 +3,7 @@ package dev.ledgerline.api.streaming;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** The topics, and which outbox events go to which of them. */
 public final class Topics {
@@ -29,6 +30,14 @@ public final class Topics {
     /** The aggregate types whose events are relayed; the others are only sent as webhooks. */
     static Set<String> aggregateTypes() {
         return BY_AGGREGATE_TYPE.keySet();
+    }
+
+    /** The aggregate types whose events go to one of the topics. */
+    public static Set<String> aggregateTypesOf(Set<String> topics) {
+        return BY_AGGREGATE_TYPE.entrySet().stream()
+                .filter(entry -> topics.contains(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     static String forAggregateType(String aggregateType) {
