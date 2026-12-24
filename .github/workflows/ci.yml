@@ -398,6 +398,8 @@ jobs:
           ./scripts/smoke.sh
           LEDGERLINE_SMOKE_MODES=scripts/smoke/test/modes ./scripts/smoke.sh --example
           ./scripts/smoke.sh --inject-breaks
+          # Once more on the same stack: every run has to find a day of its own.
+          ./scripts/smoke.sh --inject-breaks
       - name: Run Playwright against the stack
         if: steps.scope.outputs.run == 'true'
         shell: bash
