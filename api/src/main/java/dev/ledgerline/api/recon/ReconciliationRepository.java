@@ -129,18 +129,9 @@ class ReconciliationRepository {
     }
 
     /**
-     * Marks a charge settled under the settled-entry-column guard (FR-1.12). A zero-row update
-     * means another writer settled the intent first; the caller turns that into a retried run.
+     * Marks a refund settled if it isn't yet (FR-1.12). False means another writer was first; the
+     * caller turns that into a retried run.
      */
-    boolean settleCharge(String paymentIntentId, String entryId) {
-        return dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID, entryId)
-                .where(PAYMENT_INTENTS.ID.eq(paymentIntentId))
-                .and(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID.isNull())
-                .execute() == 1;
-    }
-
-    /** Marks a refund settled under the same conditional-update guard. */
     boolean settleRefund(String refundId, String entryId) {
         return dsl.update(REFUNDS)
                 .set(REFUNDS.SETTLEMENT_ENTRY_ID, entryId)
