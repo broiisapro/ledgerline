@@ -74,8 +74,9 @@ docker compose down -v
 gitleaks detect --source . --log-opts="--all" # expect "no leaks found"
 ```
 
-Every command above is part of the definition of done and is exercised by the CI workflows
-(`ci.yml`, `nightly.yml` and `load.yml`). `./gradlew check` runs the Testcontainers PostgreSQL suite
+Every command above is part of the definition of done, and the CI workflows (`ci.yml`, `nightly.yml`
+and `load.yml`) run all of them except the last: CI scans only the new commits for secrets, and the
+scan of the full history is a release step. `./gradlew check` runs the Testcontainers PostgreSQL suite
 and therefore needs Docker; nothing else needs a paid service or an API key.
 
 ## Architecture
