@@ -31,11 +31,11 @@ RUN pnpm --filter @ledgerline/dashboard build
 FROM eclipse-temurin:25-jdk@sha256:40cefbf1de9d958594a1a38caafdd87e09bb8935b72ae3688ffe578f4f92767a AS api-build
 
 WORKDIR /workspace
-# The wrapper first, in its own layer: `./gradlew --version` downloads gradle-9.8.1-bin.zip into
-# the Gradle home, and Docker reuses this layer for every build whose wrapper files did not change.
-# Then the build files and lockfiles in a second layer, which resolves the api's
-# compile classpath with no sources present: the dependency jars are cached the same way, so a
-# source-only change recompiles instead of re-downloading the distribution or the jars.
+# The next layers are the same in Dockerfile.sim, line for line, so a build of both images runs them
+# once. The wrapper comes first: `./gradlew --version` downloads the Gradle distribution. Then the
+# build files and lockfiles, which are all it takes to download every jar the applications need.
+# Docker reuses both layers until one of those files changes. The build after them is offline, so a
+# jar missing from the layer stops the build instead of being downloaded again on every change.
 COPY gradlew gradlew.bat ./
 COPY gradle/wrapper gradle/wrapper
 RUN chmod +x gradlew && ./gradlew --version
@@ -48,13 +48,13 @@ COPY db/build.gradle.kts db/gradle.lockfile db/
 COPY processor-sim/build.gradle.kts processor-sim/gradle.lockfile processor-sim/
 COPY api/build.gradle.kts api/gradle.lockfile api/
 COPY loadtest/build.gradle.kts loadtest/gradle.lockfile loadtest/
-RUN ./gradlew :api:compileJava --no-daemon
+RUN ./gradlew :ledger-core:downloadDependencies :db:downloadDependencies :processor-sim:downloadDependencies :api:downloadDependencies --no-daemon
 
 COPY . .
 # The dashboard dist never enters the context; it is handed over from the Node stage and picked up
 # by the processResources block in api/build.gradle.kts.
 COPY --from=dashboard-build /workspace/dashboard/dist dashboard/dist
-RUN ./gradlew :api:bootJar --no-daemon
+RUN ./gradlew :api:bootJar --no-daemon --offline
 
 
 FROM eclipse-temurin:25-jre@sha256:79605dbd43984ded68dd0628983e46f773a47b08d4b70a4f270be7034b4062b5 AS runtime
