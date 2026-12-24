@@ -183,6 +183,20 @@ export function nextDayAtSix(date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1, 6, 0, 0));
 }
 
+/**
+ * The start of the first day nobody has used: after the clock's day and after the newest reconciled
+ * one. The clock can be behind the books, and a day that already has a reconciliation answers with
+ * that stored report instead of a run over the new payments.
+ */
+export function freshDay(clock, lastReconciledDate) {
+  const afterClock = nextDayAtSix(clock);
+  if (lastReconciledDate === undefined) {
+    return afterClock;
+  }
+  const afterBooks = nextDayAtSix(new Date(`${lastReconciledDate}T00:00:00Z`));
+  return afterBooks > afterClock ? afterBooks : afterClock;
+}
+
 export async function advanceTo(sessionState, from, target) {
   const seconds = Math.round((target.getTime() - from.getTime()) / 1000);
   assert(seconds >= 1, `cannot move the simulated clock backwards to ${target.toISOString()}`);
