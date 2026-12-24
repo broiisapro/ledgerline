@@ -38,7 +38,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Demo hygiene beans (PRD section 14, issues #133/#158), all behind
+ * Demo hygiene beans (issues #133/#158), all behind
  * {@code ledgerline.sim.enabled} ({@code LEDGERLINE_DEMO_MODE}), so none of them exists in a
  * normal deployment: the per-IP rate limiter, the demo epoch service and reset, the embedded
  * webhook sink used by the single-service hosted demo, its signature verifier, and the registrar

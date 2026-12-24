@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
  * The seed's HTTP client for the running API and the webhook-sink. It drives only the public
  * surfaces: {@code /v1} with a bearer key, {@code /auth/login} plus {@code /sim-control/*} with the
  * demo session, and the sink's {@code /config/secret} and {@code /received}. Every mutating call
- * carries an RFC 8941 token idempotency key (decision K32), because a seed that cannot be retried is
+ * carries an RFC 8941 token idempotency key, because a seed that cannot be retried is
  * not a seed.
  *
  * <p>The client is deliberately small and synchronous: the seed is one-shot, its ordering is the
@@ -44,7 +44,7 @@ final class SeedApi {
         this.http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
     }
 
-    /** A fresh RFC 8941 token for one mutating request (decision K32). */
+    /** A fresh RFC 8941 token for one mutating request. */
     static String idempotencyKey() {
         return "ik_" + UUID.randomUUID().toString().replace("-", "");
     }

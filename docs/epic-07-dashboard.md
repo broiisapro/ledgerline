@@ -68,9 +68,9 @@ API through the Vite proxy by default.
 
 **Session and CSRF.** `GET /auth/me` is the session query; a 401 is the signed-out state rather
 than an error, and `POST /auth/logout` clears the cookie before the query is invalidated. The
-`Session` schema declares `csrf_token` and `demo_mode` (decision K26): the login response and
+`Session` schema declares `csrf_token` and `demo_mode`: the login response and
 `/auth/me` both carry the materialized CSRF token, the client stores it, and every
-session-authenticated POST, PUT, PATCH or DELETE sends it as `X-CSRF-Token` (decision K14), which is
+session-authenticated POST, PUT, PATCH or DELETE sends it as `X-CSRF-Token`, which is
 what makes the dashboard's mutations work without a bearer key. `demo_mode` gates the simulator
 console and its navigation entry, so the same build behaves correctly against a demo API and a
 plain one without a build-time flag. Requests are same-origin with `credentials: "include"`, so the
@@ -98,7 +98,7 @@ passing it.
 **Live wiring.** In development `vite.config.ts` proxies `/v1`, `/auth`, `/docs` and
 `/openapi.yaml` to `LEDGERLINE_API_URL` (default `http://localhost:8080`), so the SPA and the API
 share an origin even when a compose stack uses non-default ports. The production build uses
-same-origin relative URLs and is copied into the API jar as static resources (decision K6), so
+same-origin relative URLs and is copied into the API jar as static resources, so
 compose and the hosted demo serve the same bundle from the API's own origin. Every list page reads
 the response's `next_cursor` rather than inventing an offset, every mutation uses the typed client
 with its idempotency key, and every failure renders the problem document's `detail` through
@@ -113,7 +113,7 @@ the browser's session cookie and CSRF token), balances with the as-of picker, th
 account cursor and all-zero trial balance, a webhook endpoint's delivery and resend, and API key
 create/roll/revoke with the reveal-once secret proven absent from the DOM afterwards. The stack is
 external: `globalSetup` provisions a fixed demo merchant by piping a SQL fixture into the compose
-Postgres until the Wave 3 seed replaces it. CI's `e2e` job starts its own compose project with
+Postgres until the demo seed replaces it. CI's `e2e` job starts its own compose project with
 per-run host ports, runs the suite, and always tears the stack down; on a pull request it runs only
 when `docker/`, `compose.yaml`, `dashboard/e2e/` or `.github/` changed, or when the PR carries the
 `run-e2e` label, and on a push to `main` it always runs. The CI stack is the local
@@ -134,17 +134,17 @@ demo stack, with demo mode on, because the seed and the smoke check use the simu
 - **MSW is opt-in in development.** The dev server proxies a real API by default; the browser
   worker stays available for design work without a stack (`VITE_MOCKS=true pnpm dev`), which keeps
   "works against the compose stack" an honest claim in development as well as in production.
-- **Demo mode comes from the session (K26).** A build-time flag cannot be right for both the
+- **Demo mode comes from the session.** A build-time flag cannot be right for both the
   compose demo and a plain API from one artefact; the declared `demo_mode` field can.
-- **Idempotency keys are `ik_<uuid>` (K32).** A bare UUID can start with a digit and is not an
+- **Idempotency keys are `ik_<uuid>`.** A bare UUID can start with a digit and is not an
   RFC 8941 token, so roughly five in eight would be rejected; the prefix makes every generated key
   valid and recognizable.
 - **The e2e suite provisions its merchant with SQL until the seed lands.** The fixture inserts what
   `MerchantProvisioner` and `ChartOfAccounts` would insert, with fixed ids and `ON CONFLICT DO
-  NOTHING`, so repeated runs are no-ops; the Wave 3 seed replaces it without changing the specs.
+  NOTHING`, so repeated runs are no-ops; the demo seed replaces it without changing the specs.
 - **The webhook resend spec delivers to a probe receiver.** The compose `webhook-sink` verifies
   signatures against a secret fixed at container start, while the API mints a new endpoint secret
-  per registration; registering that secret with the sink is the K42 work that lands later. The
+  per registration; the sink learns that secret in a later change. The
   probe receiver answers 204 on an ephemeral host port, so the delivery succeeds and the resend
   path is exercised (the API refuses to retry a delivery that is still pending). Signature
   verification itself is covered by `WebhookSignatureTest` and the sink's own suite.

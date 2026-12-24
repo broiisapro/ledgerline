@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Records the README's demo story (decision K51, PRD section 14) with Playwright and writes one
+ * Records the README's demo story with Playwright and writes one
  * WebM video to the directory given as the first argument. The wrapper `record-demo.sh` converts
  * it to `assets/readme/ledgerline-demo.gif`.
  *

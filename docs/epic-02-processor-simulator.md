@@ -90,7 +90,7 @@ transaction.
   the rail and make tests depend on wall time. Instead the payout stores when it resolves and who
   wins, and both `lookup` and the feed derive the state from the clock; the demo advances the clock
   to make it happen.
-- **Fees are flat minor-unit amounts, never percentages** (decision A3). `charge-minor`,
+- **Fees are flat minor-unit amounts, never percentages.** `charge-minor`,
   `refund-minor`, `dispute-minor` and `payout-minor` are configuration; the defaults are 30, 0, 1500
   and 0.
 - **Probability fields are named `*Probability`.** The ArchUnit rule that keeps money away from
