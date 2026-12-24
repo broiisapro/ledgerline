@@ -69,12 +69,8 @@ jobs:
           echo "::add-mask::$(cat "${key_file}")"
           echo "LEDGERLINE_LOAD_API_KEY=$(cat "${key_file}")" >> "${GITHUB_ENV}"
 
-      - name: Install Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: gradle
+      - name: Install Java and restore the dependencies
+        uses: ./.github/actions/gradle
       - name: Run Gatling
         shell: bash
         env:
