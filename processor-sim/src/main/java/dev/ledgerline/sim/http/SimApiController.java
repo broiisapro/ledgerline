@@ -81,7 +81,7 @@ import org.springframework.web.bind.annotation.RestController;
  *       {@code {now, advanced_seconds}} and makes due disputes, payouts and settlement dates
  *       visible. {@code GET /sim/v1/clock} answers the current instant as {@code {now}} without
  *       moving anything, so a restarted api can bring the simulator forward to its restored demo
- *       clock only when it is behind (decision K45).
+ *       clock only when it is behind.
  * </ul>
  *
  * <p>A timeout-injected call holds the response for {@code processor-sim.delays.timeout-hold-ms}
@@ -217,20 +217,21 @@ class SimApiController {
                     "the rail answered with a server error; the operation was still recorded");
         }
         if (result.delivery() == Delivery.TIMED_OUT) {
-            sleepTimeoutHold();
+            hold(properties.delays().timeoutHoldMs());
         }
         return ResultDto.from(result);
     }
 
-    private void sleepTimeoutHold() {
+    /** Keeps a timeout-injected response back for longer than the caller is willing to wait. */
+    static void hold(long millis) {
         try {
-            Thread.sleep(properties.delays().timeoutHoldMs());
+            Thread.sleep(millis);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
     }
 
-    private static String requireIdempotencyKey(String value) {
+    static String requireIdempotencyKey(String value) {
         if (value == null || value.isBlank()) {
             throw new SimApiException(HttpStatus.BAD_REQUEST, "missing_idempotency_key",
                     "an Idempotency-Key header is required");
@@ -238,7 +239,7 @@ class SimApiController {
         return value;
     }
 
-    private static long requireAmount(Long value) {
+    static long requireAmount(Long value) {
         if (value == null || value <= 0) {
             throw new SimApiException(HttpStatus.BAD_REQUEST, "invalid_request",
                     "amount_minor must be a positive integer");
@@ -246,7 +247,7 @@ class SimApiController {
         return value;
     }
 
-    private static CurrencyCode requireCurrency(String value) {
+    static CurrencyCode requireCurrency(String value) {
         String currency = requireText(value, "currency");
         try {
             return CurrencyCode.valueOf(currency.toUpperCase(Locale.ROOT));
@@ -256,14 +257,14 @@ class SimApiController {
         }
     }
 
-    private static String requireText(String value, String name) {
+    static String requireText(String value, String name) {
         if (value == null || value.isBlank()) {
             throw new SimApiException(HttpStatus.BAD_REQUEST, "invalid_request", name + " is required");
         }
         return value;
     }
 
-    private static SimApiException notFound(String detail) {
+    static SimApiException notFound(String detail) {
         return new SimApiException(HttpStatus.NOT_FOUND, "not_found", detail);
     }
 }
