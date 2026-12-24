@@ -35,6 +35,15 @@ public class RiskDecisionStore {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
     }
 
+    /**
+     * Makes everyone else who judges this card at this merchant wait until the current transaction
+     * has ended.
+     */
+    public void lockCard(MerchantId merchant, String cardFingerprint) {
+        dsl.execute("select pg_advisory_xact_lock(hashtextextended(?::text, 0))",
+                "risk:" + merchant.value() + ":" + cardFingerprint);
+    }
+
     public void save(RiskDecision decision) {
         RiskAssessment assessment = decision.assessment();
         dsl.insertInto(RISK_DECISIONS)
