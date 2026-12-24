@@ -3041,7 +3041,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Fallback for a `/v1` or `/auth` path that nothing serves, such as a typo. The request never reaches a handler, and this problem document keeps the RFC 9457 shape instead of a servlet error page. An operation that lists this answer is agreed on but may not be built yet. A method the path does not declare answers `405` `method_not_allowed` instead. */
+        /** @description Fallback for a `/v1` or `/auth` path that nothing serves, such as a typo. The request never reaches a handler, and this problem document keeps the RFC 9457 shape instead of a servlet error page. A method the path does not declare answers `405` `method_not_allowed` instead. */
         NotImplemented501: {
             headers: {
                 [name: string]: unknown;
@@ -4960,7 +4960,6 @@ export interface operations {
             404: components["responses"]["NotFound404"];
             409: components["responses"]["Conflict409"];
             429: components["responses"]["RateLimited429"];
-            501: components["responses"]["NotImplemented501"];
         };
     };
     listWebhookEndpoints: {
