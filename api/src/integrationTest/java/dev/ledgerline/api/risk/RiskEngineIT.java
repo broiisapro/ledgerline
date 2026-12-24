@@ -20,7 +20,6 @@ import com.jayway.jsonpath.JsonPath;
 import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.common.IdGenerator;
 import dev.ledgerline.api.common.MerchantId;
-import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.payments.risk.PaymentContext;
 import dev.ledgerline.api.payments.risk.RiskVerdict;
 import dev.ledgerline.api.processor.ProcessorClient;
@@ -50,6 +49,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** The risk check with the rules this build ships and nothing set, seen from the public API. */
 @AutoConfigureMockMvc
@@ -71,7 +71,7 @@ class RiskEngineIT extends PostgresIT {
     private RiskDecisionStore decisions;
 
     @Autowired
-    private TransactionHelper transactions;
+    private PlatformTransactionManager transactions;
 
     @Autowired
     private IdGenerator ids;
@@ -144,7 +144,8 @@ class RiskEngineIT extends PostgresIT {
                 return super.amounts(merchant, judgedIntentId, currency, now, window);
             }
         };
-        RiskEngine engine = new RiskEngine(oneAttemptPerMinute(), stopsTheFirst, decisions, transactions, ids, clock);
+        RiskEngine engine = new RiskEngine(oneAttemptPerMinute(),
+                new RiskFeatureReader(stopsTheFirst, decisions), decisions, transactions, ids, clock);
         PaymentContext first = context(createIntent("CA", "CA"));
         PaymentContext second = context(createIntent("CA", "CA"));
 

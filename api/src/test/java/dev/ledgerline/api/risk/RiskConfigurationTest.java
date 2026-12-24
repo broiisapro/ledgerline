@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import dev.ledgerline.api.common.IdGenerator;
-import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.payments.risk.AllowAllRiskGate;
 import dev.ledgerline.api.payments.risk.RiskDecisions;
 import dev.ledgerline.api.payments.risk.RiskDefaults;
@@ -21,15 +20,16 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Which gate stands in front of the payments, with the application's own configuration files. */
 class RiskConfigurationTest {
 
     private final ApplicationContextRunner application = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
-            .withBean(RiskHistory.class, () -> mock(RiskHistory.class))
+            .withBean(RiskFeatureReader.class, () -> mock(RiskFeatureReader.class))
             .withBean(RiskDecisionStore.class, () -> mock(RiskDecisionStore.class))
-            .withBean(TransactionHelper.class, () -> mock(TransactionHelper.class))
+            .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
             .withBean(IdGenerator.class, () -> mock(IdGenerator.class))
             .withBean(Clock.class, Clock::systemUTC)
             .withUserConfiguration(PaymentDefaults.class, RiskConfiguration.class);
@@ -39,7 +39,7 @@ class RiskConfigurationTest {
         application.run(context -> {
             assertInstanceOf(RiskEngine.class, context.getBean(RiskGate.class));
             assertInstanceOf(StoredRiskDecisions.class, context.getBean(RiskDecisions.class));
-            assertEquals(RiskFixtures.shippedRules(), context.getBean(RiskRules.class));
+            assertEquals(RiskFixtures.shippedRules(), context.getBean(RiskRulesFile.class).rules());
         });
     }
 
@@ -65,7 +65,7 @@ class RiskConfigurationTest {
                 shipped.replaceFirst("version: \"[^\"]+\"", "version: \"mine\""));
 
         application.withPropertyValues("LEDGERLINE_RISK_RULES=" + file.toUri())
-                .run(context -> assertEquals("mine", context.getBean(RiskRules.class).version()));
+                .run(context -> assertEquals("mine", context.getBean(RiskRulesFile.class).rules().version()));
     }
 
     @Test

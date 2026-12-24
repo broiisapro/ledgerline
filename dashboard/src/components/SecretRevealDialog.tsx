@@ -1,22 +1,24 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Dialog } from "./Dialog";
 
 /**
  * The reveal-once modal for a freshly created secret. The secret is only rendered while `open`
  * and `secret` are set; every caller clears its own state on close, so the value never lingers in
- * the DOM or React state after the modal closes.
+ * the DOM or React state after the modal closes. `children` is shown below the secret.
  */
 export function SecretRevealDialog({
   open,
   title,
   secret,
   onClose,
+  children,
 }: {
   open: boolean;
   title: string;
   secret: string | null;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   // The secret that was last copied, rather than a boolean, so the confirmation never survives
   // into the next reveal of a different value.
@@ -58,6 +60,7 @@ export function SecretRevealDialog({
               Copied to clipboard.
             </p>
           )}
+          {children}
         </>
       )}
     </Dialog>

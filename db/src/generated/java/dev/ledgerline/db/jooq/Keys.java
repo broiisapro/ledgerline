@@ -6,6 +6,7 @@ package dev.ledgerline.db.jooq;
 
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
+import dev.ledgerline.db.jooq.tables.ApiKeyRateBuckets;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
 import dev.ledgerline.db.jooq.tables.ConsumerDedupe;
 import dev.ledgerline.db.jooq.tables.ConsumerOffsets;
@@ -67,6 +68,7 @@ public class Keys {
     public static final UniqueKey<Record> ACCOUNTS_ID_CURRENCY_KEY = Internal.createUniqueKey(Accounts.ACCOUNTS, DSL.name("accounts_id_currency_key"), new TableField[] { Accounts.ACCOUNTS.ID, Accounts.ACCOUNTS.CURRENCY }, true);
     public static final UniqueKey<Record> ACCOUNTS_MERCHANT_ID_CODE_CURRENCY_KEY = Internal.createUniqueKey(Accounts.ACCOUNTS, DSL.name("accounts_merchant_id_code_currency_key"), new TableField[] { Accounts.ACCOUNTS.MERCHANT_ID, Accounts.ACCOUNTS.CODE, Accounts.ACCOUNTS.CURRENCY }, true);
     public static final UniqueKey<Record> ACCOUNTS_PKEY = Internal.createUniqueKey(Accounts.ACCOUNTS, DSL.name("accounts_pkey"), new TableField[] { Accounts.ACCOUNTS.ID }, true);
+    public static final UniqueKey<Record> API_KEY_RATE_BUCKETS_PKEY = Internal.createUniqueKey(ApiKeyRateBuckets.API_KEY_RATE_BUCKETS, DSL.name("api_key_rate_buckets_pkey"), new TableField[] { ApiKeyRateBuckets.API_KEY_RATE_BUCKETS.KEY_ID }, true);
     public static final UniqueKey<Record> API_KEYS_KEY_HASH_KEY = Internal.createUniqueKey(ApiKeys.API_KEYS, DSL.name("api_keys_key_hash_key"), new TableField[] { ApiKeys.API_KEYS.KEY_HASH }, true);
     public static final UniqueKey<Record> API_KEYS_PKEY = Internal.createUniqueKey(ApiKeys.API_KEYS, DSL.name("api_keys_pkey"), new TableField[] { ApiKeys.API_KEYS.ID }, true);
     public static final UniqueKey<Record> CONSUMER_DEDUPE_PKEY = Internal.createUniqueKey(ConsumerDedupe.CONSUMER_DEDUPE, DSL.name("consumer_dedupe_pkey"), new TableField[] { ConsumerDedupe.CONSUMER_DEDUPE.CONSUMER, ConsumerDedupe.CONSUMER_DEDUPE.EVENT_ID }, true);
@@ -120,6 +122,7 @@ public class Keys {
 
     public static final ForeignKey<Record, Record> ACCOUNT_BALANCES__ACCOUNT_BALANCES_ACCOUNT_ID_CURRENCY_FKEY = Internal.createForeignKey(AccountBalances.ACCOUNT_BALANCES, DSL.name("account_balances_account_id_currency_fkey"), new TableField[] { AccountBalances.ACCOUNT_BALANCES.ACCOUNT_ID, AccountBalances.ACCOUNT_BALANCES.CURRENCY }, Keys.ACCOUNTS_ID_CURRENCY_KEY, new TableField[] { Accounts.ACCOUNTS.ID, Accounts.ACCOUNTS.CURRENCY }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> ACCOUNTS__ACCOUNTS_MERCHANT_ID_FKEY = Internal.createForeignKey(Accounts.ACCOUNTS, DSL.name("accounts_merchant_id_fkey"), new TableField[] { Accounts.ACCOUNTS.MERCHANT_ID }, Keys.MERCHANTS_PKEY, new TableField[] { Merchants.MERCHANTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
+    public static final ForeignKey<Record, Record> API_KEY_RATE_BUCKETS__API_KEY_RATE_BUCKETS_KEY_ID_FKEY = Internal.createForeignKey(ApiKeyRateBuckets.API_KEY_RATE_BUCKETS, DSL.name("api_key_rate_buckets_key_id_fkey"), new TableField[] { ApiKeyRateBuckets.API_KEY_RATE_BUCKETS.KEY_ID }, Keys.API_KEYS_PKEY, new TableField[] { ApiKeys.API_KEYS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> API_KEYS__API_KEYS_MERCHANT_ID_FKEY = Internal.createForeignKey(ApiKeys.API_KEYS, DSL.name("api_keys_merchant_id_fkey"), new TableField[] { ApiKeys.API_KEYS.MERCHANT_ID }, Keys.MERCHANTS_PKEY, new TableField[] { Merchants.MERCHANTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> API_KEYS__API_KEYS_ROLLED_FROM_ID_FKEY = Internal.createForeignKey(ApiKeys.API_KEYS, DSL.name("api_keys_rolled_from_id_fkey"), new TableField[] { ApiKeys.API_KEYS.ROLLED_FROM_ID }, Keys.API_KEYS_PKEY, new TableField[] { ApiKeys.API_KEYS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);
     public static final ForeignKey<Record, Record> DISPUTES__DISPUTES_MERCHANT_ID_FKEY = Internal.createForeignKey(Disputes.DISPUTES, DSL.name("disputes_merchant_id_fkey"), new TableField[] { Disputes.DISPUTES.MERCHANT_ID }, Keys.MERCHANTS_PKEY, new TableField[] { Merchants.MERCHANTS.ID }, true, ForeignKeyRule.NO_ACTION, ForeignKeyRule.NO_ACTION);

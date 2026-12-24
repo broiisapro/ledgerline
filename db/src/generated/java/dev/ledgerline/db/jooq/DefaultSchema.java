@@ -6,6 +6,7 @@ package dev.ledgerline.db.jooq;
 
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
+import dev.ledgerline.db.jooq.tables.ApiKeyRateBuckets;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
 import dev.ledgerline.db.jooq.tables.ConsumerDedupe;
 import dev.ledgerline.db.jooq.tables.ConsumerOffsets;
@@ -74,6 +75,11 @@ public class DefaultSchema extends SchemaImpl {
      * The table <code>accounts</code>.
      */
     public final Accounts ACCOUNTS = Accounts.ACCOUNTS;
+
+    /**
+     * The table <code>api_key_rate_buckets</code>.
+     */
+    public final ApiKeyRateBuckets API_KEY_RATE_BUCKETS = ApiKeyRateBuckets.API_KEY_RATE_BUCKETS;
 
     /**
      * The table <code>api_keys</code>.
@@ -274,6 +280,7 @@ public class DefaultSchema extends SchemaImpl {
         return Arrays.asList(
             AccountBalances.ACCOUNT_BALANCES,
             Accounts.ACCOUNTS,
+            ApiKeyRateBuckets.API_KEY_RATE_BUCKETS,
             ApiKeys.API_KEYS,
             ConsumerDedupe.CONSUMER_DEDUPE,
             ConsumerOffsets.CONSUMER_OFFSETS,

@@ -1,7 +1,6 @@
 package dev.ledgerline.api.risk;
 
 import dev.ledgerline.api.common.IdGenerator;
-import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.payments.risk.AllowAllRiskGate;
 import dev.ledgerline.api.payments.risk.RiskDecisions;
 import dev.ledgerline.api.payments.risk.RiskDefaults;
@@ -10,6 +9,7 @@ import java.time.Clock;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Puts the rules in front of every payment. It is read after the application's own beans, so a test
@@ -20,10 +20,11 @@ public class RiskEngineConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    RiskGate riskGate(RiskProperties properties, RiskRules rules, RiskHistory history, RiskDecisionStore decisions,
-                      TransactionHelper transactions, IdGenerator ids, Clock clock) {
+    RiskGate riskGate(RiskProperties properties, RiskRulesFile active, RiskFeatureReader features,
+                      RiskDecisionStore decisions, PlatformTransactionManager transactions, IdGenerator ids,
+                      Clock clock) {
         return properties.enabled()
-                ? new RiskEngine(rules, history, decisions, transactions, ids, clock)
+                ? new RiskEngine(active.rules(), features, decisions, transactions, ids, clock)
                 : new AllowAllRiskGate();
     }
 

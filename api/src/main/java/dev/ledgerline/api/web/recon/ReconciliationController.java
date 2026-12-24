@@ -10,6 +10,7 @@ import dev.ledgerline.api.recon.FutureSettlementDateException;
 import dev.ledgerline.api.recon.ReconBreak;
 import dev.ledgerline.api.recon.ReconBreakType;
 import dev.ledgerline.api.recon.ReconRun;
+import dev.ledgerline.api.recon.ReconRunType;
 import dev.ledgerline.api.recon.ReconciliationService;
 import dev.ledgerline.api.web.ApiProblem;
 import dev.ledgerline.core.Cursor;
@@ -62,13 +63,14 @@ public class ReconciliationController {
         this.currentMerchant = currentMerchant;
     }
 
-    /** {@code POST /v1/reconciliation/runs}; idempotent per date, 422 for a future date. */
+    /** {@code POST /v1/reconciliation/runs}; idempotent per date and type, 422 for a future date. */
     @IdempotencyManaged
     @PostMapping
     public ResponseEntity<byte[]> create(@Valid @RequestBody CreateReconciliationRunRequest request) {
-        ProcessorClient.SettlementFile file = reconciliation.fetch(request.settlementDate());
+        ReconRunType type = runType(request.runType());
+        ProcessorClient.SettlementFile file = reconciliation.fetch(type, request.settlementDate());
         return ledgers.inRetryingTransaction(() -> {
-            ReconRun run = reconciliation.apply(request.settlementDate(), file);
+            ReconRun run = reconciliation.apply(type, request.settlementDate(), file);
             byte[] body = responses.render("ReconciliationRun", ReconciliationRunResponse.from(run),
                     currentMerchant.apiVersion());
             return idempotency.complete(ResponseEntity.status(HttpStatus.CREATED)
@@ -126,6 +128,11 @@ public class ReconciliationController {
                         requestId == null ? "req_unavailable" : requestId.toString()));
     }
 
+    private static ReconRunType runType(String type) {
+        return type == null ? ReconRunType.CARD : ReconRunType.fromWire(type).orElseThrow(() ->
+                new IllegalArgumentException("unknown run type: " + type + " (expected card or rail)"));
+    }
+
     private static Optional<ReconBreakType> breakType(String type) {
         if (type == null || type.isBlank()) {
             return Optional.empty();
@@ -140,7 +147,7 @@ public class ReconciliationController {
     }
 
     /** The contract's {@code CreateReconciliationRunRequest}. */
-    public record CreateReconciliationRunRequest(@NotNull LocalDate settlementDate) {
+    public record CreateReconciliationRunRequest(@NotNull LocalDate settlementDate, String runType) {
     }
 
     /** The contract's {@code ReconciliationRunList}. */

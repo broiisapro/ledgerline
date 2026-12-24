@@ -49,9 +49,10 @@ public final class RiskRulesLoader {
      *
      * @throws InvalidRiskRulesException with every problem found
      */
-    public static RiskRules read(Resource file) {
+    public static RiskRulesFile read(Resource file) {
         try {
-            return parse(file.getContentAsString(StandardCharsets.UTF_8));
+            String yaml = file.getContentAsString(StandardCharsets.UTF_8);
+            return new RiskRulesFile(yaml, parse(yaml));
         } catch (IOException failure) {
             throw new UncheckedIOException("cannot read the risk rules from " + file.getDescription(), failure);
         }
