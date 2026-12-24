@@ -16,9 +16,7 @@ import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
 import dev.ledgerline.api.outbox.OutboxMode;
 import dev.ledgerline.api.outbox.OutboxProperties;
-import dev.ledgerline.api.streaming.BrokerSender.Confirmed;
 import dev.ledgerline.api.streaming.BrokerSender.Message;
-import dev.ledgerline.api.streaming.BrokerSender.Outcome;
 import dev.ledgerline.api.versioning.ApiVersion;
 import dev.ledgerline.api.webhooks.WebhookEnvelopeRenderer;
 import java.sql.Connection;
@@ -29,7 +27,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -138,7 +135,7 @@ class BrokerRelayIT extends PostgresIT {
 
         BrokerRelayException failure = assertThrows(BrokerRelayException.class, relay::relayBatch);
 
-        assertEquals("the broker did not confirm 1 event(s)", failure.getMessage());
+        assertEquals("the broker did not confirm 1 message(s)", failure.getMessage());
         assertEquals(Set.of(accepted), recorded(refused, accepted));
 
         broker.refuse.clear();
@@ -323,44 +320,6 @@ class BrokerRelayIT extends PostgresIT {
             }
         } catch (InterruptedException interrupted) {
             throw new IllegalStateException(interrupted);
-        }
-    }
-
-    /** Stores and confirms everything it isn't told to refuse. */
-    private static final class FakeBroker implements BrokerSender {
-
-        static final int PARTITION = 2;
-
-        final List<Message> received = new ArrayList<>();
-        /** The keys of every call. */
-        final List<List<String>> rounds = new ArrayList<>();
-        final Set<String> refuse = new HashSet<>();
-        boolean crashAfterStoring;
-
-        @Override
-        public Outcome send(List<Message> messages) {
-            rounds.add(messages.stream().map(Message::key).toList());
-            List<Confirmed> confirmed = new ArrayList<>();
-            for (Message message : messages) {
-                if (!refuse.contains(message.id())) {
-                    received.add(message);
-                    confirmed.add(new Confirmed(message, PARTITION, received.size() - 1L));
-                }
-            }
-            if (crashAfterStoring) {
-                throw new IllegalStateException("the relay died before it could record anything");
-            }
-            return new Outcome(confirmed, confirmed.size() == messages.size()
-                    ? Optional.empty()
-                    : Optional.of(new IllegalStateException("refused")));
-        }
-
-        List<String> receivedIds() {
-            return received.stream().map(Message::id).toList();
-        }
-
-        long offsetOf(String eventId) {
-            return receivedIds().indexOf(eventId);
         }
     }
 }

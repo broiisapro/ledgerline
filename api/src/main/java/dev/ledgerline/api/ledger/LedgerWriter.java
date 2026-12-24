@@ -1,9 +1,11 @@
 package dev.ledgerline.api.ledger;
 
 import static dev.ledgerline.db.jooq.Tables.JOURNAL_ENTRIES;
+import static dev.ledgerline.db.jooq.Tables.LEDGER_BROKER_OFFSETS;
 import static dev.ledgerline.db.jooq.Tables.POSTINGS;
 
 import dev.ledgerline.api.common.MerchantId;
+import dev.ledgerline.api.ledger.LedgerEntries.MerchantEntry;
 import dev.ledgerline.core.AccountId;
 import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.Cursor;
@@ -219,6 +221,30 @@ public class LedgerWriter {
             entries.add(toEntry(row, postings.getOrDefault(id, List.of())));
         }
         return entries;
+    }
+
+    /**
+     * Entries of every merchant without a row in {@code ledger_broker_offsets}, in id order and
+     * without locking them. An entry that belongs to no merchant is left out: the API never writes
+     * one, and the contract's {@code JournalEntry} can't express it.
+     */
+    List<MerchantEntry> entriesWithoutBrokerOffset(Optional<EntryId> after, int limit) {
+        List<Record> rows = dsl.select(JOURNAL_ENTRIES.fields())
+                .from(JOURNAL_ENTRIES)
+                .where(after.map(id -> JOURNAL_ENTRIES.ID.gt(id.value())).orElse(DSL.noCondition()))
+                .and(JOURNAL_ENTRIES.MERCHANT_ID.isNotNull())
+                .and(DSL.notExists(DSL.selectOne().from(LEDGER_BROKER_OFFSETS)
+                        .where(LEDGER_BROKER_OFFSETS.ENTRY_ID.eq(JOURNAL_ENTRIES.ID))))
+                .orderBy(JOURNAL_ENTRIES.ID)
+                .limit(limit)
+                .fetch(row -> (Record) row);
+        Map<String, List<Posting>> postings = postingsFor(rows.stream()
+                .map(row -> row.get(JOURNAL_ENTRIES.ID))
+                .toList());
+        return rows.stream()
+                .map(row -> new MerchantEntry(new MerchantId(row.get(JOURNAL_ENTRIES.MERCHANT_ID)),
+                        toEntry(row, postings.getOrDefault(row.get(JOURNAL_ENTRIES.ID), List.of()))))
+                .toList();
     }
 
     private Record cursorRow(Cursor cursor, MerchantId merchant) {

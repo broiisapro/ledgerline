@@ -28,6 +28,21 @@ public class LedgerEntries {
         return writer.findEntry(id, merchant);
     }
 
+    /** An entry together with the merchant whose journal holds it. */
+    public record MerchantEntry(MerchantId merchant, JournalEntry entry) {
+    }
+
+    /**
+     * Entries of every merchant that have no place on the broker yet, in id order: the feed of the
+     * ledger topic. This is the one read here that isn't scoped to a merchant, so nothing that
+     * answers a request may use it.
+     *
+     * @param after only entries with a higher id, or empty to look from the start of the journal
+     */
+    public List<MerchantEntry> withoutBrokerOffset(Optional<EntryId> after, int limit) {
+        return writer.entriesWithoutBrokerOffset(after, limit);
+    }
+
     /** For each entry, the id of the reversal entry that reverses it, when there is one. */
     public Map<EntryId, EntryId> reversedBy(MerchantId merchant, List<EntryId> entryIds) {
         return writer.reversedBy(entryIds, merchant);
