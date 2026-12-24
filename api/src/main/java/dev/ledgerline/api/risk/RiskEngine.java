@@ -2,7 +2,6 @@ package dev.ledgerline.api.risk;
 
 import dev.ledgerline.api.common.IdGenerator;
 import dev.ledgerline.api.common.MerchantId;
-import dev.ledgerline.api.common.TransactionHelper;
 import dev.ledgerline.api.payments.risk.PaymentContext;
 import dev.ledgerline.api.payments.risk.RiskGate;
 import dev.ledgerline.api.payments.risk.RiskVerdict;
@@ -10,6 +9,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Judges a payment with the active rules and stores the decision with everything it was based on.
@@ -23,23 +25,26 @@ class RiskEngine implements RiskGate {
     private final RiskRules rules;
     private final RiskFeatureReader features;
     private final RiskDecisionStore decisions;
-    private final TransactionHelper transactions;
+    private final TransactionTemplate transaction;
     private final IdGenerator ids;
     private final Clock clock;
 
     RiskEngine(RiskRules rules, RiskFeatureReader features, RiskDecisionStore decisions,
-               TransactionHelper transactions, IdGenerator ids, Clock clock) {
+               PlatformTransactionManager transactions, IdGenerator ids, Clock clock) {
         this.rules = Objects.requireNonNull(rules, "rules");
         this.features = Objects.requireNonNull(features, "features");
         this.decisions = Objects.requireNonNull(decisions, "decisions");
-        this.transactions = Objects.requireNonNull(transactions, "transactions");
+        // not the application's shared template: under the serializable ledger strategy the data would
+        // be fixed before the wait for the card, and the attempt waited for would stay invisible
+        this.transaction = new TransactionTemplate(Objects.requireNonNull(transactions, "transactions"));
+        this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Override
     public RiskVerdict assess(PaymentContext context) {
-        RiskDecision decision = transactions.inTransaction(() -> decide(context));
+        RiskDecision decision = transaction.execute(status -> decide(context));
         RiskAssessment assessment = decision.assessment();
         return new RiskVerdict(RiskVerdict.Action.valueOf(assessment.action().name()), assessment.score(),
                 StoredRiskDecisions.reasons(assessment), decision.id());
