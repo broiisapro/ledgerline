@@ -12,7 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The managed-mode half of FR-1.18 (decision K12): a handler annotated
+ * The managed mode of the idempotency filter: a handler annotated
  * {@link IdempotencyManaged} runs its own transactions and, from its final one, hands the response
  * to {@link #complete(ResponseEntity)}. The response is rendered to bytes, stored with the key
  * inside that transaction — effect and stored response commit together — and the bytes are

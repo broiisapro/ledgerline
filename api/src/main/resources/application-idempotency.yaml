@@ -1,7 +1,7 @@
-# Idempotency configuration (workstream C, Epic 03, decision K3).
+# Idempotency configuration.
 ledgerline:
   idempotency:
-    # How long a completed key can be replayed before the key may be reused (FR-1.18: 24 h).
+    # How long a completed key can be replayed before the key may be reused (24 h).
     ttl: 24h
     # How long a claim is held before a crashed request's key becomes reclaimable.
     lease: 30s

@@ -3,7 +3,7 @@ package dev.ledgerline.api.payouts;
 import org.springframework.http.HttpStatus;
 
 /**
- * A payout the API refuses to create (FR-1.16): an amount over the available balance, nothing
+ * A payout the API refuses to create: an amount over the available balance, nothing
  * available at all, or a second payout for the same merchant, currency and UTC day. The contract
  * documents only {@code 422} codes on {@code POST /v1/payouts}, so both map to
  * {@code 422 insufficient_funds} and {@code 422 invalid_request}.

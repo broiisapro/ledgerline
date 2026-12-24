@@ -33,7 +33,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The idempotency filter of FR-1.18 and decision K12. It runs after authentication — registered as
+ * The idempotency filter. It runs after authentication — registered as
  * a plain filter with the lowest precedence, and the Spring Security chain (order -100) has already
  * resolved the merchant and rejected anonymous requests by the time this sees the request — and
  * applies to mutating methods under {@code /v1}.
@@ -164,7 +164,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
      * <p>The first attempt goes down the real filter chain, which a servlet can only use once. A
      * retry of a conflicted request is re-dispatched through the servlet container's
      * {@code RequestDispatcher}, which runs the handler again against the same cached request with
-     * a fresh response buffer (decision K12).
+     * a fresh response buffer.
      */
     private StoredResponse dispatch(CachedBodyRequest cached, FilterChain chain, HttpServletResponse response,
             MerchantId merchant, String key) {
@@ -173,7 +173,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         try {
             // A retry re-enters the chain: the filters already ran, so the container dispatches
             // straight to the servlet again, and the handler sees the cached request body and a
-            // fresh response buffer (decision K12).
+            // fresh response buffer.
             chain.doFilter(cached, buffer);
         } catch (IOException | ServletException failure) {
             throw new DispatchFailure(failure);

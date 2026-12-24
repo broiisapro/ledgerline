@@ -50,7 +50,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * FR-1.14 and the classic double-charge test: an unknown outcome is resolved by lookup, never by
+ * Payment recovery and the classic double-charge test: an unknown outcome is resolved by lookup, never by
  * charging again, and a process that dies between the processor call and tx2 is recovered by a
  * <em>fresh application context</em> on the same database and the same simulator state.
  *

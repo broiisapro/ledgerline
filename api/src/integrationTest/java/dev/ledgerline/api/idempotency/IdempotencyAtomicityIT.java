@@ -41,7 +41,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 
 /**
- * FR-1.18's atomicity claim: the stored response commits in the same transaction as the business
+ * Idempotency is atomic: the stored response commits in the same transaction as the business
  * effect, so a failure after the effect leaves neither. It drives the real
  * {@code POST /v1/ledger/transfers} endpoint and injects its faults by spying the merchant-scoped
  * {@link LedgerService}: a failure after the

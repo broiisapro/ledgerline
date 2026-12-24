@@ -3,8 +3,8 @@ package dev.ledgerline.api.payouts;
 import java.util.Optional;
 
 /**
- * The contract's payout statuses (FR-1.16). {@code in_transit} is a payout the bank rail has
- * accepted but not resolved yet (decision K24); the rail's {@code payout.paid|failed} event moves it
+ * The contract's payout statuses. {@code in_transit} is a payout the bank rail has
+ * accepted but not resolved yet; the rail's {@code payout.paid|failed} event moves it
  * to its terminal state.
  */
 public enum PayoutStatus {

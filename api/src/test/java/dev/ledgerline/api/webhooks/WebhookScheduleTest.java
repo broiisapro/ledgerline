@@ -11,7 +11,7 @@ import java.util.random.RandomGenerator;
 import org.junit.jupiter.api.Test;
 
 /**
- * The FR-1.20 retry schedule: ten attempts, each delay jittered ±20 % from its own base value and
+ * The retry schedule: ten attempts, each delay jittered ±20 % from its own base value and
  * divided by the compression factor.
  */
 class WebhookScheduleTest {

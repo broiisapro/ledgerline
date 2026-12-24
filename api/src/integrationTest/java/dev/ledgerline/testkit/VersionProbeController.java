@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Test-only controller for versioning tests: it returns the contract's own PaymentIntent example
- * (issue #21) so the HTTP path can be compared with {@code ApiVersionRenderer} output before the
- * real payments endpoints exist (Epic 04).
+ * (issue #21) so the HTTP path can be compared with {@code ApiVersionRenderer} output without
+ * going through a real endpoint.
  *
  * <p>Lives outside {@code dev.ledgerline.api} so the application's component scan never sees it;
  * integration tests register it explicitly as a bean.

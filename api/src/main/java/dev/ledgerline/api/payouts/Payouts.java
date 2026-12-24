@@ -41,7 +41,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Payouts (FR-1.16): a manual {@code POST /v1/payouts} and the daily scheduler both compute the
+ * Payouts: a manual {@code POST /v1/payouts} and the daily scheduler both compute the
  * merchant's available balance, encumber it with a hold, and hand the instruction to the simulated
  * bank rail.
  *
@@ -49,18 +49,18 @@ import org.springframework.stereotype.Component;
  * before it checks, computes, holds and inserts, with the unique
  * {@code (merchant_id, currency, payout_date)} index as the backstop: two concurrent runs produce
  * exactly one payout and one hold. The processor call runs <em>outside</em> any transaction
- * (FR-1.19) and carries the deterministic key {@code <payout id>:attempt_1}, so a submission that
+ * and carries the deterministic key {@code <payout id>:attempt_1}, so a submission that
  * is retried (by the recovery pass or by a concurrent caller) never pays twice. The call's outcome
  * moves the payout to {@code in_transit}; {@code payout.paid|failed} from the event feed is what
- * resolves it (decision K24, {@code PayoutEventListener}).
+ * resolves it ({@code PayoutEventListener}).
  */
 @Component
 public class Payouts {
 
-    /** The chart-of-accounts code of the account a payout debits (FR-1.1). */
+    /** The chart-of-accounts code of the account a payout debits. */
     public static final String MERCHANT_BALANCE_CODE = "merchant_balance";
 
-    /** The chart-of-accounts code of the account a paid payout credits (FR-1.1). */
+    /** The chart-of-accounts code of the account a paid payout credits. */
     public static final String PAYOUT_CLEARING_CODE = "payout_clearing";
 
     private static final Logger LOG = LoggerFactory.getLogger(Payouts.class);
@@ -106,7 +106,7 @@ public class Payouts {
     /**
      * Submits a created payout to the bank rail and applies the outcome, then runs
      * {@code onSubmitted} inside the final transaction (which is where a caller stores its
-     * idempotency response, decision K12).
+     * idempotency response).
      */
     public <T> T submit(Payout payout, Function<Payout, T> onSubmitted) {
         Objects.requireNonNull(payout, "payout");
@@ -167,7 +167,7 @@ public class Payouts {
         }
     }
 
-    /** One payout, scoped to the merchant; another merchant's payout is not found (FR-1.22). */
+    /** One payout, scoped to the merchant; another merchant's payout is not found. */
     public Optional<Payout> find(MerchantId merchant, String id) {
         Objects.requireNonNull(merchant, "merchant");
         Objects.requireNonNull(id, "id");
@@ -221,7 +221,7 @@ public class Payouts {
         return hasMore ? Page.of(payouts, Cursor.of(payouts.getLast().id())) : Page.last(payouts);
     }
 
-    /** The deterministic rail key of a payout's first submission (FR-1.14's pattern, decision K24). */
+    /** The deterministic rail key of a payout's first submission. */
     public static String processorKey(String payoutId) {
         return payoutId + ":attempt_1";
     }
@@ -304,7 +304,7 @@ public class Payouts {
 
     /**
      * Applies the rail's answer to the local row: the payout is {@code in_transit} once the rail
-     * holds the instruction, and the terminal state arrives on the event feed (decision K24). The
+     * holds the instruction, and the terminal state arrives on the event feed. The
      * guarded update makes a concurrent duplicate submission a no-op.
      */
     private Payout recordSubmission(Payout payout, PayoutOutcome outcome) {

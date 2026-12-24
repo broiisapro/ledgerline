@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * The key grammar of FR-1.18 and draft-ietf-httpapi-idempotency-key-header-07: a bare RFC 8941
+ * The key grammar of draft-ietf-httpapi-idempotency-key-header-07: a bare RFC 8941
  * token or an {@code sf-string}, 1–255 characters, nothing else.
  */
 class IdempotencyKeyTest {

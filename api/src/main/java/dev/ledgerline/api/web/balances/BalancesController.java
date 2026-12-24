@@ -15,10 +15,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The merchant balances surface (FR-1.4): {@code GET /v1/balances} returns the pending, posted and
+ * The merchant balances surface: {@code GET /v1/balances} returns the pending, posted and
  * available balances of the merchant's {@code merchant_balance} account per currency, in
  * normal-side presentation. With {@code as_of} the rows are computed from the postings up to that
- * inclusive instant (FR-1.7).
+ * inclusive instant.
  */
 @RestController
 @RequestMapping("/v1/balances")

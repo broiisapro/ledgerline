@@ -4570,7 +4570,7 @@ components:
   schemas:
     CurrencyCode:
       type: string
-      description: ISO 4217 currency code. Phase 1 supports CAD, USD, EUR and JPY.
+      description: ISO 4217 currency code. Supported are CAD, USD, EUR and JPY.
       enum: [CAD, USD, EUR, JPY]
       example: CAD
     AccountType:
@@ -6776,7 +6776,7 @@ components:
         email:
           type: string
           # a simple pattern instead of `format: email`: the validator's Apache Commons check
-          # rejects the reserved `.test` TLD the demo account uses (decision K26)
+          # rejects the reserved `.test` TLD the demo account uses
           pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
           example: demo@ledgerline.test
         name:
@@ -6839,7 +6839,7 @@ components:
       properties:
         email:
           type: string
-          # see User.email: a pattern the demo `.test` address satisfies (decision K26)
+          # see User.email: a pattern the demo `.test` address satisfies
           pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
           example: demo@ledgerline.test
         password:

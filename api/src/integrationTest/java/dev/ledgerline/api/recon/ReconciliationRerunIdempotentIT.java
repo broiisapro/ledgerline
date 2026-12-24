@@ -3,7 +3,6 @@ package dev.ledgerline.api.recon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import dev.ledgerline.api.PostgresIT;
 import dev.ledgerline.api.common.MerchantId;
@@ -27,7 +26,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.jooq.DSLContext;
-import org.jooq.impl.DSL;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,7 +46,7 @@ class ReconciliationRerunIdempotentIT extends PostgresIT {
     private static final LocalDate RERUN_DATE = LocalDate.of(2026, 10, 5);
     private static final LocalDate RACE_DATE_A = LocalDate.of(2026, 10, 6);
     private static final LocalDate RACE_DATE_B = LocalDate.of(2026, 10, 7);
-    // the test classes share a database and a date has one run, so no other class may use this date
+    // the test classes share a database and a date has one card run, so no other class may use these dates
     private static final LocalDate SAME_DATE = LocalDate.of(2026, 9, 25);
     private static final LocalDate CARD_AND_RAIL_DATE = LocalDate.of(2026, 9, 24);
 
@@ -203,14 +201,9 @@ class ReconciliationRerunIdempotentIT extends PostgresIT {
         assertEquals(1, settlementEntryCount(merchant.merchantId()));
     }
 
-    /**
-     * The database still allows one run per date, whatever its type; this test runs once that older
-     * rule is gone.
-     */
+    /** The bank rail sends its own file, so a date can have a card run and a rail run. */
     @Test
     void aRailRunOfTheSameDateIsNotTakenForTheCardRun() {
-        assumeFalse(dsl.fetchExists(DSL.selectOne().from("pg_constraint")
-                .where("conname = 'recon_runs_settlement_date_key'")), "a date can only have one run yet");
         AuthTestSupport.NewMerchant merchant = fixtures.merchant();
         Instant now = CARD_AND_RAIL_DATE.atTime(10, 0).toInstant(java.time.ZoneOffset.UTC);
         clock.set(now);

@@ -19,15 +19,15 @@ import org.springframework.stereotype.Component;
 
 /**
  * Creates a merchant with its owner user, then hands the new merchant to every
- * {@link MerchantCreatedListener} in the same transaction (FR-1.1, decision K11).
+ * {@link MerchantCreatedListener} in the same transaction.
  *
  * <p>Either the merchant, its user and everything the listeners create commit together, or none of
  * it exists; a merchant without a chart of accounts would be unusable, so this is deliberately one
  * transaction. The ledger's {@code ChartOfAccounts} is the first listener (issue #25); tests and
  * {@code AuthTestSupport} call this directly because dashboard signup does not exist yet.
  *
- * <p>New merchants write {@link ApiVersion#LATEST} explicitly into {@code default_api_version}
- * (decision K9); the schema's column default of {@code 2026-11-01} is never relied on.
+ * <p>New merchants write {@link ApiVersion#LATEST} explicitly into {@code default_api_version};
+ * the schema's column default of {@code 2026-11-01} is never relied on.
  */
 @Component
 public class MerchantProvisioner {

@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 /**
  * Identifier of a merchant: {@code mch_} followed by 26 lowercase Crockford base32 characters
- * (decision K5, and the pattern the contract publishes).
+ * (the pattern the contract publishes).
  */
 public record MerchantId(String value) {
 

@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Binds {@code ledgerline.payments.*} (the recovery worker's schedule, FR-1.14) and brings in the
+ * Binds {@code ledgerline.payments.*} (the recovery worker's schedule) and brings in the
  * defaults that another module may replace.
  */
 @Configuration(proxyBeanMethods = false)

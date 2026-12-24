@@ -21,11 +21,11 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The merchant's event feed behind FR-1.20's {@code /v1/events}: the transactional outbox is the
+ * The merchant's event feed behind {@code /v1/events}: the transactional outbox is the
  * source of truth, so every row here is exactly the event some business transaction committed.
  *
  * <p>Events are stored canonically at LATEST; {@code api_version} on the response names the version
- * the request asked for, and the version-transform advice renders the object down to it (FR-1.21).
+ * the request asked for, and the version-transform advice renders the object down to it.
  */
 @Component
 public class EventFeedService {

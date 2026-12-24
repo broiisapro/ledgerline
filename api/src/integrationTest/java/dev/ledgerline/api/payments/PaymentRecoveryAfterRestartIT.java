@@ -54,7 +54,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * The permanent K45 regression: the demo clock's offset and instant are persisted, so a fresh
+ * The demo clock must survive a restart: its offset and instant are persisted, so a fresh
  * application context on the same database restores the same business time and a
  * {@code processor_attempts} row that ran into a processor timeout becomes due again instead of
  * sitting a month in the future. Without the stored clock offset this test fails: the restarted

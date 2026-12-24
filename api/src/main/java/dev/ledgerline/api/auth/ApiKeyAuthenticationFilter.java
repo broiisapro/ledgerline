@@ -17,7 +17,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Authenticates {@code Authorization: Bearer sk_test_…} requests (FR-1.22).
+ * Authenticates {@code Authorization: Bearer sk_test_…} requests.
  *
  * <p>It runs after {@code RequestIdFilter} and before authorization. A missing, malformed, unknown
  * or revoked key leaves the request anonymous, and the chain's entry point answers the uniform

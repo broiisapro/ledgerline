@@ -13,9 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The merchant's event feed (FR-1.20, the contract's {@code /v1/events}): what the transactional
+ * The merchant's event feed (the contract's {@code /v1/events}): what the transactional
  * outbox committed, newest first, filtered by type or aggregate. The payload is the canonical event
- * object; the version-transform advice renders it at the request's API version (FR-1.21).
+ * object; the version-transform advice renders it at the request's API version.
  */
 @RestController
 @RequestMapping("/v1/events")

@@ -7,7 +7,7 @@ import java.time.ZoneId;
 
 /**
  * A {@link Clock} the integration tests move by hand, so lease and TTL expiry are exercised in
- * milliseconds instead of real hours (FR-1.18, decision K3). It replaces the application's clock
+ * milliseconds instead of real hours. It replaces the application's clock
  * bean via {@code @Primary} in the test context only.
  */
 public final class MutableClock extends Clock {

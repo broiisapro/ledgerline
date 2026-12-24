@@ -15,7 +15,7 @@ import java.time.Instant;
  *
  * <p>macOS {@code Instant.now()} happens to have microsecond resolution, Linux has nanoseconds, so
  * an assertion that compares a clock instant with a row read back is green on one OS and red on the
- * other unless it compares like for like (decision K56). Test-only helper: production code always
+ * other unless it compares like for like. Test-only helper: production code always
  * writes microsecond-precision instants from its injected clock.
  */
 public final class DatabaseInstants {

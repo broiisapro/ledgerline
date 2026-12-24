@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * {@code POST /v1/webhook_deliveries/{id}/retry} (FR-1.20): queues another attempt of a failed (or
+ * {@code POST /v1/webhook_deliveries/{id}/retry}: queues another attempt of a failed (or
  * already delivered) delivery. The event id, and therefore the {@code webhook-id} the receiver
  * dedupes on, does not change.
  */

@@ -15,7 +15,7 @@ import org.jooq.impl.DSL;
 import org.springframework.stereotype.Component;
 
 /**
- * The {@code processor_attempts} work list of FR-1.11/FR-1.14: one row per processor call, with the
+ * The {@code processor_attempts} work list: one row per processor call, with the
  * deterministic idempotency key the call used. An attempt with {@code outcome='unknown'} plus a due
  * {@code next_lookup_at} is the recovery worker's queue.
  *

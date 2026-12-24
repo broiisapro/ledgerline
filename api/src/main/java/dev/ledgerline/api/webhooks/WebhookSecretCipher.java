@@ -10,7 +10,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Component;
 
 /**
- * Encrypts endpoint signing secrets at rest (FR-1.20: the {@code whsec_} secret is returned once
+ * Encrypts endpoint signing secrets at rest (the {@code whsec_} secret is returned once
  * and never readable again, so it is stored encrypted rather than hashed — the dispatcher has to
  * recover the exact bytes to sign).
  *

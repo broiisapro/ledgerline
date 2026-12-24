@@ -35,7 +35,7 @@ class PayoutSettlementDateIT extends PostgresIT {
     private static final Instant RESOLVED_AT = Instant.parse("2026-10-08T23:59:58Z");
     private static final Instant APPLIED_AT = Instant.parse("2026-10-09T00:00:03Z");
     // Settlement dates are unique across the integration suite: every class shares the one
-    // Testcontainers database and recon_runs.settlement_date is unique, so a date another class
+    // Testcontainers database and a date has one card run, so a date another class
     // already completed would be replayed here instead of reconciled.
     private static final LocalDate FALLBACK_DATE = LocalDate.of(2027, 3, 1);
     private static final LocalDate FALLBACK_NEXT_DATE = FALLBACK_DATE.plusDays(1);

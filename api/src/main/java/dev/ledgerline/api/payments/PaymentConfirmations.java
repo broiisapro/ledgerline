@@ -36,8 +36,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The confirm flow of FR-1.11/FR-1.12: the two-transaction flow with the external processor call in
- * between (decision K12).
+ * The confirm flow: the two-transaction flow with the external processor call in
+ * between.
  *
  * <ol>
  *   <li>{@link #begin} validates the test payment method against the processor module's
@@ -45,17 +45,16 @@ import org.springframework.transaction.annotation.Transactional;
  *       reduced card on the intent, moves the intent to {@code processing} and writes the
  *       {@code processor_attempts} row with the deterministic key {@code <pi_id>:attempt_<n>} —
  *       one transaction.
- *   <li>{@link #charge} runs {@code ProcessorClient.charge} with that key, outside any transaction
- *       (FR-1.19, decision A6).
+ *   <li>{@link #charge} runs {@code ProcessorClient.charge} with that key, outside any transaction.
  *   <li>{@link #finish} records the outcome, and on approval posts the PENDING capture entry
- *       (decision K31: Dr {@code processor_receivable} gross / Cr {@code merchant_balance} net /
+ *       (Dr {@code processor_receivable} gross / Cr {@code merchant_balance} net /
  *       Cr {@code fee_revenue} fee), moves the intent with {@code PaymentIntents.transition} and
  *       publishes the matching event — one transaction, which the caller also completes the
  *       idempotency response in.
  * </ol>
  *
  * <p>The processor key is deterministic and never regenerated: a recovery that finds an unknown
- * outcome calls {@code lookup} with the same key, never {@code charge} with a new one (FR-1.14).
+ * outcome calls {@code lookup} with the same key, never {@code charge} with a new one.
  */
 @Component
 public class PaymentConfirmations {
@@ -175,7 +174,7 @@ public class PaymentConfirmations {
     }
 
     /**
-     * Completes an attempt from the processor's recorded answer (FR-1.14): the recovery worker's
+     * Completes an attempt from the processor's recorded answer: the recovery worker's
      * path, which shares every line after the claim with the confirm flow. Returns null when the
      * attempt was already completed — the caller must not post anything.
      */
@@ -231,7 +230,7 @@ public class PaymentConfirmations {
 
     private PaymentIntent finishUnknown(ChargeCompletion completion, String errorClass, int latencyMs) {
         // the intent stays processing; the recovery worker looks the charge up by the same key with
-        // capped exponential backoff and never charges again (FR-1.14)
+        // capped exponential backoff and never charges again
         Instant now = truncatedNow();
         if (!attempts.recordUnknownIfOpen(completion.attemptId(), latencyMs, errorClass,
                 now.plus(properties.recovery().initialBackoff()))) {
@@ -242,7 +241,7 @@ public class PaymentConfirmations {
     }
 
     /**
-     * The FR-1.11 card rule, using the simulator's own allowlist: a documented {@code pm_test_*}
+     * The card rule, using the simulator's own allowlist: a documented {@code pm_test_*}
      * token, or an allowlisted test PAN with expiry and CVC. Anything else is
      * {@code 400 test_mode_only}; the raw method never leaves this method, and only the reduced
      * card is returned.
@@ -314,8 +313,9 @@ public class PaymentConfirmations {
     /**
      * A capture must never surface an unexpected ledger rejection as a 500: the funds guard is the
      * contract's {@code 422 insufficient_funds}, and any other rule is a {@code 400 invalid_request}
-     * naming the rejection. The guard fix (K37) makes the funds case unreachable from the capture
-     * path, but a future entry-shape change must still fail as a problem response.
+     * naming the rejection. The guard only rejects an entry that lowers the available balance, so a
+     * capture cannot reach the funds case today, but a future entry-shape change must still fail as
+     * a problem response.
      */
     static PaymentException ledgerRejection(PostResult.Rejected rejected) {
         return switch (rejected.code()) {

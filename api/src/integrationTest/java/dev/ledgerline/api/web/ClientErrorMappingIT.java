@@ -22,7 +22,7 @@ import org.springframework.web.multipart.MultipartException;
 
 /**
  * The framework's client-error paths through {@link GlobalExceptionHandler}: a request the API cannot
- * read is a 4xx problem document, never a 500. Schemathesis found the media-type one (FR-1.27); the
+ * read is a 4xx problem document, never a 500. Schemathesis found the media-type one; the
  * parameter-type case is the same class of bug on the query string.
  */
 @AutoConfigureMockMvc

@@ -14,7 +14,7 @@ import org.jooq.DSLContext;
 import org.springframework.stereotype.Component;
 
 /**
- * The daily payout run (FR-1.16): every {@code daily} merchant whose UTC time the injected clock has
+ * The daily payout run: every {@code daily} merchant whose UTC time the injected clock has
  * reached is paid out once per currency with an available balance. Once the day's payout for a
  * currency exists, the unique {@code (merchant_id, currency, payout_date)} index makes every later
  * tick a no-op, so the run is safe to poll repeatedly.

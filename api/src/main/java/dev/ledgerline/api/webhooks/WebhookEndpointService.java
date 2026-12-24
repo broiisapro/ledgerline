@@ -29,12 +29,12 @@ import org.jooq.Record;
 import org.springframework.stereotype.Component;
 
 /**
- * The webhook endpoint and delivery management behind FR-1.20 (the contract's
+ * The webhook endpoint and delivery management (the contract's
  * {@code /v1/webhook_endpoints*} operations): create (secret returned once), list, get, update,
  * list deliveries and manually retry a delivery.
  *
  * <p>Every query is scoped by the authenticated merchant, so another merchant's id is
- * indistinguishable from a nonexistent one and answers {@code 404} (FR-1.22, decision K10). The
+ * indistinguishable from a nonexistent one and answers {@code 404}. The
  * API's status words are the contract's ({@code enabled}/{@code disabled}, {@code succeeded}); the
  * stored values keep the schema's vocabulary ({@code active}, {@code delivered}) and are mapped at
  * this boundary.
@@ -228,7 +228,7 @@ public class WebhookEndpointService {
     }
 
     /**
-     * The endpoint URL contract (decision K23): an absolute URL with a host, HTTPS unless
+     * The endpoint URL contract: an absolute URL with a host, HTTPS unless
      * {@code ledgerline.webhooks.allow-insecure-urls} is on, which compose, the demo and tests set
      * for their local {@code http://webhook-sink:8090} receiver.
      */
@@ -322,7 +322,7 @@ public class WebhookEndpointService {
 
     /**
      * A stored endpoint. {@code secret} is non-null only on the create response; the contract's
-     * {@code secret} field is omitted everywhere else (FR-1.20).
+     * {@code secret} field is omitted everywhere else.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record StoredEndpoint(String id, String url, List<String> enabledEvents, String apiVersion, String status,

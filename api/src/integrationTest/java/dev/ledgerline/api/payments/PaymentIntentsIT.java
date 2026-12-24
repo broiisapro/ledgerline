@@ -32,7 +32,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * FR-1.10/FR-1.11 over HTTP: create, read, list (filters and cursor pagination), cancel, the
+ * Payment intents over HTTP: create, read, list (filters and cursor pagination), cancel, the
  * cross-merchant 404, and the transition API's event publishing and illegal-state problems. Every
  * exchange is validated against the committed contract.
  */

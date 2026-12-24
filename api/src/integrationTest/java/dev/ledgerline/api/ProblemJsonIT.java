@@ -20,8 +20,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * FR-1.22: every error is RFC 9457 problem+json with {@code type, title, status, code, detail} and
- * the {@code request_id} of the request, and every path that no workstream has implemented yet
+ * Every error is RFC 9457 problem+json with {@code type, title, status, code, detail} and
+ * the {@code request_id} of the request, and every path that is not implemented yet
  * answers {@code 501} in that shape instead of a Tomcat error page. {@code /v1} paths require an
  * API key since issue #19, so the stub tests authenticate with {@link AuthTestSupport}.
  */
@@ -57,7 +57,7 @@ class ProblemJsonIT extends PostgresIT {
 
     @Test
     void mutatingPathsAnswer501TooAndEveryRequestGetsItsOwnId() throws Exception {
-        // since the idempotency filter (FR-1.18) a mutating POST carries its Idempotency-Key; these
+        // since the idempotency filter a mutating POST carries its Idempotency-Key; these
         // two requests keep distinct keys so both reach the stub instead of replaying each other
         String first = mockMvc.perform(post("/v1/no_such_resource")
                         .header(HttpHeaders.AUTHORIZATION, authorization)
