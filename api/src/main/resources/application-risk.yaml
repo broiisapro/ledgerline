@@ -1,0 +1,8 @@
+# The risk check in front of every payment.
+ledgerline:
+  risk:
+    # on | off. On everywhere unless it is switched off: local runs, tests, the compose stack and the
+    # hosted demo. When it is off, every payment is allowed and no decision is stored.
+    enabled: ${LEDGERLINE_RISK_ENABLED:on}
+    # A Spring resource location, read once at startup. For a file on disk: file:/path/to/rules.yaml
+    rules: ${LEDGERLINE_RISK_RULES:classpath:risk/rules.yaml}
