@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * {@code to_account}, so the random workload drains each account by a random walk; more
  * importantly, the Schemathesis run uses the same seeded merchant key and can drive accounts to
  * their overdraft limit before the load run starts. A drained account then rejects every transfer
- * into it with {@code 422 insufficient_funds} — the Wave 3 audit's 1.26 % error rate was this
+ * into it with {@code 422 insufficient_funds} — a measured 1.26 % error rate was this
  * class of failure, not a product defect. The load test cannot rely on the fuzzer leaving its
  * accounts alone, so it funds them itself.
  *

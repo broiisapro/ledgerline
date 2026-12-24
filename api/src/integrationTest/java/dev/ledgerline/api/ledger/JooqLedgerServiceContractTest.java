@@ -40,6 +40,9 @@ class JooqLedgerServiceContractTest extends PostgresIT implements LedgerServiceC
     private ConcurrencyRetryPolicy retryPolicy;
 
     @Autowired
+    private ConcurrencyStrategy strategy;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     private MerchantId merchant;
@@ -51,7 +54,7 @@ class JooqLedgerServiceContractTest extends PostgresIT implements LedgerServiceC
         merchant = ids.merchantId();
         jdbc.update("INSERT INTO merchants (id, name) VALUES (?, ?)", merchant.value(), "ledger contract");
         clock = TestClock.at(START);
-        ledger = new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics)
+        ledger = new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics, strategy)
                 .forMerchant(merchant);
     }
 

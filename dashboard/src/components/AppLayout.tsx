@@ -22,7 +22,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const session = useSession();
   const signOut = useSignOut();
   const merchant = session.data?.merchant;
-  // The simulator console is a demo-mode page; its entry hides everywhere else (decision K6/K17).
+  // The simulator console is a demo-mode page; its entry hides everywhere else.
   const visibleNavItems = navItems.filter((item) => item.demoOnly !== true || isDemoMode(session.data));
 
   return (

@@ -46,10 +46,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * threads running two hundred transfers each among ten accounts, two of them deliberately hot,
  * against real PostgreSQL.
  *
- * <p>The forced interleaving is what makes the classic bug detectable every time (decision K54): a
+ * <p>The forced interleaving is what makes the classic bug detectable every time: a
  * {@link ProjectionWriteSeam} holds the first two writers that touch one account after both have
  * read its projection and before either writes, so the two transactions provably carry the same
- * {@code version} into the conditional update. The hot account holds exactly one transfer's worth
+ * {@code version} into the conditional update. Under the pessimistic strategy the second writer
+ * can't read yet, so the first is held until the second is queued for its lock. The hot account holds exactly one transfer's worth
  * more than a single transfer spends, so exactly one of the two may commit; the loser must come
  * back through the retry policy, re-read the reduced balance and be rejected. Removing the
  * {@code AND version = ?} predicate lets both commit and fails at that assertion on every run.
@@ -88,15 +89,18 @@ class TransferRaceIT extends PostgresIT {
     private ConcurrencyRetryPolicy retryPolicy;
 
     @Autowired
+    private ConcurrencyStrategy strategy;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
     void hundredThreadsConserveMoneyAndNeverOverdraw() throws Exception {
         MerchantId merchant = ids.merchantId();
         jdbc.update("INSERT INTO merchants (id, name) VALUES (?, ?)", merchant.value(), "transfer race");
-        ForcedInterleaving interleaving = new ForcedInterleaving();
+        ForcedInterleaving interleaving = new ForcedInterleaving(strategy, jdbc);
         JooqLedgerService ledger = new JooqLedgerService(dsl, writer, Clock.systemUTC(), retryPolicy,
-                transactions, ids, metrics, interleaving, null).forMerchant(merchant);
+                transactions, ids, metrics, strategy, interleaving, null).forMerchant(merchant);
 
         List<AccountId> accounts = new ArrayList<>();
         List<Long> funding = new ArrayList<>();
@@ -201,9 +205,10 @@ class TransferRaceIT extends PostgresIT {
 
     /**
      * The deterministic lost update of FR-1.17. The source holds {@link #HOT_FUNDING} (1000) and
-     * each transfer spends 800: either alone leaves 200, both together would leave -600. Both
-     * writers read the same projection version (the seam guarantees it), so with the predicate one
-     * wins and the other is retried into {@code INSUFFICIENT_FUNDS}; without it both commit.
+     * each transfer spends 800: either alone leaves 200, both together would leave -600. The seam
+     * guarantees that the two overlap, so one wins and the other ends in
+     * {@code INSUFFICIENT_FUNDS}, after a retry or after waiting for the lock. Without the
+     * strategy's protection both commit.
      *
      * @return the id of the one entry that committed
      */
@@ -302,14 +307,25 @@ class TransferRaceIT extends PostgresIT {
     /**
      * The test side of {@link ProjectionWriteSeam}: the first two writers that touch the armed
      * account stop after their read and wait until both have arrived, so both carry the same
-     * {@code account_balances.version} into the conditional update. Every later writer passes
-     * straight through, and {@link #disarm()} makes the hook inert for the stress phase.
+     * {@code account_balances.version} into the conditional update. Only under the pessimistic
+     * strategy may the first go on earlier: once the second is waiting for its row lock. Every
+     * later writer passes straight through, and {@link #disarm()} makes the hook inert for the
+     * stress phase.
      */
     private static final class ForcedInterleaving implements ProjectionWriteSeam {
 
+        private static final long TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30);
+
+        private final ConcurrencyStrategy strategy;
+        private final JdbcTemplate jdbc;
         private final AtomicReference<AccountId> watched = new AtomicReference<>();
         private final AtomicInteger arrivals = new AtomicInteger();
         private final CountDownLatch bothRead = new CountDownLatch(2);
+
+        ForcedInterleaving(ConcurrencyStrategy strategy, JdbcTemplate jdbc) {
+            this.strategy = strategy;
+            this.jdbc = jdbc;
+        }
 
         void arm(AccountId account) {
             watched.set(account);
@@ -328,15 +344,25 @@ class TransferRaceIT extends PostgresIT {
             }
             bothRead.countDown();
             try {
-                if (!bothRead.await(30, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException(
-                            "only one writer reached the projection seam; the forced interleaving needs two");
+                long deadline = System.nanoTime() + TIMEOUT_NANOS;
+                while (!bothRead.await(5, TimeUnit.MILLISECONDS) && !theOtherWaitsForOurLock()) {
+                    if (System.nanoTime() > deadline) {
+                        throw new IllegalStateException(
+                                "only one writer reached the projection seam; the forced interleaving needs two");
+                    }
                 }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("interrupted while forcing the lost-update interleaving",
                         interrupted);
             }
+        }
+
+        /** Runs on the connection of the transaction that is held at the seam. */
+        private boolean theOtherWaitsForOurLock() {
+            return strategy == ConcurrencyStrategy.PESSIMISTIC && Boolean.TRUE.equals(jdbc.queryForObject(
+                    "select exists (select 1 from pg_locks where not granted "
+                            + "and pg_backend_pid() = any (pg_blocking_pids(pid)))", Boolean.class));
         }
     }
 }

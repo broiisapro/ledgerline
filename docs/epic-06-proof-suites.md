@@ -312,8 +312,8 @@ images as the rest of the project.
   answers a different question. Scraping the API's own counter before and after the run is the only
   measurement that can tell a busy stack from a healthy one, and an unavailable scrape is reported as
   unavailable instead of zero.
-- **Size the pool, then give the core to the saturated container.** The four acquisitions per
-  transfer made the pool the first queue; #185 removed one of them, and the final profile
+- **Size the pool, then give the core to the saturated container.** A transfer used to take four
+  connections, which made the pool the first queue. Since #185 it takes three, and the final profile
   waits 6.5 ms per acquisition at 24 connections. The next ceiling was Postgres at one core, so the
   second core went to the database rather than to a larger pool.
 - **The load generator is part of the measurement.** A closed workload that starts a new virtual user

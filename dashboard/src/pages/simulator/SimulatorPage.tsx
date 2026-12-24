@@ -140,7 +140,7 @@ function DemoConsole() {
     },
     onSuccess: (clock) => {
       setClockResult(clock);
-      // The API is the clock's source of truth (decision K49): publish the new instant to every
+      // The API is the clock's source of truth: publish the new instant to every
       // page's default dates and let the data that depends on time refetch.
       queryClient.setQueryData(apiClockQueryKey, clock.now);
       void queryClient.invalidateQueries({ queryKey: ["merchant-balances"] });
