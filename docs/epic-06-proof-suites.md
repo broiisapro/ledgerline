@@ -136,8 +136,10 @@ key to reuse, the script provisions a fresh merchant through the compose `seed` 
 `provision` mode (the smoke check's path) and reads the `SEED RESULT:` line, so the run can never
 spend the load test's accounts or change its balances. The committed spec and a
 `schemathesis.toml` are passed into the container read-only. The checks are
-exactly `not_a_server_error` and `response_schema_conformance`: any 5xx fails, and any response body
-that does not match the operation's documented schema fails. A hook in
+exactly `no_unplanned_server_error` and `response_schema_conformance`: any 5xx fails, and any response
+body that does not match the operation's documented schema fails. The first is the built-in
+`not_a_server_error` with one exception: an operation whose contract lists `501` is agreed on but may
+not be built yet, so its `501` with the code `not_implemented` passes. A hook in
 `scripts/schemathesis/schemathesis_hooks.py` runs `before_call` and attaches a fresh `ik_<32 hex>` idempotency key
 to every mutating request; reusing one key across generated bodies would turn the run into a
 tour of `422 idempotency_key_reused` instead of exercising the handlers. The run writes a JSON and a
