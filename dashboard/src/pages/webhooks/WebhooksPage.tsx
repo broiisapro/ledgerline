@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { Dialog } from "../../components/Dialog";
 import { SecretRevealDialog } from "../../components/SecretRevealDialog";
 import { Timestamp } from "../../components/Timestamp";
+import { RotateSecretDialog } from "./RotateSecretDialog";
 
 type EventType = components["schemas"]["EventType"];
 type WebhookDelivery = components["schemas"]["WebhookDelivery"];
@@ -36,9 +37,9 @@ const DELIVERY_STATUS_STYLES: Record<WebhookDeliveryStatus, string> = {
 };
 
 /**
- * FR-1.29's webhooks page: endpoints with create (secret revealed once) and edit, and a delivery
- * log per endpoint with every attempt's status code, latency, error class and response excerpt,
- * plus a resend action.
+ * FR-1.29's webhooks page: endpoints with create and secret rotation (each secret revealed once)
+ * and edit, and a delivery log per endpoint with every attempt's status code, latency, error class
+ * and response excerpt, plus a resend action.
  */
 export function WebhooksPage() {
   const queryClient = useQueryClient();
@@ -58,6 +59,8 @@ export function WebhooksPage() {
   const [editing, setEditing] = useState<WebhookEndpoint | null>(null);
   const [editEvents, setEditEvents] = useState<Set<EventType>>(new Set());
   const [editEnabled, setEditEnabled] = useState(true);
+
+  const [rotating, setRotating] = useState<WebhookEndpoint | null>(null);
 
   const endpointCursor = endpointCursorStack.at(-1);
   const deliveryCursor = deliveryCursorStack.at(-1);
@@ -238,6 +241,9 @@ export function WebhooksPage() {
                   </button>
                   <button type="button" className={SMALL_BUTTON} onClick={() => openEdit(endpoint)}>
                     Edit
+                  </button>
+                  <button type="button" className={SMALL_BUTTON} onClick={() => setRotating(endpoint)}>
+                    Rotate secret
                   </button>
                 </div>
               </li>
@@ -487,6 +493,14 @@ export function WebhooksPage() {
         secret={createdSecret}
         onClose={() => setCreatedSecret(null)}
       />
+
+      {rotating !== null && (
+        <RotateSecretDialog
+          endpoint={rotating}
+          onRotated={() => setStatus(`Signing secret of endpoint ${rotating.id} rotated.`)}
+          onClose={() => setRotating(null)}
+        />
+      )}
     </section>
   );
 }

@@ -11,10 +11,6 @@ import dev.ledgerline.api.streaming.BrokerSender.Message;
 import dev.ledgerline.api.streaming.BrokerSender.Outcome;
 import dev.ledgerline.api.versioning.ApiVersion;
 import dev.ledgerline.api.webhooks.WebhookEnvelopeRenderer;
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -22,7 +18,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.IntSupplier;
 import javax.sql.DataSource;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -46,15 +41,14 @@ import org.springframework.stereotype.Component;
  * <p>No database transaction is open while the broker is called.
  */
 @Component
-public class BrokerRelay {
+public class BrokerRelay implements BatchRelay {
 
     static final String CURSOR_NAME = "broker_relay_outbox";
 
-    /** Any fixed number that no other advisory lock uses. */
     private static final long LOCK_KEY = 5_920_146_001L;
 
     private final DSLContext dsl;
-    private final DataSource dataSource;
+    private final RelayLock lock;
     private final TransactionHelper transactions;
     private final BrokerSender sender;
     private final WebhookEnvelopeRenderer envelopes;
@@ -69,7 +63,7 @@ public class BrokerRelay {
     BrokerRelay(DSLContext dsl, DataSource dataSource, TransactionHelper transactions, BrokerSender sender,
             WebhookEnvelopeRenderer envelopes, Clock clock, OutboxProperties outbox, StreamingProperties streaming) {
         this.dsl = dsl;
-        this.dataSource = dataSource;
+        this.lock = new RelayLock(dataSource, LOCK_KEY);
         this.transactions = transactions;
         this.sender = sender;
         this.envelopes = envelopes;
@@ -78,15 +72,14 @@ public class BrokerRelay {
         this.settleNanos = streaming.settleTime().toNanos();
     }
 
-    /**
-     * Sends at most one batch.
-     *
-     * @return how many events were confirmed; 0 also when another instance is relaying
-     * @throws BrokerRelayException when the broker did not confirm everything. What it did confirm is
-     *         recorded, and the next call continues with the oldest event that is not.
-     */
+    @Override
+    public String name() {
+        return "outbox";
+    }
+
+    @Override
     public synchronized int relayBatch() {
-        return whileNoOtherInstanceRelays(() -> {
+        return lock.whileNoOtherInstanceRelays(() -> {
             long cursor = cursor();
             List<Record> events = unsent(cursor);
             for (List<Message> round : rounds(events)) {
@@ -211,28 +204,5 @@ public class BrokerRelay {
 
     private OffsetDateTime now() {
         return OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
-    }
-
-    /**
-     * Two relays at once would be correct but send most events twice, so one relays and the others
-     * skip their turn. The lock belongs to a database session, not to a transaction, and PostgreSQL
-     * releases it when the session ends, for example because the instance died.
-     */
-    private int whileNoOtherInstanceRelays(IntSupplier work) {
-        try (Connection session = dataSource.getConnection(); Statement statement = session.createStatement()) {
-            try (ResultSet locked = statement.executeQuery("SELECT pg_try_advisory_lock(" + LOCK_KEY + ")")) {
-                locked.next();
-                if (!locked.getBoolean(1)) {
-                    return 0;
-                }
-            }
-            try {
-                return work.getAsInt();
-            } finally {
-                statement.execute("SELECT pg_advisory_unlock(" + LOCK_KEY + ")");
-            }
-        } catch (SQLException failure) {
-            throw new IllegalStateException("the broker relay's lock is unavailable", failure);
-        }
     }
 }
