@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
 #
-# Puts the official ISO 20022 schemas of the bank messages Ledgerline writes into build/iso20022/,
-# where the schema tests look for them. A file is only accepted if its SHA-256 is the one below.
+# Checks that the official ISO 20022 schemas in api/src/test/resources/iso20022/, which the tests
+# validate Ledgerline's bank messages against, are exactly the published files: their SHA-256 has to
+# be the one below. A missing file is downloaded and checked the same way.
 #
 #   ./scripts/fetch-iso20022-xsd.sh
 #
-# A file that is already there with the right checksum is not downloaded again. iso20022.org can
-# refuse downloads made by scripts (HTTP 403). In that case open the address in a browser, save the
-# file in build/iso20022/ under the name shown, and run this again: it checks the file the same way.
+# iso20022.org refuses downloads made by scripts (HTTP 403). A missing file is best restored with
+# git; to get one from the source, open its address in a browser, save it under the name shown and
+# run this again.
 #
-# Licence: the ISO 20022 terms (https://www.iso20022.org/terms-use and
-# https://www.iso20022.org/intellectual-property-rights) allow the published material to be used
-# and reproduced free of charge. SWIFT, which submitted both messages, adds its own licence, linked
-# from the second page: free to use in software that supports the standards, not to be sold, and
-# not to be changed and still carry the same name. The official and only up-to-date source is
-# https://www.iso20022.org/.
+# Who owns the schemas and on what terms they are used: NOTICE.md next to them.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-target="build/iso20022"
+target="api/src/test/resources/iso20022"
 
 # file name, SHA-256, address in the ISO 20022 catalogue
 schemas="\
@@ -35,7 +31,7 @@ sha256() {
 }
 
 mkdir -p "${target}"
-download="$(mktemp "${target}/.download.XXXXXX")"
+download="$(mktemp)"
 trap 'rm -f "${download}"' EXIT
 
 failed=false
@@ -45,9 +41,9 @@ while read -r name expected address; do
   if [[ -f "${file}" ]]; then
     actual="$(sha256 "${file}")"
     if [[ "${actual}" == "${expected}" ]]; then
-      echo "iso20022: ${name} is already there, checksum ok"
+      echo "iso20022: ${name} checksum ok"
     else
-      echo "iso20022: ${file} has the wrong checksum; delete it and run this again" >&2
+      echo "iso20022: ${file} is not the published file" >&2
       echo "iso20022:   expected ${expected}" >&2
       echo "iso20022:   found    ${actual}" >&2
       failed=true

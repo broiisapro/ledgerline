@@ -1,12 +1,10 @@
 package dev.ledgerline.api.iso20022;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.net.URL;
 import javax.xml.XMLConstants;
 import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.Schema;
@@ -15,13 +13,10 @@ import javax.xml.validation.Validator;
 import org.xml.sax.SAXException;
 
 /**
- * The official schema of a bank message, as {@code scripts/fetch-iso20022-xsd.sh} leaves it in
- * {@code build/iso20022/}. Without the file a test is skipped, except where
- * {@code LEDGERLINE_ISO20022_REQUIRED=true} says it has to be there: then the test fails.
+ * The official schema of a bank message, from the test resources in {@code iso20022/}. A missing
+ * file fails the tests; they are never skipped.
  */
 final class OfficialSchema {
-
-    private static final Path DIRECTORY = Path.of("..", "build", "iso20022");
 
     private final Schema schema;
 
@@ -30,17 +25,13 @@ final class OfficialSchema {
     }
 
     static OfficialSchema of(String message) throws SAXException {
-        Path file = DIRECTORY.resolve(message + ".xsd");
-        boolean present = Files.isRegularFile(file);
-        if (Boolean.parseBoolean(System.getenv("LEDGERLINE_ISO20022_REQUIRED"))) {
-            assertThat(present).as("%s, from scripts/fetch-iso20022-xsd.sh", file).isTrue();
-        }
-        assumeTrue(present, () -> file + " is missing; run scripts/fetch-iso20022-xsd.sh");
+        URL file = OfficialSchema.class.getResource("/iso20022/" + message + ".xsd");
+        assertThat(file).as("the schema of %s in the test resources", message).isNotNull();
 
         SchemaFactory factory = SchemaFactory.newDefaultInstance();
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        return new OfficialSchema(factory.newSchema(file.toFile()));
+        return new OfficialSchema(factory.newSchema(file));
     }
 
     /** Throws the first thing the schema doesn't allow. */
