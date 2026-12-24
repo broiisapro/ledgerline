@@ -177,6 +177,11 @@ public class PaymentIntents extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false).defaultValue(DSL.field(DSL.raw("now()"), SQLDataType.TIMESTAMPWITHTIMEZONE)), this, "");
 
+    /**
+     * The column <code>payment_intents.review_status</code>.
+     */
+    public final TableField<Record, String> REVIEW_STATUS = createField(DSL.name("review_status"), SQLDataType.CLOB, this, "");
+
     private PaymentIntents(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -370,6 +375,7 @@ public class PaymentIntents extends TableImpl<Record> {
             Internal.createCheck(this, DSL.name("payment_intents_fee_minor_check"), "((fee_minor >= 0))", true),
             Internal.createCheck(this, DSL.name("payment_intents_pm_exp_month_check"), "(((pm_exp_month >= 1) AND (pm_exp_month <= 12)))", true),
             Internal.createCheck(this, DSL.name("payment_intents_processor_outcome_check"), "((processor_outcome = ANY (ARRAY['pending'::text, 'approved'::text, 'declined'::text, 'unknown'::text])))", true),
+            Internal.createCheck(this, DSL.name("payment_intents_review_status_check"), "((review_status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text])))", true),
             Internal.createCheck(this, DSL.name("payment_intents_status_check"), "((status = ANY (ARRAY['requires_payment_method'::text, 'processing'::text, 'succeeded'::text, 'failed'::text, 'canceled'::text, 'partially_refunded'::text, 'refunded'::text, 'disputed'::text, 'dispute_lost'::text])))", true)
         );
     }

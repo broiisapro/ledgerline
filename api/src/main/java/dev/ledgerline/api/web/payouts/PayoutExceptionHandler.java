@@ -9,7 +9,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Maps {@link PayoutException} to the contract's problem+json shape (FR-1.22). */
+/** Maps {@link PayoutException} to the contract's problem+json shape. */
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class PayoutExceptionHandler {

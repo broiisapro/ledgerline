@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 /**
- * The endpoint URL contract (decision K23): HTTPS by default, {@code http://} only while
+ * The endpoint URL contract: HTTPS by default, {@code http://} only while
  * {@code ledgerline.webhooks.allow-insecure-urls} is on (compose's webhook-sink).
  */
 class WebhookEndpointUrlTest {

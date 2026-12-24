@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 
 /**
- * FR-1.27 coverage: every operation in {@code openapi/ledgerline.yaml} must have at least one
+ * Contract coverage: every operation in {@code openapi/ledgerline.yaml} must have at least one
  * integration-test exchange that {@code ContractValidation.valid()} accepted. The matcher records
  * each validated exchange, so this test reads what the rest of the suite actually did instead of a
  * hand-maintained list.

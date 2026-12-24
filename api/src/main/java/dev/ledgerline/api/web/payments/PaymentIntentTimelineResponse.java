@@ -2,19 +2,23 @@ package dev.ledgerline.api.web.payments;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.ledgerline.api.payments.PaymentTimeline;
+import dev.ledgerline.api.payments.risk.RiskDecisionView;
 import java.time.Instant;
 import java.util.List;
 
 /**
  * The contract's {@code PaymentIntentTimeline}: items oldest first, cursor-paged. Only the detail
- * object of the item's {@code type} is present; everything else is null and omitted.
+ * object of the item's {@code type} is present; everything else is null and omitted. {@code risk} is
+ * the latest risk decision, omitted for a payment that was never judged.
  */
 public record PaymentIntentTimelineResponse(String paymentIntentId, List<TimelineItemResponse> data,
+                                            @JsonInclude(JsonInclude.Include.NON_NULL) RiskDecisionView risk,
                                             String nextCursor) {
 
     static PaymentIntentTimelineResponse from(String paymentIntentId, PaymentTimeline.Timeline timeline) {
         return new PaymentIntentTimelineResponse(paymentIntentId,
-                timeline.data().stream().map(TimelineItemResponse::from).toList(), timeline.nextCursor());
+                timeline.data().stream().map(TimelineItemResponse::from).toList(), timeline.risk(),
+                timeline.nextCursor());
     }
 
     /** The contract's {@code TimelineItem}. */

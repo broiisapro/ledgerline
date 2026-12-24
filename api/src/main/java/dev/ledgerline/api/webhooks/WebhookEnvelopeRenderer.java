@@ -11,12 +11,12 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Renders the webhook envelope {@code {id, type, api_version, created, data: {object}}} (FR-1.20,
- * the contract's {@code WebhookEventEnvelope}).
+ * Renders the webhook envelope {@code {id, type, api_version, created, data: {object}}} (the
+ * contract's {@code WebhookEventEnvelope}).
  *
  * <p>The object is stored canonically at {@link ApiVersion#LATEST}; an endpoint pinned to an older
  * version has the whole envelope rendered down the shared transformer chain by
- * {@link ApiVersionRenderer} (FR-1.21), so a webhook and the event feed's JSON for the same object
+ * {@link ApiVersionRenderer}, so a webhook and the event feed's JSON for the same object
  * and version are byte-identical representations.
  */
 @Component

@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
 
 /**
- * The merchant a request is acting as, and the API version it is rendered at (decisions K10, K11).
+ * The merchant a request is acting as, and the API version it is rendered at.
  *
  * <p>Request-scoped: one instance per HTTP request, reading the {@link MerchantPrincipal} the
  * authentication filter put into the security context. On a {@code /v1} path the principal is
@@ -31,7 +31,7 @@ public class CurrentMerchant {
 
     /**
      * The version this request's responses are rendered at: the {@code Ledgerline-Version} header
-     * if present, else the API key's pin, else {@link ApiVersion#DEFAULT} (decision K9). An unknown
+     * if present, else the API key's pin, else {@link ApiVersion#DEFAULT}. An unknown
      * header value was already rejected with {@code 400 unknown_api_version} by the filter.
      */
     public ApiVersion apiVersion() {

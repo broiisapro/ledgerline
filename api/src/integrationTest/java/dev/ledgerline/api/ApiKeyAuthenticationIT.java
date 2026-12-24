@@ -27,9 +27,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * FR-1.22: {@code Authorization: Bearer sk_test_…} authenticates {@code /v1}; keys are stored only
+ * {@code Authorization: Bearer sk_test_…} authenticates {@code /v1}; keys are stored only
  * as a peppered HMAC plus the display prefix; the version resolves as header, then key pin, then
- * LATEST (decision K9); and another merchant's object is a {@code 404}, never a {@code 403}.
+ * LATEST; and another merchant's object is a {@code 404}, never a {@code 403}.
  *
  * <p>The probe endpoints under {@code /v1/test/**} belong to this test's context only and expose
  * what {@link CurrentMerchant} resolved, which is otherwise only observable through endpoints that

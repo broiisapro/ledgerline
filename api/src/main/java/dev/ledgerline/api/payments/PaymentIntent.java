@@ -8,9 +8,11 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * One payment intent row (FR-1.10, FR-1.11): the mutable state of a card payment, its reduced card
+ * One payment intent row: the mutable state of a card payment, its reduced card
  * metadata (only brand, last four and expiry are ever stored) and the links to the journal entry
  * that captured it.
+ *
+ * <p>{@code reviewStatus} is null unless the risk check held the payment.
  *
  * <p>{@code feeMinor}, {@code processorRef} and the refund summary are not columns of
  * {@code payment_intents}: the fee and the capture link are on the row, the processor reference
@@ -19,6 +21,7 @@ import java.util.Objects;
  */
 public record PaymentIntent(String id, MerchantId merchantId, long amountMinor, CurrencyCode currency,
                             String description, PiState state, String failureCode,
+                            ReviewStatus reviewStatus,
                             String pmBrand, String pmLast4, Integer pmExpMonth, Integer pmExpYear,
                             String processorRef, Long feeMinor, long amountCapturedMinor,
                             long amountRefundedMinor, long refundCount, String statusBeforeDispute,

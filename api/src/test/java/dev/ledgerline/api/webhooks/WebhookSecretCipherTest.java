@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** The AES-GCM secret-at-rest format (FR-1.20): round-trip, fresh IVs and tamper rejection. */
+/** The AES-GCM secret-at-rest format: round-trip, fresh IVs and tamper rejection. */
 class WebhookSecretCipherTest {
 
     private static final byte[] SECRET = "a decoded signing secret".getBytes(UTF_8);

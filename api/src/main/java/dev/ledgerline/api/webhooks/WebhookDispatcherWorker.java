@@ -7,7 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Drives {@link WebhookDispatcher} on a fixed delay (FR-1.20). Integration tests switch it off and
+ * Drives {@link WebhookDispatcher} on a fixed delay. Integration tests switch it off and
  * call {@code dispatchDue()} by hand, so no test waits on a poll.
  */
 @Component

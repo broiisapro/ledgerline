@@ -19,7 +19,7 @@ import java.util.TreeMap;
 /**
  * A response that buffers status, headers and bytes in memory until the wrapped transaction has
  * committed, so a retried request can discard a failed attempt's response and start with a fresh
- * buffer, and the bytes stored for idempotent replay are exactly the bytes sent (decision K12).
+ * buffer, and the bytes stored for idempotent replay are exactly the bytes sent.
  * Nothing reaches the real response from this wrapper except through the filter's final write.
  */
 final class BufferedResponse extends HttpServletResponseWrapper {

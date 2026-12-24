@@ -142,6 +142,11 @@ public class RmPaymentsList extends TableImpl<Record> {
      */
     public final TableField<Record, OffsetDateTime> UPDATED_AT = createField(DSL.name("updated_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6).nullable(false), this, "");
 
+    /**
+     * The column <code>rm_payments_list.review_status</code>.
+     */
+    public final TableField<Record, String> REVIEW_STATUS = createField(DSL.name("review_status"), SQLDataType.CLOB, this, "");
+
     private RmPaymentsList(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }

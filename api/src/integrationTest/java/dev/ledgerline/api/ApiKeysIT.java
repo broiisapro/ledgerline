@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * FR-1.22 dashboard API key management: create (secret shown once), list (prefixes only), roll and
+ * Dashboard API key management: create (secret shown once), list (prefixes only), roll and
  * revoke — session-only, contract-validated, with the key's lifecycle proven end to end.
  */
 @AutoConfigureMockMvc

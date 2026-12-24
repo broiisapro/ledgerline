@@ -25,7 +25,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Mints, verifies and manages merchant API keys (FR-1.22).
+ * Mints, verifies and manages merchant API keys.
  *
  * <p>A key is {@code sk_test_} followed by 32 base62 characters from {@link SecureRandom}. The
  * database only ever sees its HMAC-SHA256 under a server pepper plus the 12-character display
@@ -39,9 +39,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>Authentication records {@code last_used_at} through {@link ApiKeyUsageRecorder}, which writes
  * at most once per key per minute so a busy API does not commit a bookkeeping update on every
- * request (issue #185, decision K57).
+ * request (issue #185).
  *
- * <p>{@link #list} pages by key id, which is time-ordered (decision K5), so the newest key is
+ * <p>{@link #list} pages by key id, which is time-ordered, so the newest key is
  * first and the cursor is just the last id of the page, made opaque.
  */
 @Component
@@ -76,13 +76,13 @@ public class ApiKeyService {
         }
     }
 
-    /** Mints a key for the merchant, pinned to {@link ApiVersion#LATEST} (decision K9). */
+    /** Mints a key for the merchant, pinned to {@link ApiVersion#LATEST}. */
     public IssuedApiKey issue(MerchantId merchant) {
         return issue(merchant, DEFAULT_KEY_NAME);
     }
 
     /**
-     * Mints a named key for the merchant, pinned to {@link ApiVersion#LATEST} (decision K9), and
+     * Mints a named key for the merchant, pinned to {@link ApiVersion#LATEST}, and
      * returns the only copy of the secret. The caller must hand it to the client before it is lost.
      */
     public IssuedApiKey issue(MerchantId merchant, String name) {

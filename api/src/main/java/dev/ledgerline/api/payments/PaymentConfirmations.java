@@ -36,8 +36,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The confirm flow of FR-1.11/FR-1.12: the two-transaction flow with the external processor call in
- * between (decision K12).
+ * The confirm flow: the two-transaction flow with the external processor call in
+ * between.
  *
  * <ol>
  *   <li>{@link #begin} validates the test payment method against the processor module's
@@ -45,23 +45,26 @@ import org.springframework.transaction.annotation.Transactional;
  *       reduced card on the intent, moves the intent to {@code processing} and writes the
  *       {@code processor_attempts} row with the deterministic key {@code <pi_id>:attempt_<n>} —
  *       one transaction.
- *   <li>{@link #charge} runs {@code ProcessorClient.charge} with that key, outside any transaction
- *       (FR-1.19, decision A6).
+ *   <li>{@link #charge} runs {@code ProcessorClient.charge} with that key, outside any transaction.
  *   <li>{@link #finish} records the outcome, and on approval posts the PENDING capture entry
- *       (decision K31: Dr {@code processor_receivable} gross / Cr {@code merchant_balance} net /
+ *       (Dr {@code processor_receivable} gross / Cr {@code merchant_balance} net /
  *       Cr {@code fee_revenue} fee), moves the intent with {@code PaymentIntents.transition} and
  *       publishes the matching event — one transaction, which the caller also completes the
  *       idempotency response in.
  * </ol>
  *
  * <p>The processor key is deterministic and never regenerated: a recovery that finds an unknown
- * outcome calls {@code lookup} with the same key, never {@code charge} with a new one (FR-1.14).
+ * outcome calls {@code lookup} with the same key, never {@code charge} with a new one.
  */
 @Component
 public class PaymentConfirmations {
 
     /** The allowlist deals exclusively in test cards; this is only a sanity range. */
     private static final Pattern CVC = Pattern.compile("\\d{3,4}");
+
+    /** The documented tokens of the allowlist. */
+    private static final List<String> TOKENS = List.of("pm_test_visa", "pm_test_decline_generic",
+            "pm_test_decline_insufficient_funds", "pm_test_timeout", "pm_test_dispute");
 
     private static final String MERCHANT_BALANCE = "merchant_balance";
     private static final String PROCESSOR_RECEIVABLE = "processor_receivable";
@@ -110,12 +113,31 @@ public class PaymentConfirmations {
         }
         intents.recordPaymentMethod(intentId, card.brand(), card.last4(), card.expMonth(), card.expYear());
         intents.transition(intentId, PiAction.CONFIRM, "api", "Confirmation accepted");
+        return openAttempt(merchant, intent, card.processorPaymentMethod());
+    }
 
-        int attemptNo = attempts.nextAttemptNo("payment_intent", intentId, "charge");
-        String processorKey = intentId + ":attempt_" + attemptNo;
-        String attemptId = attempts.insertPending("payment_intent", intentId, "charge", attemptNo, processorKey);
-        return new ChargeAttempt(intentId, merchant, intent.amountMinor(), intent.currency(), intent.description(),
-                intent.metadata(), processorKey, attemptNo, attemptId, card.processorPaymentMethod());
+    /** Opens the processor attempt of a payment in {@code processing}, in the caller's transaction. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    ChargeAttempt openAttempt(MerchantId merchant, PaymentIntent intent, String paymentMethod) {
+        int attemptNo = attempts.nextAttemptNo("payment_intent", intent.id(), "charge");
+        String processorKey = intent.id() + ":attempt_" + attemptNo;
+        String attemptId = attempts.insertPending("payment_intent", intent.id(), "charge", attemptNo, processorKey);
+        return new ChargeAttempt(intent.id(), merchant, intent.amountMinor(), intent.currency(),
+                intent.description(), intent.metadata(), processorKey, attemptNo, attemptId, paymentMethod);
+    }
+
+    /**
+     * The token of an accepted test card. Only the brand and the last four digits are stored, and
+     * every allowlisted card has a token with the same two, so a payment that waited for a review
+     * can still be charged without its card number ever being kept.
+     */
+    String tokenFor(String brand, String last4) {
+        return TOKENS.stream()
+                .filter(token -> cards.find(token)
+                        .filter(card -> card.brand().equals(brand) && card.last4().equals(last4))
+                        .isPresent())
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("no test token for " + brand + " " + last4));
     }
 
     /** The processor call: outside any transaction, with the attempt's deterministic key. */
@@ -152,7 +174,7 @@ public class PaymentConfirmations {
     }
 
     /**
-     * Completes an attempt from the processor's recorded answer (FR-1.14): the recovery worker's
+     * Completes an attempt from the processor's recorded answer: the recovery worker's
      * path, which shares every line after the claim with the confirm flow. Returns null when the
      * attempt was already completed — the caller must not post anything.
      */
@@ -208,7 +230,7 @@ public class PaymentConfirmations {
 
     private PaymentIntent finishUnknown(ChargeCompletion completion, String errorClass, int latencyMs) {
         // the intent stays processing; the recovery worker looks the charge up by the same key with
-        // capped exponential backoff and never charges again (FR-1.14)
+        // capped exponential backoff and never charges again
         Instant now = truncatedNow();
         if (!attempts.recordUnknownIfOpen(completion.attemptId(), latencyMs, errorClass,
                 now.plus(properties.recovery().initialBackoff()))) {
@@ -219,7 +241,7 @@ public class PaymentConfirmations {
     }
 
     /**
-     * The FR-1.11 card rule, using the simulator's own allowlist: a documented {@code pm_test_*}
+     * The card rule, using the simulator's own allowlist: a documented {@code pm_test_*}
      * token, or an allowlisted test PAN with expiry and CVC. Anything else is
      * {@code 400 test_mode_only}; the raw method never leaves this method, and only the reduced
      * card is returned.
@@ -291,8 +313,9 @@ public class PaymentConfirmations {
     /**
      * A capture must never surface an unexpected ledger rejection as a 500: the funds guard is the
      * contract's {@code 422 insufficient_funds}, and any other rule is a {@code 400 invalid_request}
-     * naming the rejection. The guard fix (K37) makes the funds case unreachable from the capture
-     * path, but a future entry-shape change must still fail as a problem response.
+     * naming the rejection. The guard only rejects an entry that lowers the available balance, so a
+     * capture cannot reach the funds case today, but a future entry-shape change must still fail as
+     * a problem response.
      */
     static PaymentException ledgerRejection(PostResult.Rejected rejected) {
         return switch (rejected.code()) {

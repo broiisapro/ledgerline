@@ -50,7 +50,7 @@ class PaymentIntentTimelineIT extends RefundTestBase {
     /**
      * The clock every Linux CI run has and macOS does not: the API writes instants with a nanosecond
      * tail, PostgreSQL keeps microseconds, and the merged timeline must still be chronological and
-     * carry database-precision instants (decision K56).
+     * carry database-precision instants.
      */
     @TestConfiguration(proxyBeanMethods = false)
     static class NanosecondClockConfiguration {
@@ -143,7 +143,7 @@ class PaymentIntentTimelineIT extends RefundTestBase {
                     "every timeline instant is the database's microsecond value: " + occurredAt);
         }
 
-        // the state transition detail carries actor and reason, as FR-1.10 records them
+        // the state transition detail carries actor and reason, as the transition recorded them
         List<String> actors = JsonPath.read(body, "$.data[?(@.type == 'state_transition')]"
                 + ".state_transition.actor");
         assertFalse(actors.isEmpty(), body);

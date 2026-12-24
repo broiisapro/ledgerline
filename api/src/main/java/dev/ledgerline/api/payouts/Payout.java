@@ -9,9 +9,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * One payout (FR-1.16): its amount is encumbered by a hold until the bank rail resolves it. On
+ * One payout: its amount is encumbered by a hold until the bank rail resolves it. On
  * {@code paid} the payout entry posts and the hold is released; on {@code failed} the hold is only
- * released (decision K31).
+ * released.
  */
 public record Payout(String id, MerchantId merchantId, CurrencyCode currency, long amountMinor,
                      PayoutStatus status, LocalDate payoutDate, Optional<String> holdId,

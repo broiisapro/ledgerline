@@ -5,9 +5,9 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
- * A published API version, named by its date ({@code Ledgerline-Version}, FR-1.21).
+ * A published API version, named by its date ({@code Ledgerline-Version}).
  *
- * <p>Phase 1 ships two: {@link #V_2026_11_01} renders timestamps as Unix seconds and
+ * <p>There are two: {@link #V_2026_11_01} renders timestamps as Unix seconds and
  * {@link #V_2027_02_01} renders them as RFC 3339 strings and reports refunds as
  * {@code {total_minor, count}}. An unknown value is a client error, never a fallback.
  */
@@ -21,7 +21,7 @@ public record ApiVersion(String value) implements Comparable<ApiVersion> {
 
     /**
      * The version a request gets when neither the {@code Ledgerline-Version} header nor the API
-     * key names one (decision K9): resolution order is header, then key pin, then this value.
+     * key names one: resolution order is header, then key pin, then this value.
      * It is {@link #LATEST}, and new API keys pin {@link #LATEST} explicitly, so a request that
      * names nothing gets the current representation rather than the oldest one.
      */

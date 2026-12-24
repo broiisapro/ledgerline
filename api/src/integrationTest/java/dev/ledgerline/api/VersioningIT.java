@@ -35,7 +35,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * FR-1.21: the canonical (LATEST) representation is rendered down to the request's version by one
+ * The canonical (LATEST) representation is rendered down to the request's version by one
  * shared chain — the HTTP response advice and {@link ApiVersionRenderer} must agree, list responses
  * transform element-wise, and problem+json bodies never change.
  *

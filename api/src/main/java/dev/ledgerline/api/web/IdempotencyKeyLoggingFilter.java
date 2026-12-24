@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Puts an {@code idempotency_key} into the logging context (FR-1.30), hashed.
+ * Puts an {@code idempotency_key} into the logging context, hashed.
  *
  * <p>The value is the first 16 hex characters of SHA-256(key), so log lines can be correlated
  * across a request's retries without the raw key — which is a credential-shaped value a client

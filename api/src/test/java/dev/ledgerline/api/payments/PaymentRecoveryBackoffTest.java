@@ -6,7 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** FR-1.14's exact schedule: 1 s, 2 s, 4 s … capped at 60 s. */
+/** The exact retry schedule: 1 s, 2 s, 4 s … capped at 60 s. */
 class PaymentRecoveryBackoffTest {
 
     private static final PaymentsProperties.Recovery RECOVERY = PaymentsProperties.Recovery.defaults();

@@ -38,7 +38,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Disputes from the processor feed (FR-1.16, decisions K29 and K31):
+ * Disputes from the processor feed:
  *
  * <ul>
  *   <li>{@code dispute.opened}: a forced {@code DISPUTE_DEBIT} for the amount plus the merchant's
@@ -125,8 +125,8 @@ public class DisputeEventListener implements ProcessorEventListener {
         String disputeId = dsl.select(DISPUTES.ID).from(DISPUTES)
                 .where(DISPUTES.PROCESSOR_DISPUTE_REF.eq(disputeRef)).fetchOne(DISPUTES.ID);
 
-        // Dr merchant_balance (amount + fee) / Cr processor_receivable (amount) / Cr fee_revenue (fee)
-        // (decision K31). DISPUTE_DEBIT is a forced type: it may overdraw the merchant, and the
+        // Dr merchant_balance (amount + fee) / Cr processor_receivable (amount) / Cr fee_revenue (fee).
+        // DISPUTE_DEBIT is a forced type: it may overdraw the merchant, and the
         // transition below records that it did.
         Account balance = requireAccount(merchant, "merchant_balance", currency);
         Account receivable = requireAccount(merchant, "processor_receivable", currency);
@@ -171,7 +171,7 @@ public class DisputeEventListener implements ProcessorEventListener {
         CurrencyCode currency = CurrencyCode.valueOf(dispute.get(DISPUTES.CURRENCY));
         long amount = dispute.get(DISPUTES.AMOUNT_MINOR);
 
-        // Dr processor_receivable / Cr merchant_balance (decision K31): the amount comes back and the
+        // Dr processor_receivable / Cr merchant_balance: the amount comes back and the
         // fee stays with the platform. The funds were forced out of the merchant, so the reversal is
         // the legal path back and must not be rejectable.
         Account balance = requireAccount(merchant, "merchant_balance", currency);
@@ -203,7 +203,7 @@ public class DisputeEventListener implements ProcessorEventListener {
             LOG.debug("dispute {} was already resolved; event {} is a replay", disputeRef, event.id());
             return;
         }
-        // No entry (decision K31): the debit is permanent.
+        // No entry: the debit is permanent.
         intents.transition(dispute.get(DISPUTES.PAYMENT_INTENT_ID), PiAction.DISPUTE_LOST, "processor",
                 "Dispute " + disputeRef + " lost");
     }
@@ -242,7 +242,7 @@ public class DisputeEventListener implements ProcessorEventListener {
                 .orElse(null);
     }
 
-    /** The chargeback fee is the merchant's configured {@code dispute_fee_minor} (FR-1.16). */
+    /** The chargeback fee is the merchant's configured {@code dispute_fee_minor}. */
     private long disputeFee(MerchantId merchant) {
         Long fee = dsl.select(MERCHANTS.DISPUTE_FEE_MINOR).from(MERCHANTS)
                 .where(MERCHANTS.ID.eq(merchant.value())).fetchOne(MERCHANTS.DISPUTE_FEE_MINOR);

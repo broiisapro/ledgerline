@@ -2,6 +2,7 @@ package dev.ledgerline.api.streaming;
 
 import dev.ledgerline.api.outbox.OutboxProperties;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -10,10 +11,10 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
 /**
- * Drives {@link BrokerRelay} when {@code ledgerline.outbox.mode} includes the broker.
+ * Drives the relays when {@code ledgerline.outbox.mode} includes the broker.
  *
- * <p>It has a thread of its own instead of a {@code @Scheduled} method: all fixed-delay jobs share
- * one thread, and a broker that doesn't answer would hold up webhooks, payouts and hold expiry.
+ * <p>Each relay has a thread of its own instead of a {@code @Scheduled} method: all fixed-delay jobs
+ * share one thread, and a broker that doesn't answer would hold up webhooks, payouts and hold expiry.
  */
 @Component
 public class BrokerRelayWorker implements SmartLifecycle {
@@ -21,16 +22,16 @@ public class BrokerRelayWorker implements SmartLifecycle {
     private static final Logger LOG = LoggerFactory.getLogger(BrokerRelayWorker.class);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(10);
 
-    private final BrokerRelay relay;
+    private final List<BatchRelay> relays;
     private final boolean enabled;
     private final int batchSize;
     private final long pollIntervalMs;
 
-    private Thread thread;
+    private List<Thread> threads = List.of();
     private CountDownLatch stop;
 
-    public BrokerRelayWorker(BrokerRelay relay, OutboxProperties properties) {
-        this.relay = relay;
+    public BrokerRelayWorker(List<BatchRelay> relays, OutboxProperties properties) {
+        this.relays = List.copyOf(relays);
         this.enabled = properties.mode().sendsToBroker() && properties.relay().enabled();
         this.batchSize = properties.relay().batchSize();
         this.pollIntervalMs = properties.relay().pollIntervalMs();
@@ -43,19 +44,21 @@ public class BrokerRelayWorker implements SmartLifecycle {
 
     @Override
     public synchronized void start() {
-        if (thread != null) {
+        if (isRunning()) {
             return;
         }
         CountDownLatch stopped = new CountDownLatch(1);
         stop = stopped;
-        thread = Thread.ofVirtual().name("broker-relay").start(() -> run(stopped));
+        threads = relays.stream()
+                .map(relay -> Thread.ofVirtual().name("broker-relay-" + relay.name()).start(() -> run(relay, stopped)))
+                .toList();
     }
 
-    private void run(CountDownLatch stopped) {
+    private void run(BatchRelay relay, CountDownLatch stopped) {
         try {
             boolean more = false;
             while (!stopped.await(more ? 0 : pollIntervalMs, TimeUnit.MILLISECONDS)) {
-                more = poll();
+                more = poll(relay);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -63,34 +66,37 @@ public class BrokerRelayWorker implements SmartLifecycle {
     }
 
     /** One batch; true when there is probably another one waiting. */
-    private boolean poll() {
+    private boolean poll(BatchRelay relay) {
         try {
             return relay.relayBatch() >= batchSize;
         } catch (RuntimeException failure) {
-            LOG.warn("the broker relay's batch failed and will be continued", failure);
+            LOG.warn("a batch of the {} relay failed and will be continued", relay.name(), failure);
             return false;
         }
     }
 
-    /** Lets the batch in progress finish; what it can't finish in time is sent again after a restart. */
+    /** Lets the batches in progress finish; what they can't finish in time is sent again after a restart. */
     @Override
     public synchronized void stop() {
-        if (thread == null) {
+        if (!isRunning()) {
             return;
         }
         stop.countDown();
+        long deadline = System.nanoTime() + STOP_TIMEOUT.toNanos();
         try {
-            if (!thread.join(STOP_TIMEOUT)) {
-                LOG.warn("the broker relay is still waiting for the broker and is abandoned");
+            for (Thread thread : threads) {
+                if (!thread.join(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())))) {
+                    LOG.warn("{} is still waiting for the broker and is abandoned", thread.getName());
+                }
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
-        thread = null;
+        threads = List.of();
     }
 
     @Override
     public synchronized boolean isRunning() {
-        return thread != null;
+        return !threads.isEmpty();
     }
 }
