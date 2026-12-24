@@ -47,8 +47,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * the merchant-scoped ledger service, the same mechanism {@link IdempotencyAtomicityIT} uses.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        // Every background worker is off: these properties replace the list in PostgresIT, and Mockito
+        // fails if a worker calls the spied ledger while a test is stubbing it.
         "ledgerline.outbox.relay.enabled=false",
-        "ledgerline.webhooks.dispatcher.enabled=false"
+        "ledgerline.webhooks.dispatcher.enabled=false",
+        "ledgerline.payments.recovery.enabled=false",
+        "ledgerline.recon.scheduler.enabled=false",
+        "ledgerline.payouts.scheduler.enabled=false",
+        "ledgerline.processor.events.enabled=false",
+        "ledgerline.ledger.holds.expiry.enabled=false"
 })
 class IdempotencyKeyLoggingIT extends PostgresIT {
 

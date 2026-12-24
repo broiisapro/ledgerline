@@ -70,6 +70,9 @@ class PointInTimeBoundaryTest extends PostgresIT {
     private ConcurrencyRetryPolicy retryPolicy;
 
     @Autowired
+    private ConcurrencyStrategy strategy;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -180,7 +183,7 @@ class PointInTimeBoundaryTest extends PostgresIT {
     private JooqLedgerService postgresLedger(TestClock clock) {
         MerchantId merchant = ids.merchantId();
         jdbc.update("INSERT INTO merchants (id, name) VALUES (?, ?)", merchant.value(), "point in time");
-        return new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics)
+        return new JooqLedgerService(dsl, writer, clock, retryPolicy, transactions, ids, metrics, strategy)
                 .forMerchant(merchant);
     }
 
