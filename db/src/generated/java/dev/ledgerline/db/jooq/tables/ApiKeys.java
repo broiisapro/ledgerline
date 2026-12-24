@@ -7,6 +7,7 @@ package dev.ledgerline.db.jooq.tables;
 import dev.ledgerline.db.jooq.DefaultSchema;
 import dev.ledgerline.db.jooq.Indexes;
 import dev.ledgerline.db.jooq.Keys;
+import dev.ledgerline.db.jooq.tables.ApiKeyRateBuckets.ApiKeyRateBucketsPath;
 import dev.ledgerline.db.jooq.tables.Merchants.MerchantsPath;
 
 import java.time.OffsetDateTime;
@@ -14,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 
+import org.jooq.Check;
 import org.jooq.Condition;
 import org.jooq.Field;
 import org.jooq.ForeignKey;
@@ -113,6 +115,11 @@ public class ApiKeys extends TableImpl<Record> {
      * The column <code>api_keys.rolled_at</code>.
      */
     public final TableField<Record, OffsetDateTime> ROLLED_AT = createField(DSL.name("rolled_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
+    /**
+     * The column <code>api_keys.rate_limit_per_second</code>.
+     */
+    public final TableField<Record, Integer> RATE_LIMIT_PER_SECOND = createField(DSL.name("rate_limit_per_second"), SQLDataType.INTEGER, this, "");
 
     private ApiKeys(Name alias, Table<Record> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
@@ -223,6 +230,26 @@ public class ApiKeys extends TableImpl<Record> {
             _apiKeys = new ApiKeysPath(this, Keys.API_KEYS__API_KEYS_ROLLED_FROM_ID_FKEY, null);
 
         return _apiKeys;
+    }
+
+    private transient ApiKeyRateBucketsPath _apiKeyRateBuckets;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>api_key_rate_buckets</code> table
+     */
+    public ApiKeyRateBucketsPath apiKeyRateBuckets() {
+        if (_apiKeyRateBuckets == null)
+            _apiKeyRateBuckets = new ApiKeyRateBucketsPath(this, null, Keys.API_KEY_RATE_BUCKETS__API_KEY_RATE_BUCKETS_KEY_ID_FKEY.getInverseKey());
+
+        return _apiKeyRateBuckets;
+    }
+
+    @Override
+    public List<Check<Record>> getChecks() {
+        return Arrays.asList(
+            Internal.createCheck(this, DSL.name("api_keys_rate_limit_per_second_check"), "(((rate_limit_per_second >= 1) AND (rate_limit_per_second <= 1000000)))", true)
+        );
     }
 
     @Override
