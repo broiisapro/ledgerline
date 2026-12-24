@@ -66,6 +66,9 @@ class LockingStrategiesIT extends PostgresIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private ConcurrencyStrategy applicationStrategy;
+
     private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
     private final ExecutorService threads = Executors.newFixedThreadPool(2);
 
@@ -73,6 +76,13 @@ class LockingStrategiesIT extends PostgresIT {
     void stopThreads() throws InterruptedException {
         threads.shutdownNow();
         assertTrue(threads.awaitTermination(30, TimeUnit.SECONDS), "the writers must stop");
+    }
+
+    /** Without this, a run of the suite with {@code -Pledgerline.concurrency} could test the default. */
+    @Test
+    void theApplicationRunsTheStrategyTheBuildAskedFor() {
+        assertEquals(ConcurrencyStrategy.parse(System.getProperty("ledgerline.concurrency", "optimistic")),
+                applicationStrategy);
     }
 
     /**
