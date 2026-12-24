@@ -74,6 +74,10 @@ docker compose down -v
 gitleaks detect --source . --log-opts="--all" # expect "no leaks found"
 ```
 
+`./scripts/verify-dod.sh 1` runs all of these commands with their own settings, ports and compose
+project, checks the text each one has to print, and reports PASS or FAIL line by line. Add `--no-load`
+to leave out the load test, whose floors need an idle machine.
+
 Every command above is part of the definition of done, and the CI workflows (`ci.yml`, `nightly.yml`
 and `load.yml`) run all of them except the last: CI scans only the new commits for secrets, and the
 scan of the full history is a release step. `./gradlew check` runs the Testcontainers PostgreSQL suite
