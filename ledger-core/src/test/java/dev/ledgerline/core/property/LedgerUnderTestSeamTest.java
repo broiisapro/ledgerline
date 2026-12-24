@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * Proves the {@link dev.ledgerline.core.fixtures.gen.LedgerUnderTest} differential seam with the
  * in-memory ledger on both sides: the same random command sequences run against two independent
  * implementations, and every balance, trial balance and entry is compared after every step. The
- * Wave 2 Postgres tier plugs its jOOQ ledger in as the primary and reuses the same machinery.
+ * Postgres tier plugs its jOOQ ledger in as the primary and reuses the same machinery.
  */
 @Tag("property")
 class LedgerUnderTestSeamTest {

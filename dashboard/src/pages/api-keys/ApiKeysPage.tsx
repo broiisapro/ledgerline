@@ -29,7 +29,7 @@ const STATUS_STYLES: Record<ApiKey["status"], string> = {
 /**
  * FR-1.29's API keys page: the list shows only the display prefix, create and roll reveal the new
  * secret exactly once, and revoke asks for confirmation first. Every mutation is
- * session-authenticated, so the client attaches the CSRF token from the session (decision K14).
+ * session-authenticated, so the client attaches the CSRF token from the session.
  */
 export function ApiKeysPage() {
   const queryClient = useQueryClient();

@@ -212,7 +212,8 @@ the seeds and the Gatling report as release assets.
   resolves them by advancing the clock.
 - **One seed service with a health-check marker.** `--wait` must mean "the demo data is ready", not
   "the seed process started"; the `seed.done` file is that signal, and the service stays alive for
-  one health-check interval after writing it. The service is idempotent because compose is the
+  one health-check interval after writing it. The marker holds the start time of the container that
+  wrote it, so one left in the checkout by an earlier stack doesn't count (#184). The service is idempotent because compose is the
   developer's everyday command.
 - **The load merchant is separate.** The Gatling transfers would fill the demo merchant's ledger
   explorer with thousands of two-posting entries and make the as-of picker slow; a second merchant
@@ -245,8 +246,7 @@ the seeds and the Gatling report as release assets.
 
 ## Verification
 
-- `cp .env.example .env && docker compose -p <project> up -d --build --wait` on a fresh volume
-  (the checkout's old `loadtest/build/seed/seed.done` removed first; a fresh clone has none): the
+- `cp .env.example .env && docker compose -p <project> up -d --build --wait` on a fresh volume: the
   four long-running services healthy and the seed complete. Seed output:
   `SEED OK: 500 payment intents over 30 days, 1000 load accounts, 30 reconciliation runs`.
 - `./scripts/smoke.sh` → `SMOKE OK` (matched=2, breaks=0).
@@ -289,12 +289,8 @@ the seeds and the Gatling report as release assets.
   PostgreSQL, but a separately restarted simulator is brought forward, never rewound; a
   multi-instance API with different start times would need a single owner for the clock in a later
   phase.
-- **The load numbers are not in this document.** They come from an idle-machine run of `load.yml`
+- **The load numbers are not in this document.** They come from a run on an idle machine
   and are recorded in `summary.json` and the README at release; a run while other workstreams are
   building is a pipeline check, not a measurement.
-- **`--wait` can return early after `down -v` on a checkout that still has the old seed marker.**
-  `seed.done` lives on the bind-mounted `loadtest/build/seed` and the seed clears it only after the
-  JVM starts; a fresh clone has no marker, but a developer who reuses a checkout should wait for the
-  new `SEED OK` (or remove `loadtest/build/seed/seed.done` before `up`).
 - **The hosted demo needs accounts this repository cannot create.** Creating the Render and Neon
   accounts is a manual step.

@@ -183,6 +183,19 @@ export function nextDayAtSix(date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1, 6, 0, 0));
 }
 
+/**
+ * The start of the first day nobody has used: normally the day after the clock's. When the clock is
+ * behind the newest reconciled day, the days up to that one answer with their stored report instead
+ * of a run over the new payments, and the day after it can hold payments that are not reconciled
+ * yet, because a day is reconciled on the next one.
+ */
+export function freshDay(clock, lastReconciledDate) {
+  if (lastReconciledDate === undefined || businessDate(clock) >= lastReconciledDate) {
+    return nextDayAtSix(clock);
+  }
+  return nextDayAtSix(nextDayAtSix(new Date(`${lastReconciledDate}T00:00:00Z`)));
+}
+
 export async function advanceTo(sessionState, from, target) {
   const seconds = Math.round((target.getTime() - from.getTime()) / 1000);
   assert(seconds >= 1, `cannot move the simulated clock backwards to ${target.toISOString()}`);

@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The seeded-account and API-key feeder (FR-1.28). The Wave 3 seed writes the demo merchant's
+ * The seeded-account and API-key feeder (FR-1.28). The seed writes the demo merchant's
  * 1,000 transfer accounts to {@code loadtest/build/seed/accounts.csv}; the same file may also carry
  * the bearer key, and the seed can write the key to {@code loadtest/build/seed/api-key.txt}
  * instead. {@code LEDGERLINE_LOAD_ACCOUNTS} and {@code LEDGERLINE_LOAD_API_KEY_FILE} override both

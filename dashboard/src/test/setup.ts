@@ -19,7 +19,7 @@ afterEach(() => {
   resetMockState();
   // A test that switches to fake timers must restore them in its own `afterEach`. A leak freezes
   // every later async query in the same file — a 1 s `findBy*` then polls a clock that never
-  // advances — which is one of the ways a suite turns flaky on a busy machine (K55).
+  // advances — which is one of the ways a suite turns flaky on a busy machine.
   if (vi.isFakeTimers()) {
     throw new Error("a test leaked fake timers; call vi.useRealTimers() in its afterEach");
   }

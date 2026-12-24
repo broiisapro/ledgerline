@@ -39,10 +39,9 @@ import org.springframework.stereotype.Component;
  * {@code refunds}, {@code payouts} and {@code disputes}, and the only writes are the settlement
  * bookkeeping columns of those tables plus the reconciliation tables themselves.
  *
- * <p>{@link #claimRun(LocalDate, String, Instant)} is the run's database guard: the unique
- * {@code settlement_date} turns a concurrent second run into an update of the same row (which locks
- * it until the first run commits), so two runs for one date can never both import and settle the
- * same file.
+ * <p>{@link #claimRun(LocalDate, String, Instant)} is the run's database guard: a concurrent
+ * second run for the same date waits for the first to commit and then gets its row, so two runs for
+ * one date can never both import and settle the same file.
  */
 @Component
 class ReconciliationRepository {
@@ -62,17 +61,20 @@ class ReconciliationRepository {
 
     /** Creates the run or, when the date already has one, returns that run's id. */
     String claimRun(LocalDate settlementDate, String fileSha256, Instant now) {
-        String id = dsl.insertInto(RECON_RUNS)
+        dsl.insertInto(RECON_RUNS)
                 .columns(RECON_RUNS.ID, RECON_RUNS.SETTLEMENT_DATE, RECON_RUNS.STATUS,
                         RECON_RUNS.FILE_SHA256, RECON_RUNS.STARTED_AT)
                 .values(ids.next("rr"), settlementDate, "running", fileSha256, offsetDateTime(now))
-                // the no-op update is what locks an existing run row until its owner commits, so a
-                // concurrent run for the same date waits and then sees the stored report
-                .onConflict(RECON_RUNS.SETTLEMENT_DATE)
-                .doUpdate().set(RECON_RUNS.ID, RECON_RUNS.ID)
-                .returning(RECON_RUNS.ID)
+                // names no index, so it works with whichever unique rule the table has; the insert
+                // waits for a concurrent run of the same date to commit or roll back
+                .onConflictDoNothing()
+                .execute();
+        // a separate statement, so it sees the row that run committed; the lock keeps it to one run
+        String id = dsl.select(RECON_RUNS.ID).from(RECON_RUNS)
+                .where(RECON_RUNS.SETTLEMENT_DATE.eq(settlementDate))
+                .forUpdate()
                 .fetchOne(RECON_RUNS.ID);
-        return Objects.requireNonNull(id, "the run upsert must return the run id");
+        return Objects.requireNonNull(id, "the date must have a run after claiming it");
     }
 
     Optional<ReconRun> findRun(String id) {
