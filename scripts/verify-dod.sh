@@ -269,7 +269,7 @@ phase_2() {
   # the run above used optimistic, the default
   local strategy
   for strategy in serializable pessimistic; do
-    step "strategy-${strategy}" "./gradlew :api:integrationTest --rerun :api:propertyTest --rerun -Pledgerline.concurrency=${strategy} --no-build-cache --console=plain"
+    step "strategy-${strategy}" "./gradlew :api:integrationTest --rerun :api:propertyTest --rerun -Pledgerline.concurrency=${strategy} --continue --no-build-cache --console=plain"
     prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
     ran :api:integrationTest TransferRaceIT
     ran :api:integrationTest IdempotencyRaceIT
