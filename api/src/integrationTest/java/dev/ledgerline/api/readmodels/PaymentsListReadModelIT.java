@@ -32,7 +32,6 @@ import dev.ledgerline.core.EntryRequest;
 import dev.ledgerline.core.EntryType;
 import dev.ledgerline.core.Layer;
 import dev.ledgerline.core.Page;
-import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PostResult;
 import dev.ledgerline.core.PostingRequest;
 import java.time.Duration;
@@ -171,7 +170,7 @@ class PaymentsListReadModelIT extends PostgresIT {
         ledgers.inRetryingTransaction(() -> refunds.finish(refused,
                 new Refunds.RefundCall(new ProcessorClient.RefundOutcome.Declined("do_not_honor"), 1)));
         refunds.prepare(merchant.merchantId(), waiting, 500L, "duplicate");
-        transactions.inTransaction(() -> intents.transition(disputed, PiAction.DISPUTE_OPENED, "system", "a dispute"));
+        transactions.inTransaction(() -> intents.recordDisputeOpened(disputed, "dsp_1", "a dispute"));
         AuthTestSupport.NewMerchant other = AuthTestSupport.from(context).newMerchant();
         intents.create(other.merchantId(), 900, CurrencyCode.CAD, "someone else's", Map.of());
         log.deliverTo(readModel);
@@ -225,7 +224,7 @@ class PaymentsListReadModelIT extends PostgresIT {
         CountDownLatch changed = new CountDownLatch(1);
         try (ExecutorService other = Executors.newSingleThreadExecutor()) {
             Future<?> change = other.submit(() -> transactions.inTransaction(() -> {
-                intents.recordPaymentMethod(old, "visa", "4242", 12, 2030);
+                intents.cancel(merchant.merchantId(), old, "not wanted");
                 changed.countDown();
                 LockSupport.parkNanos(Duration.ofMillis(700).toNanos());
             }));
