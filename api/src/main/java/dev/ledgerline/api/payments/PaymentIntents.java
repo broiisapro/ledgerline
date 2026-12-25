@@ -12,6 +12,7 @@ import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
+import dev.ledgerline.api.outbox.EventsAtCommit;
 import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
@@ -61,6 +62,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Component
 public class PaymentIntents {
 
+    /** The aggregate type of the internal events that carry a payment's state after a change. */
+    public static final String STATE_AGGREGATE = "payment_intent_state";
+
     private static final DateTimeFormatter RFC_3339 = DateTimeFormatter.ISO_INSTANT;
 
     private final DSLContext dsl;
@@ -70,9 +74,11 @@ public class PaymentIntents {
     private final ConcurrencyRetryPolicy retryPolicy;
     private final TransactionHelper transactions;
     private final PaymentIntentRows rows;
+    private final EventsAtCommit atCommit;
 
     public PaymentIntents(DSLContext dsl, IdGenerator ids, Clock clock, EventPublisher publisher,
-            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows) {
+            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows,
+            EventsAtCommit atCommit) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -80,6 +86,7 @@ public class PaymentIntents {
         this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.rows = Objects.requireNonNull(rows, "rows");
+        this.atCommit = Objects.requireNonNull(atCommit, "atCommit");
     }
 
     /** Creates an intent in {@code requires_payment_method}. */
@@ -105,6 +112,7 @@ public class PaymentIntents {
                     .set(PAYMENT_INTENTS.CREATED_AT, offsetDateTime(now))
                     .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(now))
                     .execute();
+            changed(id);
             return find(merchant, id).orElseThrow();
         });
     }
@@ -186,6 +194,7 @@ public class PaymentIntents {
             throw new ConcurrencyConflictException(
                     "payment intent " + id + " changed version since it was read; the transaction must be retried");
         }
+        changed(id);
 
         dsl.insertInto(PAYMENT_INTENT_TRANSITIONS)
                 .columns(PAYMENT_INTENT_TRANSITIONS.ID, PAYMENT_INTENT_TRANSITIONS.PAYMENT_INTENT_ID,
@@ -285,6 +294,7 @@ public class PaymentIntents {
         if (updated == 0) {
             throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
         }
+        changed(id);
         return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
@@ -338,6 +348,7 @@ public class PaymentIntents {
             throw new ConcurrencyConflictException(
                     "payment intent " + intent.id() + " changed version since it was read");
         }
+        changed(intent.id());
         return require(intent.merchantId(), intent.id());
     }
 
@@ -366,6 +377,7 @@ public class PaymentIntents {
         if (updated == 0) {
             throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
         }
+        changed(id);
         return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
@@ -396,6 +408,7 @@ public class PaymentIntents {
         if (updated == 0) {
             throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
         }
+        changed(id);
         return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
@@ -410,6 +423,7 @@ public class PaymentIntents {
                 .where(PAYMENT_INTENTS.ID.eq(id)
                         .and(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR.ge(amountMinor)))
                 .execute();
+        changed(id);
     }
 
     /**
@@ -447,6 +461,19 @@ public class PaymentIntents {
                 .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
                 .where(PAYMENT_INTENTS.ID.eq(id))
                 .execute();
+        changed(id);
+    }
+
+    /**
+     * Announces a change to readers that keep a copy of the payment, with the state the transaction
+     * commits. The event is internal: merchants don't see it.
+     */
+    private void changed(String id) {
+        atCommit.publish(id, () -> {
+            MerchantId merchant = new MerchantId(requireRow(id).get(PAYMENT_INTENTS.MERCHANT_ID));
+            return new DomainEvent("payment_intent.changed", STATE_AGGREGATE, id, merchant,
+                    canonicalObject(require(merchant, id)), truncatedNow());
+        });
     }
 
     /**

@@ -10,6 +10,7 @@ import dev.ledgerline.sim.SimClock;
 import dev.ledgerline.sim.SimHttpApp;
 import dev.ledgerline.sim.rail.RailEngine;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.time.Duration;
@@ -48,7 +49,7 @@ class HttpRailClientTest extends RailClientContractTest {
                         + "org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration,"
                         + "org.springframework.boot.security.autoconfigure.actuate.web.servlet."
                         + "ManagementWebSecurityAutoConfiguration");
-        URI baseUrl = URI.create("http://localhost:"
+        URI baseUrl = URI.create("http://127.0.0.1:"
                 + simulator.getEnvironment().getProperty("local.server.port", Integer.class));
         // the first calls pay for start-up work; do not let that look like a timeout
         RailClient warm = new HttpRailClient(baseUrl, CONNECT_TIMEOUT, Duration.ofSeconds(10));
@@ -69,10 +70,10 @@ class HttpRailClientTest extends RailClientContractTest {
     @Test
     void anUnreachableRailIsUnknownForWritesAndThrowsForReads() throws IOException {
         int closedPort;
-        try (ServerSocket socket = new ServerSocket(0)) {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             closedPort = socket.getLocalPort();
         }
-        RailClient unreachable = new HttpRailClient(URI.create("http://localhost:" + closedPort),
+        RailClient unreachable = new HttpRailClient(URI.create("http://127.0.0.1:" + closedPort),
                 CONNECT_TIMEOUT, Duration.ofSeconds(1));
 
         assertThat(unreachable.create(new RailClient.RailRequest("mr_1", "mch_1", "payer@example.test", 100,

@@ -360,10 +360,11 @@ class PaymentReviewIT extends PostgresIT {
                 DSL.field("{0}->>'payment_intent_id'", String.class, JOURNAL_ENTRIES.METADATA).eq(id));
     }
 
+    /** The events merchants can see. */
     private List<String> events(String id) {
         return dsl.select(OUTBOX_EVENTS.TYPE)
                 .from(OUTBOX_EVENTS)
-                .where(OUTBOX_EVENTS.AGGREGATE_ID.eq(id))
+                .where(OUTBOX_EVENTS.AGGREGATE_ID.eq(id).and(OUTBOX_EVENTS.AGGREGATE_TYPE.eq("payment_intent")))
                 .orderBy(OUTBOX_EVENTS.SEQ)
                 .fetch(OUTBOX_EVENTS.TYPE);
     }
