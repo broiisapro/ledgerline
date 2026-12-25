@@ -3,6 +3,7 @@ package dev.ledgerline.api.readmodels;
 import static dev.ledgerline.db.jooq.Tables.OUTBOX_EVENTS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,7 +20,6 @@ import dev.ledgerline.api.payments.PaymentIntent;
 import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.api.payments.PaymentsListQuery;
 import dev.ledgerline.api.payments.Refunds;
-import dev.ledgerline.api.payments.SourcePaymentsListQuery;
 import dev.ledgerline.api.payouts.PayoutTestClock;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.api.streaming.OutboxLog;
@@ -52,6 +52,7 @@ import org.jooq.DSLContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
@@ -70,7 +71,12 @@ class PaymentsListReadModelIT extends PostgresIT {
     /** Answers from whichever query a test has chosen. */
     static final class SwitchedQuery implements PaymentsListQuery {
 
+        private final PaymentsListQuery onSource;
         private PaymentsListQuery current;
+
+        SwitchedQuery(PaymentsListQuery onSource) {
+            this.onSource = onSource;
+        }
 
         @Override
         public Page<PaymentIntent> list(MerchantId merchant, PaymentIntents.Filter filter, Cursor cursor, int limit) {
@@ -87,10 +93,15 @@ class PaymentsListReadModelIT extends PostgresIT {
             return new PayoutTestClock(Instant.parse("2026-10-17T12:00:00Z"));
         }
 
+        /** Wraps the query the application has with read models off. */
         @Bean
-        @Primary
-        SwitchedQuery switchedQuery() {
-            return new SwitchedQuery();
+        static BeanPostProcessor switchedQuery() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String name) {
+                    return bean instanceof PaymentsListQuery onSource ? new SwitchedQuery(onSource) : bean;
+                }
+            };
         }
     }
 
@@ -109,7 +120,7 @@ class PaymentsListReadModelIT extends PostgresIT {
     @Autowired
     private PayoutTestClock clock;
     @Autowired
-    private SwitchedQuery query;
+    private PaymentsListQuery served;
     @Autowired
     private PaymentsListReadModel readModel;
     @Autowired
@@ -125,13 +136,13 @@ class PaymentsListReadModelIT extends PostgresIT {
     @Autowired
     private LedgerAccounts accounts;
 
-    private PaymentsListQuery onSource;
+    private SwitchedQuery query;
     private OutboxLog log;
     private AuthTestSupport.NewMerchant merchant;
 
     @BeforeEach
     void anEmptyReadModel() {
-        onSource = SourcePaymentsListQuery.from(context);
+        query = assertInstanceOf(SwitchedQuery.class, served);
         OutboxLog.rewind(dsl, readModel.consumer());
         readModel.clear();
         log = new OutboxLog(dsl, envelopes, transactions, clock);
@@ -186,7 +197,7 @@ class PaymentsListReadModelIT extends PostgresIT {
                 CurrencyCode.CAD, "someone else's", Map.of()).id();
         log.deliverTo(readModel);
 
-        for (PaymentsListQuery each : List.of(onSource, new ReadModelPaymentsListQuery(dsl))) {
+        for (PaymentsListQuery each : List.of(query.onSource, new ReadModelPaymentsListQuery(dsl))) {
             query.current = each;
             mockMvc.perform(get("/v1/payment_intents?cursor=" + foreign)
                             .header(HttpHeaders.AUTHORIZATION, merchant.authorization()))
@@ -252,7 +263,7 @@ class PaymentsListReadModelIT extends PostgresIT {
 
     /** Compares the two answers and returns how many payments they list. */
     private int assertSame(String filter) throws Exception {
-        query.current = onSource;
+        query.current = query.onSource;
         String off = page("?limit=50" + filter);
         query.current = new ReadModelPaymentsListQuery(dsl);
         assertEquals(off, page("?limit=50" + filter), filter);
@@ -263,7 +274,7 @@ class PaymentsListReadModelIT extends PostgresIT {
         String cursor = null;
         do {
             String parameters = "?limit=" + limit + (cursor == null ? "" : "&cursor=" + cursor);
-            query.current = onSource;
+            query.current = query.onSource;
             String off = page(parameters);
             query.current = new ReadModelPaymentsListQuery(dsl);
             assertEquals(off, page(parameters), parameters);
