@@ -3,24 +3,27 @@ package dev.ledgerline.api.idempotency;
 /**
  * Validates {@code Idempotency-Key} header values against the length limit and the syntax of
  * draft-ietf-httpapi-idempotency-key-header-07: 1–255 characters, either an RFC 8941
- * {@code sf-string} ({@code "…"} with only {@code \"} and {@code \\} escapes) or a bare
- * {@code sf-token}.
+ * {@code sf-string} ({@code "…"} with only {@code \"} and {@code \\} escapes) or a bare key.
  *
- * <p>The value is stored and compared verbatim, quotes included, so {@code "abc"} and {@code abc}
- * are two different keys rather than one.
+ * <p>A bare key is an {@code sf-token}, or any mix of letters, digits, {@code -}, {@code _},
+ * {@code .} and {@code :}. A token may not start with a digit, but many clients send bare UUIDs.
+ *
+ * <p>{@code "abc"} and {@code abc} are the same key. It is stored without the quotes; a quoted key
+ * that could not be sent bare keeps them.
  */
 public final class IdempotencyKey {
 
     /** Upper bound; the header is rejected above it, never truncated. */
     public static final int MAX_LENGTH = 255;
 
+    private static final String SIMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.:";
     private static final String TOKEN_FIRST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz*";
     private static final String TOKEN_REST = TOKEN_FIRST + "0123456789!#$%&'*+-.^_`|~:";
 
     private IdempotencyKey() {
     }
 
-    /** Returns the header value unchanged when it is a valid key, throws otherwise. */
+    /** Returns the key to store and compare when the header value is valid, throws otherwise. */
     public static String validate(String headerValue) {
         if (headerValue == null || headerValue.isEmpty()) {
             throw new InvalidIdempotencyKeyException("the Idempotency-Key header must not be empty");
@@ -30,14 +33,15 @@ public final class IdempotencyKey {
                     "the Idempotency-Key header is " + headerValue.length() + " characters; the maximum is "
                             + MAX_LENGTH);
         }
-        boolean valid = headerValue.charAt(0) == '"'
-                ? isSfString(headerValue)
-                : isToken(headerValue);
-        if (!valid) {
+        if (isBareKey(headerValue)) {
+            return headerValue;
+        }
+        if (!isSfString(headerValue)) {
             throw new InvalidIdempotencyKeyException(
                     "the Idempotency-Key header must be an RFC 8941 sf-string or a bare token");
         }
-        return headerValue;
+        String unquoted = headerValue.substring(1, headerValue.length() - 1);
+        return isBareKey(unquoted) ? unquoted : headerValue;
     }
 
     public static boolean isValid(String headerValue) {
@@ -50,7 +54,7 @@ public final class IdempotencyKey {
     }
 
     private static boolean isSfString(String value) {
-        if (value.length() < 2) {
+        if (value.length() < 2 || value.charAt(0) != '"') {
             return false;
         }
         int i = 1;
@@ -78,15 +82,12 @@ public final class IdempotencyKey {
         return false;
     }
 
-    private static boolean isToken(String value) {
-        if (TOKEN_FIRST.indexOf(value.charAt(0)) < 0) {
-            return false;
-        }
-        for (int i = 1; i < value.length(); i++) {
-            if (TOKEN_REST.indexOf(value.charAt(i)) < 0) {
-                return false;
-            }
-        }
-        return true;
+    private static boolean isBareKey(String value) {
+        return !value.isEmpty() && (consistsOf(SIMPLE, value)
+                || TOKEN_FIRST.indexOf(value.charAt(0)) >= 0 && consistsOf(TOKEN_REST, value));
+    }
+
+    private static boolean consistsOf(String allowed, String value) {
+        return value.chars().allMatch(c -> allowed.indexOf(c) >= 0);
     }
 }

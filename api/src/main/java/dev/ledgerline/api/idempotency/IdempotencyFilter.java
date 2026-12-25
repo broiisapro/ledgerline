@@ -104,7 +104,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             return;
         }
         try {
-            IdempotencyKey.validate(key);
+            key = IdempotencyKey.validate(key);
         } catch (InvalidIdempotencyKeyException invalid) {
             problem(request, response, HttpStatus.BAD_REQUEST, "invalid_request", invalid.getMessage());
             return;
