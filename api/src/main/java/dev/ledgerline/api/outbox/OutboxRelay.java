@@ -88,8 +88,8 @@ public class OutboxRelay {
             dsl.insertInto(WEBHOOK_DELIVERIES)
                     .columns(WEBHOOK_DELIVERIES.ID, WEBHOOK_DELIVERIES.ENDPOINT_ID,
                             WEBHOOK_DELIVERIES.EVENT_ID, WEBHOOK_DELIVERIES.STATUS,
-                            WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT)
-                    .values(ids.next("whd"), endpointId, eventId, PENDING_DELIVERY, now)
+                            WEBHOOK_DELIVERIES.NEXT_ATTEMPT_AT, WEBHOOK_DELIVERIES.CREATED_AT)
+                    .values(ids.next("whd"), endpointId, eventId, PENDING_DELIVERY, now, now)
                     .onConflict(WEBHOOK_DELIVERIES.ENDPOINT_ID, WEBHOOK_DELIVERIES.EVENT_ID)
                     .doNothing()
                     .execute();

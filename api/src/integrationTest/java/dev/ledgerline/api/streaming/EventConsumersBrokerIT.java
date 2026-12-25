@@ -72,9 +72,55 @@ class EventConsumersBrokerIT extends PostgresIT {
                 await(handler, count -> count >= EVENTS);
                 Thread.sleep(1_000);
                 assertEquals(EVENTS, handler.count());
+
+                // from the first message again, while the two instances keep running
+                transactions.inTransaction(() -> {
+                    OutboxLog.rewind(dsl, handler.consumer());
+                    handler.clear();
+                    first.catchUp(handler);
+                    assertEquals(EVENTS, handler.count());
+                });
+                send(sender, messages.subList(500, EVENTS));
+                Thread.sleep(2_000);
+                assertEquals(EVENTS, handler.count(), "repeats after starting again");
             } finally {
                 first.stop();
                 second.stop();
+                sender.close();
+            }
+        }
+    }
+
+    /**
+     * A frozen broker keeps its connections open and answers nothing, unlike a killed one. The client
+     * gives up on it after a few seconds and has to read on where it was when the broker is back.
+     */
+    @Test
+    void aBrokerThatStopsAnsweringForAWhileIsReadOn() throws Exception {
+        try (RedpandaBroker broker = new RedpandaBroker().start()) {
+            StreamingProperties settings = new StreamingProperties(broker.bootstrapServers(), 3,
+                    Duration.ofSeconds(5), Duration.ofMinutes(10));
+            CountingHandler handler = new CountingHandler(ids.next("test"));
+            EventConsumers consumers = consumers(handler, settings);
+            KafkaBrokerSender sender = new KafkaBrokerSender(settings);
+            try {
+                List<Message> messages = messages();
+                send(sender, messages.subList(0, 200));
+                consumers.start();
+                await(handler, count -> count >= 200);
+
+                broker.freeze();
+                Thread.sleep(12_000);
+                broker.thaw();
+                // in two parts, because the first answer after the outage can still be a good one
+                send(sender, messages.subList(200, 300));
+                await(handler, count -> count > 200);
+                send(sender, messages.subList(300, 400));
+
+                await(handler, count -> count >= 400);
+                assertEquals(400, handler.count());
+            } finally {
+                consumers.stop();
                 sender.close();
             }
         }
@@ -144,6 +190,10 @@ class EventConsumersBrokerIT extends PostgresIT {
                     .doUpdate()
                     .set(RM_MERCHANT_DAILY_SUMMARY.PAYMENTS_COUNT, RM_MERCHANT_DAILY_SUMMARY.PAYMENTS_COUNT.plus(1))
                     .execute();
+        }
+
+        void clear() {
+            dsl.deleteFrom(RM_MERCHANT_DAILY_SUMMARY).where(RM_MERCHANT_DAILY_SUMMARY.MERCHANT_ID.eq(name)).execute();
         }
 
         int count() {

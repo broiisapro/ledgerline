@@ -26,6 +26,8 @@ import tools.jackson.databind.ObjectMapper;
  * a timeout, the charge is recorded, and lookup resolves it (FR-1.14).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        // another program can take the same port on 127.0.0.1 from a server on every address
+        "server.address=127.0.0.1",
         "processor-sim.seed=20261017",
         "processor-sim.injection.latency-p50-ms=0",
         "processor-sim.injection.latency-p99-ms=0",
@@ -369,7 +371,7 @@ class SimHttpAppTest {
     }
 
     private String base() {
-        return "http://localhost:" + port;
+        return "http://127.0.0.1:" + port;
     }
 
     private static String key() {

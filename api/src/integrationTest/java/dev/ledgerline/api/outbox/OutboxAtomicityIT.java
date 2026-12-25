@@ -250,6 +250,21 @@ class OutboxAtomicityIT extends PostgresIT {
     }
 
     @Test
+    void aDeliveryIsDatedByTheApplicationsClock() {
+        activeEndpoint(SUCCEEDED);
+        DomainEvent event = event(SUCCEEDED);
+        transactions.inTransaction(() -> publisher.publish(event));
+
+        relay.relayBatch();
+
+        Instant createdAt = dsl.select(WEBHOOK_DELIVERIES.CREATED_AT).from(WEBHOOK_DELIVERIES)
+                .where(WEBHOOK_DELIVERIES.EVENT_ID.eq(eventId(event)))
+                .fetchSingle(WEBHOOK_DELIVERIES.CREATED_AT).toInstant();
+        assertEquals(DatabaseInstants.roundToMicros(clock.instant()), createdAt,
+                "the database's own time is a different one while the clock is simulated");
+    }
+
+    @Test
     void anEventWithoutEndpointsIsStillMarkedRelayed() {
         DomainEvent event = event(SUCCEEDED);
         transactions.inTransaction(() -> publisher.publish(event));

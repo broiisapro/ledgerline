@@ -48,7 +48,7 @@ class HttpProcessorClientTest extends ProcessorClientContractTest {
                         + "ManagementWebSecurityAutoConfiguration");
         clock = simulator.getBean(SimClock.class);
         Integer port = simulator.getEnvironment().getProperty("local.server.port", Integer.class);
-        URI baseUrl = URI.create("http://localhost:" + port);
+        URI baseUrl = URI.create("http://127.0.0.1:" + port);
         warmUp(baseUrl);
         client = new HttpProcessorClient(baseUrl, Duration.ofSeconds(2), READ_TIMEOUT);
     }
