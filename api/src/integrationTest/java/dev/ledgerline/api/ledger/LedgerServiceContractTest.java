@@ -205,7 +205,7 @@ interface LedgerServiceContractTest {
         assertEquals(-1500L, ledger().balances(asset.id()).available());
         long versionBefore = ledger().balances(asset.id()).version();
 
-        // an entry that does not change the available balance (PENDING only) is accepted (K37)
+        // PENDING postings do not lower the available balance, so the overdrawn account may still have them
         posted(ledger().post(new EntryRequest(EntryType.PAYMENT_CAPTURE, "pending capture", List.of(
                 new PostingRequest(sink.id(), 200, CAD, Layer.PENDING),
                 new PostingRequest(asset.id(), -200, CAD, Layer.PENDING)))));
