@@ -29,8 +29,10 @@ info:
 
     ## Idempotency
 
-    Every mutating `POST` under `/v1` requires an `Idempotency-Key` header (1-255 characters,
-    an RFC 8941 `sf-string` or a bare token). Keys are scoped per merchant and **expire after
+    Every mutating `POST` under `/v1` requires an `Idempotency-Key` header (1-255 characters).
+    A key of letters, digits, `-`, `_`, `.` and `:`, such as a UUID, can be sent as it is. Any
+    other key is an RFC 8941 `sf-token` or, in quotes, an `sf-string`. `abc` and `"abc"` are the
+    same key. Keys are scoped per merchant and **expire after
     24 hours**; after expiry a key may be reused. Replaying a completed request returns the
     byte-identical stored status, allowlisted headers and body, plus `Idempotent-Replayed: true`.
     A key seen with a different request fingerprint fails with `422 idempotency_key_reused`, and
@@ -4091,8 +4093,9 @@ components:
       in: header
       required: true
       description: >-
-        Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare
-        token), scoped to the merchant and expiring after 24 hours. Replays return the stored
+        Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and
+        `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key),
+        scoped to the merchant and expiring after 24 hours. Replays return the stored
         response with `Idempotent-Replayed: true`.
       schema:
         type: string

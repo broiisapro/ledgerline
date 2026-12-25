@@ -3071,7 +3071,7 @@ export interface components {
          */
         LedgerlineVersion: string;
         /**
-         * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+         * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
          * @example ik_4d2f8a1c9b7e
          */
         IdempotencyKey: string;
@@ -3200,7 +3200,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3362,7 +3362,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3450,7 +3450,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3501,7 +3501,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3600,7 +3600,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3679,7 +3679,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3729,7 +3729,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3952,7 +3952,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3997,7 +3997,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4097,7 +4097,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4174,7 +4174,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4232,7 +4232,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4282,7 +4282,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4420,7 +4420,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4585,7 +4585,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4724,7 +4724,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4811,7 +4811,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4891,7 +4891,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5011,7 +5011,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5088,7 +5088,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5137,7 +5137,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5229,7 +5229,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5377,7 +5377,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5463,7 +5463,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5664,7 +5664,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5709,7 +5709,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -5754,7 +5754,7 @@ export interface operations {
                  */
                 "Ledgerline-Version"?: components["parameters"]["LedgerlineVersion"];
                 /**
-                 * @description Idempotency key for this request (1-255 characters, an RFC 8941 `sf-string` or a bare token), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
+                 * @description Idempotency key for this request (1-255 characters: letters, digits, `-`, `_`, `.` and `:`, an RFC 8941 `sf-token`, or a quoted `sf-string`; `abc` and `"abc"` are the same key), scoped to the merchant and expiring after 24 hours. Replays return the stored response with `Idempotent-Replayed: true`.
                  * @example ik_4d2f8a1c9b7e
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
