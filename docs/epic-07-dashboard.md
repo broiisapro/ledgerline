@@ -92,6 +92,17 @@ credit-normal account shows the same economic movement as a positive figure. `Ti
 the viewer's local time and puts the UTC instant in the `title` attribute, as FR-1.29 asks. Money is
 never parsed into a floating-point value for arithmetic; only presentation divides by the exponent.
 
+**Pages on demand.** Each page is a file of its own, loaded when it is opened or when its link gets the
+pointer or the focus (`src/router/lazyPage.ts`). Meanwhile the shell shows "Loading page…". If the file does
+not arrive, for example because a newer version replaced it, an alert offers a reload and the navigation
+stays usable.
+
+**Live detail pages.** The payment page reads the payment and its timeline every 2 seconds while the
+processor's answer is outstanding, and looks for a decision every 15 seconds while the payment is held for
+review. The money request page asks every 5 seconds until the payer has answered. Both stop at a settled
+state, and the timeline is read once more after each change. A webhook that is created after that last read
+appears with the next reload.
+
 **Accessibility and UX.** The first nine pages are exercised by `src/test/a11y.test.tsx` with
 axe-core; the newer pages run axe in their own tests. In the shared suite the login screen, all nine
 signed-in pages, an open create-key dialog and the payout drawer must report zero violations. The
@@ -111,7 +122,7 @@ the response's `next_cursor` rather than inventing an offset, every mutation use
 with its idempotency key, and every failure renders the problem document's `detail` through
 `problemDetail`, so a `409`, `422` or `503` reaches the user as the API phrased it.
 
-**Playwright coverage.** `dashboard/e2e/` holds 23 Playwright tests in 11 files and
+**Playwright coverage.** `dashboard/e2e/` holds 25 Playwright tests in 12 files and
 `playwright.config.ts`; `pnpm -C dashboard test:e2e` runs them against `LEDGERLINE_E2E_BASE_URL`.
 The tests cover sign-in and the compliance footer, a wrong-password problem detail, the signed-in
 sections being reachable, session survival across a reload, the payments list and a confirmed
@@ -164,10 +175,10 @@ limit so the suite's mutations are not throttled.
 
 ## Verification
 
-- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 223 component
-  tests in 20 files, webhook-sink 29 tests in 2 files.
+- `pnpm -r lint && pnpm -r typecheck && pnpm -r test && pnpm -r build` — dashboard 240 component
+  tests in 22 files, webhook-sink 29 tests in 2 files.
 - `pnpm -C dashboard test:e2e` against `docker compose up -d --build --wait` on a fresh volume:
-  23 Playwright tests pass.
+  25 Playwright tests pass.
 - `pnpm openapi:lint` reports zero errors; `pnpm openapi:types && git diff --exit-code
   dashboard/src/api/schema.d.ts` reports no drift.
 - CI runs the same commands in the `dashboard` and `openapi` jobs; the `e2e` job runs the compose

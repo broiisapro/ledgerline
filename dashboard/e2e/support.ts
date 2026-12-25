@@ -49,13 +49,14 @@ export async function confirmPayment(
   amountMinor: number,
   currency = "CAD",
   metadata: Record<string, string> = {},
+  paymentMethod = "pm_test_visa",
 ): Promise<string> {
   const intent = await apiPost<{ id: string }>(page, "/v1/payment_intents", {
     amount_minor: amountMinor,
     currency,
     metadata,
   });
-  await apiPost(page, `/v1/payment_intents/${intent.id}/confirm`, { payment_method: "pm_test_visa" });
+  await apiPost(page, `/v1/payment_intents/${intent.id}/confirm`, { payment_method: paymentMethod });
   return intent.id;
 }
 

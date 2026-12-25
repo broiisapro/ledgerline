@@ -158,24 +158,24 @@ contract event types; registration goes through `WebhookEndpointService.create`,
 `http://localhost:<server port>`, which is the same process. The hosted demo therefore shows
 verified deliveries with no manual registration.
 
-**README media (issue #160).** `scripts/readme/record-demo.sh` and
-`record-demo.mjs` drive a headed Playwright recording at 1280×800 against a fresh seeded stack —
-a Simulator-console payment, the timeline from `requires_payment_method` to `processing` to
-`succeeded` with the PENDING capture, the reference sink accepting the signed delivery (`204`), a
-clock advance, settlement and reconciliation for the payment's business day (matched), the POSTED
-postings, the scheduled payout paid and the trial balance's "All layers balance" — then normalise
-the WebM with `ffmpeg` and encode `assets/readme/ledgerline-demo.gif` with `gifski` (960 px, 12 fps;
-33.75 s and 1,927,888 bytes, under the 8 MB cap). `scripts/readme/record-proof.sh` and
-`proof-session.sh` record the real `./gradlew :ledger-core:propertyTestNightly
--Pledgerline.prop.ops=1000000` line (`PROPERTY RUN: 1006837 operations … violations=0`) and a
-passing `./gradlew :api:integrationTest --tests '*TransferRaceIT'` with `asciinema`, rendered by
-`agg` to `assets/readme/ledgerline-proof.gif` (26.7 s, 863,957 bytes, under the 4 MB cap). The
-recordings never show a password or API key: the demo recorder logs in through the real
-`POST /auth/login` request client instead of typing the demo credential, and the proof session runs
-with a temporary `HOME` and a temporary Gradle home linked to the real cache, so no personal path
-appears. Both wrappers check for their tools (`node`, `ffmpeg`, `ffprobe`, `gifski`;
-`asciinema`, `agg`) and fail with a clear message; they install nothing and trim only console
-decoration, never the build output that proves the line.
+**README media (issue #160).** `scripts/readme/record-demo.sh` and `record-demo.mjs` drive a headed
+Playwright recording at 1280×800 against a fresh seeded stack — a Simulator-console payment, the
+timeline from `requires_payment_method` to `processing` to `succeeded` with the PENDING capture, the
+reference sink accepting the signed delivery (`204`), a payment held by the risk check and approved,
+a money request accepted as the payer's bank, a clock advance, settlement and reconciliation for the
+payment's business day (matched), the POSTED postings, the scheduled payout paid, the daily report
+and the trial balance's "All layers balance" — then normalise the WebM with `ffmpeg` and encode
+`assets/readme/ledgerline-demo.gif` with `gifski` (960 px, 12 fps; 51.67 s and 3,341,623 bytes,
+under the 8 MB cap). `scripts/readme/record-proof.sh` and `proof-session.sh` record the real
+`./gradlew :ledger-core:propertyTestNightly -Pledgerline.prop.ops=1000000` line (`PROPERTY RUN:
+1006837 operations … violations=0`) and a passing `./gradlew :api:integrationTest --tests
+'*TransferRaceIT'` with `asciinema`, rendered by `agg` to `assets/readme/ledgerline-proof.gif` (33.6
+s, 1,037,054 bytes, under the 4 MB cap). The recordings never show a password or API key: the demo
+recorder logs in through the real `POST /auth/login` request client instead of typing the demo
+credential, and the proof session runs with a temporary `HOME` and a temporary Gradle home linked to
+the real cache, so no personal path appears. Both wrappers check for their tools (`node`, `ffmpeg`,
+`ffprobe`, `gifski`; `asciinema`, `agg`) and fail with a clear message; they install nothing and
+trim only console decoration, never the build output that proves the line.
 
 **Secret scanning (issue #164).** The `secrets` job downloads the `gitleaks` 8.30.1 release binary,
 checks it against its published SHA-256 and runs it over the commits a pull request or a push to
@@ -263,8 +263,8 @@ the seeds and the Gatling report as release assets.
   restored the clock at or after the pre-restart instant, and the intent reached `succeeded` with
   one processor attempt, one simulator charge and one capture entry, while the sink still accepted
   the signed deliveries (issue #155).
-- README media: the committed `assets/readme/ledgerline-demo.gif` is 1,927,888 bytes and 33.75 s
-  and `assets/readme/ledgerline-proof.gif` is 863,957 bytes; `record-demo.sh` fails over 8 MB or
+- README media: the committed `assets/readme/ledgerline-demo.gif` is 3,341,623 bytes and 51.67 s
+  and `assets/readme/ledgerline-proof.gif` is 1,037,054 bytes; `record-demo.sh` fails over 8 MB or
   under 30 s, and `record-proof.sh` fails over 4 MB.
 
 ## Known limitations and deferred items
