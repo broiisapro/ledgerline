@@ -1,0 +1,8 @@
+# Request limit per API key. Dashboard sessions have none.
+ledgerline:
+  ratelimit:
+    # Requests a second on average, for keys without a limit of their own
+    # (api_keys.rate_limit_per_second).
+    per-second: ${LEDGERLINE_RATELIMIT_PER_SECOND:100}
+    # The most a key can send at once. A key with its own limit gets the same proportion.
+    burst: ${LEDGERLINE_RATELIMIT_BURST:200}
