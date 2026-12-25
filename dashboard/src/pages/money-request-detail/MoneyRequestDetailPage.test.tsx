@@ -8,6 +8,7 @@ import { specExamples } from "../../mocks/handlers.generated";
 import { server } from "../../mocks/node";
 import { renderApp, signIn } from "../../test/app";
 import { expectNoA11yViolations } from "../../test/axe";
+import { renderPollingPage } from "../../test/polling";
 import { FIND_TIMEOUT, setupUser } from "../../test/user";
 
 type MoneyRequest = components["schemas"]["MoneyRequest"];
@@ -18,6 +19,7 @@ const ID = REQUESTED.id;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 async function renderDetail() {
@@ -220,5 +222,70 @@ describe("money request detail", () => {
       "The bank message is not implemented yet.",
     );
     expect(saved).toEqual([]);
+  });
+});
+
+describe("a money request that waits for its payer", () => {
+  const PATH = `/v1/money_requests/${ID}`;
+
+  it.each(["accepted", "declined", "expired", "cancelled"] as const)(
+    "shows by itself that it was %s and then stops asking",
+    async (status) => {
+      let current = REQUESTED;
+      answerWith(() => current);
+      const { passTime, requests } = await renderPollingPage(`/money-requests/${ID}`);
+      expect(await screen.findByText("requested", undefined, FIND_TIMEOUT)).toBeInTheDocument();
+      const before = requests(PATH);
+
+      await passTime(5_000);
+      expect(requests(PATH)).toBe(before + 1);
+      expect(screen.getByText("requested")).toBeInTheDocument();
+
+      current = { ...ACCEPTED, status };
+      await passTime(5_000);
+      expect(await screen.findByText(status, undefined, FIND_TIMEOUT)).toBeInTheDocument();
+      expect(field("Resolved").querySelector("time")).toHaveAttribute("datetime", ACCEPTED.resolved_at);
+      expect(screen.queryByRole("button", { name: "Cancel request" })).not.toBeInTheDocument();
+
+      const atTheEnd = requests(PATH);
+      await passTime(10 * 60_000);
+      expect(requests(PATH)).toBe(atTheEnd);
+    },
+  );
+
+  it("keeps the open question, and says so when the payer answers first", async () => {
+    let current = REQUESTED;
+    let cancels = 0;
+    answerWith(() => current);
+    server.use(
+      http.post("/v1/money_requests/:id/cancel", () => {
+        cancels += 1;
+        return HttpResponse.json(problem(409, "invalid_state_transition", "Too late."), { status: 409 });
+      }),
+    );
+    const { passTime } = await renderPollingPage(`/money-requests/${ID}`);
+    const user = setupUser();
+    await user.click(await screen.findByRole("button", { name: "Cancel request" }, FIND_TIMEOUT));
+    const dialog = await screen.findByRole("dialog", undefined, FIND_TIMEOUT);
+    const confirm = within(dialog).getByRole("button", { name: "Cancel request" });
+    confirm.focus();
+
+    current = { ...REQUESTED, memo: "Changed memo" };
+    await passTime(5_000);
+    expect(await screen.findByText("Changed memo", undefined, FIND_TIMEOUT)).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+    expect(confirm).toHaveFocus();
+
+    current = ACCEPTED;
+    await passTime(5_000);
+    expect(await within(dialog).findByRole("status", undefined, FIND_TIMEOUT)).toHaveTextContent(
+      "The request is accepted by now, so it can no longer be cancelled.",
+    );
+    expect(confirm).toBeDisabled();
+    await expectNoA11yViolations();
+    await user.click(within(dialog).getByRole("button", { name: "Close dialog" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download pacs.008" })).toBeInTheDocument();
+    expect(cancels).toBe(0);
   });
 });
