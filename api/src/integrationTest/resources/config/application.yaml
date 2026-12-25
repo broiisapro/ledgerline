@@ -3,6 +3,11 @@
 # running would pick up the rows another test has just written. A test that needs a worker switches
 # it on with its own property, which wins over this file.
 ledgerline:
+  # Some tests send hundreds of requests a second with one key and are not about the limit.
+  # ApiKeyRateLimitIT sets the real one.
+  ratelimit:
+    per-second: 10000
+    burst: 20000
   rail:
     worker:
       enabled: false
