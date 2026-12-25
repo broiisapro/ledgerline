@@ -98,6 +98,12 @@ class ReconciliationRunIT extends PostgresIT {
         records.forEach(row -> assertNotNull(row.get("matched_entry_id", String.class),
                 "a matched record links to its ledger entry"));
 
+        service.run(CLEAN_DATE);
+        assertEquals(2, dsl.fetch("SELECT 1 FROM payment_intent_events e JOIN payment_intents p ON p.id = e.intent_id "
+                        + "WHERE e.type = 'settled' AND p.settlement_entry_id IS NOT NULL AND p.id IN (?, ?)",
+                first.paymentIntentId(), second.paymentIntentId()).size(),
+                "each settled charge has it in its history, once");
+
         Page<ReconBreak> breaks = service.breaks(run.id(), Optional.empty(), Cursor.NONE, 20);
         assertTrue(breaks.items().isEmpty(), "a clean run has no breaks");
 

@@ -38,7 +38,7 @@ import org.springframework.stereotype.Component;
  * settlement records and the breaks. It never touches the append-only journal tables; the ledger
  * side of a match is read from {@code processor_attempts}, {@code payment_intents},
  * {@code refunds}, {@code payouts} and {@code disputes}, and the only writes are the settlement
- * bookkeeping columns of those tables plus the reconciliation tables themselves.
+ * bookkeeping columns of refunds and money requests plus the reconciliation tables themselves.
  *
  * <p>{@link #claimRun} is the run's database guard: a concurrent
  * second run of the same type and date waits for the first to commit and then gets its row, so two of
@@ -129,18 +129,9 @@ class ReconciliationRepository {
     }
 
     /**
-     * Marks a charge settled under the settled-entry-column guard (FR-1.12). A zero-row update
-     * means another writer settled the intent first; the caller turns that into a retried run.
+     * Marks a refund settled, if it isn't yet. False means another writer settled it first; the
+     * caller turns that into a retried run.
      */
-    boolean settleCharge(String paymentIntentId, String entryId) {
-        return dsl.update(PAYMENT_INTENTS)
-                .set(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID, entryId)
-                .where(PAYMENT_INTENTS.ID.eq(paymentIntentId))
-                .and(PAYMENT_INTENTS.SETTLEMENT_ENTRY_ID.isNull())
-                .execute() == 1;
-    }
-
-    /** Marks a refund settled under the same conditional-update guard. */
     boolean settleRefund(String refundId, String entryId) {
         return dsl.update(REFUNDS)
                 .set(REFUNDS.SETTLEMENT_ENTRY_ID, entryId)

@@ -7,6 +7,7 @@ import dev.ledgerline.api.ledger.LedgerAccounts;
 import dev.ledgerline.api.ledger.MerchantLedgers;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
+import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.api.processor.ProcessorClient;
 import dev.ledgerline.api.rails.MoneyRequestRail;
 import dev.ledgerline.api.rails.RailClient;
@@ -59,7 +60,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * breaks, and a later run of the same date answers with that stored report and posts nothing again.
  * Even so, the guards that make the first run safe are database guards, not application
  * checks: the run claim is an upsert that locks the row, a record's file position is unique per
- * run, and the settled-entry columns are only ever written with conditional updates.
+ * run, and an item that already has its settlement entry is never given another.
  */
 @Component
 public class ReconciliationService {
@@ -84,6 +85,7 @@ public class ReconciliationService {
     private final RailClient rail;
     private final MoneyRequestRail moneyRequests;
     private final ReconciliationRepository repository;
+    private final PaymentIntents intents;
     private final MerchantLedgers ledgers;
     private final LedgerAccounts accounts;
     private final EventPublisher events;
@@ -91,13 +93,14 @@ public class ReconciliationService {
     private final Clock clock;
 
     public ReconciliationService(ProcessorClient processor, RailClient rail, MoneyRequestRail moneyRequests,
-            ReconciliationRepository repository,
+            ReconciliationRepository repository, PaymentIntents intents,
             MerchantLedgers ledgers, LedgerAccounts accounts, EventPublisher events, MeterRegistry metrics,
             Clock clock) {
         this.processor = Objects.requireNonNull(processor, "processor");
         this.rail = Objects.requireNonNull(rail, "rail");
         this.moneyRequests = Objects.requireNonNull(moneyRequests, "moneyRequests");
         this.repository = Objects.requireNonNull(repository, "repository");
+        this.intents = Objects.requireNonNull(intents, "intents");
         this.ledgers = Objects.requireNonNull(ledgers, "ledgers");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.events = Objects.requireNonNull(events, "events");
@@ -363,10 +366,10 @@ public class ReconciliationService {
      * PENDING postings to POSTED, and {@code DISPUTE}, {@code DISPUTE_REVERSAL} and {@code PAYOUT}
      * are matched without new entries.
      *
-     * <p>The settled-entry column is written with a conditional update
-     * ({@code WHERE settlement_entry_id IS NULL}); a zero-row update means another writer settled
-     * the item between the read and the write, so the whole run transaction retries and reclassifies
-     * the record as a {@code DUPLICATE}. The entry posted just before the failed update rolls back
+     * <p>A charge is settled through {@link PaymentIntents}, which keeps the history of a payment;
+     * the other items by a conditional update. Either refuses an item that another writer settled
+     * between the read and the write, so the whole run transaction retries and reclassifies the
+     * record as a {@code DUPLICATE}. The entry posted just before the refusal rolls back
      * with the transaction, which is what keeps a re-run from ever double-posting.
      */
     private void settleMatch(String runId, LocalDate settlementDate, ProcessorClient.SettlementRecord record,
@@ -376,7 +379,7 @@ public class ReconciliationService {
         switch (record.recordType()) {
             case CHARGE -> {
                 String entryId = postChargeSettlement(item, record, runId, settlementDate);
-                if (!repository.settleCharge(item.objectId(), entryId)) {
+                if (!intents.recordSettled(item.objectId(), entryId)) {
                     throw new ConcurrencyConflictException("payment intent " + item.objectId()
                             + " was settled by another writer; the reconciliation run must be retried");
                 }

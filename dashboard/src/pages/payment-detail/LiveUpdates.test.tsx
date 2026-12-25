@@ -121,15 +121,24 @@ describe("a payment that is still processing", () => {
     const page = await renderDetail();
     const { passTime } = page;
 
-    let answers = 0;
+    // The payment succeeds right after the timeline was answered, and its own answer comes later.
+    let charge = () => {};
+    const charged = new Promise<void>((resolve) => {
+      charge = resolve;
+    });
     server.use(
+      http.get("/v1/payment_intents/:id", async () => {
+        await charged;
+        return HttpResponse.json(api.payment);
+      }),
       http.get("/v1/payment_intents/:id/timeline", () => {
-        answers += 1;
-        const data = answers === 1 ? [CONFIRMED] : [CONFIRMED, CHARGED];
+        const data = api.items;
+        api.payment = SUCCEEDED;
+        api.items = [CONFIRMED, CHARGED];
+        charge();
         return HttpResponse.json({ payment_intent_id: ID, data, next_cursor: null });
       }),
     );
-    api.payment = SUCCEEDED;
     await passTime(2_000);
 
     expect(await badge("succeeded")).toBeInTheDocument();
