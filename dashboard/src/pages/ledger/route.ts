@@ -1,8 +1,8 @@
 import { createRoute } from "@tanstack/react-router";
 
 import type { PageMeta } from "../../router/pages";
+import { lazyPage } from "../../router/lazyPage";
 import { rootRoute } from "../../router/root";
-import { LedgerExplorerPage } from "./LedgerExplorerPage";
 
 export const meta: PageMeta = {
   path: "/ledger",
@@ -22,5 +22,5 @@ export const route = createRoute({
   validateSearch: (search: Record<string, unknown>): LedgerSearch => ({
     entry: typeof search.entry === "string" && search.entry.length > 0 ? search.entry : undefined,
   }),
-  component: LedgerExplorerPage,
+  component: lazyPage(() => import("./LedgerExplorerPage").then((page) => page.LedgerExplorerPage)),
 });
