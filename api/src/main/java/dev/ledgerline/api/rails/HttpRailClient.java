@@ -102,6 +102,34 @@ public final class HttpRailClient implements RailClient {
         return EmbeddedRailClient.parse(businessDateUtc, response.body());
     }
 
+    /** The payer's side of the same simulator; a separate object, so this client can't act as the payer. */
+    SimulatedPayer payer() {
+        return new SimulatedPayer() {
+            @Override
+            public Optional<Answer> accept(String railRef) {
+                return answerAsPayer("/accept", railRef);
+            }
+
+            @Override
+            public Optional<Answer> decline(String railRef) {
+                return answerAsPayer("/decline", railRef);
+            }
+        };
+    }
+
+    private Optional<SimulatedPayer.Answer> answerAsPayer(String action, String railRef) {
+        String path = REQUESTS + "/" + encode(railRef);
+        Response response = call("POST", path + action, null, null);
+        if (response.status() == 404) {
+            return Optional.empty();
+        }
+        if (response.status() == 409) {
+            return find(path).map(status -> new SimulatedPayer.Answer(status, false));
+        }
+        requireOk(response, "payer's answer");
+        return Optional.of(new SimulatedPayer.Answer(status(response), true));
+    }
+
     private Optional<RailStatus> find(String path) {
         Response response = call("GET", path, null, null);
         if (response.status() == 404) {

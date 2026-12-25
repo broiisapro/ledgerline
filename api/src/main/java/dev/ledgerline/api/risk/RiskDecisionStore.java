@@ -1,9 +1,12 @@
 package dev.ledgerline.api.risk;
 
+import static dev.ledgerline.db.jooq.Tables.MERCHANTS;
 import static dev.ledgerline.db.jooq.Tables.RISK_DECISIONS;
+import static dev.ledgerline.db.jooq.Tables.RISK_LABELS;
 
 import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.core.CurrencyCode;
+import dev.ledgerline.sim.fraud.FraudLabel;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -33,6 +36,15 @@ public class RiskDecisionStore {
 
     public RiskDecisionStore(DSLContext dsl) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
+    }
+
+    /**
+     * Makes everyone else who judges this card at this merchant wait until the current transaction
+     * has ended.
+     */
+    public void lockCard(MerchantId merchant, String cardFingerprint) {
+        dsl.execute("select pg_advisory_xact_lock(hashtextextended(?::text, 0))",
+                "risk:" + merchant.value() + ":" + cardFingerprint);
     }
 
     public void save(RiskDecision decision) {
@@ -65,6 +77,33 @@ public class RiskDecisionStore {
                 .fetchOptional(RiskDecisionStore::toDecision);
     }
 
+    /** One payment as a backtest needs it: how it was judged, and what it really was if that is known. */
+    record Judged(RiskFeatureReader.Payment payment, Instant decidedAt, RiskAssessment.Action action,
+                  Optional<FraudLabel> label) {
+    }
+
+    /**
+     * The merchant's payments judged in a range, each with its newest decision there.
+     *
+     * @param from  included
+     * @param to    not included
+     * @param limit how many to read at most
+     */
+    List<Judged> judgedBetween(MerchantId merchant, Instant from, Instant to, int limit) {
+        return dsl.select(RISK_DECISIONS.fields())
+                .select(MERCHANTS.CREATED_AT, RISK_LABELS.LABEL)
+                .distinctOn(RISK_DECISIONS.INTENT_ID)
+                .from(RISK_DECISIONS)
+                .join(MERCHANTS).on(MERCHANTS.ID.eq(RISK_DECISIONS.MERCHANT_ID))
+                .leftJoin(RISK_LABELS).on(RISK_LABELS.INTENT_ID.eq(RISK_DECISIONS.INTENT_ID))
+                .where(RISK_DECISIONS.MERCHANT_ID.eq(merchant.value()))
+                .and(RISK_DECISIONS.DECIDED_AT.ge(utc(from)))
+                .and(RISK_DECISIONS.DECIDED_AT.lt(utc(to)))
+                .orderBy(RISK_DECISIONS.INTENT_ID, RISK_DECISIONS.DECIDED_AT.desc(), RISK_DECISIONS.ID.desc())
+                .limit(limit)
+                .fetch(RiskDecisionStore::toJudged);
+    }
+
     /**
      * When other payments at this merchant were tried with the same card, newest first. The window's
      * edge is included here; {@link RiskEvaluator} alone decides what counts at the edge.
@@ -83,6 +122,17 @@ public class RiskDecisionStore {
                 .orderBy(RISK_DECISIONS.DECIDED_AT.desc())
                 .limit(limit)
                 .fetch(row -> row.value1().toInstant());
+    }
+
+    private static Judged toJudged(Record row) {
+        RiskFeatureReader.Payment payment = new RiskFeatureReader.Payment(
+                new MerchantId(row.get(RISK_DECISIONS.MERCHANT_ID)), row.get(MERCHANTS.CREATED_AT).toInstant(),
+                row.get(RISK_DECISIONS.INTENT_ID), row.get(RISK_DECISIONS.AMOUNT_MINOR),
+                CurrencyCode.valueOf(row.get(RISK_DECISIONS.CURRENCY)), row.get(RISK_DECISIONS.CARD_FINGERPRINT),
+                row.get(RISK_DECISIONS.CARD_COUNTRY), row.get(RISK_DECISIONS.IP_COUNTRY));
+        return new Judged(payment, row.get(RISK_DECISIONS.DECIDED_AT).toInstant(),
+                RiskAssessment.Action.valueOf(row.get(RISK_DECISIONS.ACTION)),
+                Optional.ofNullable(row.get(RISK_LABELS.LABEL)).map(FraudLabel::fromWireName));
     }
 
     private static RiskDecision toDecision(Record row) {

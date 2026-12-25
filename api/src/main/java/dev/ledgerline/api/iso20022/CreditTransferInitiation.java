@@ -40,7 +40,7 @@ public record CreditTransferInitiation(String messageId, Instant createdAt, Loca
         Objects.requireNonNull(amount, "amount");
     }
 
-    private static void requireText(String value, int maxLength, String what) {
+    static void requireText(String value, int maxLength, String what) {
         if (value == null || value.isBlank() || value.codePointCount(0, value.length()) > maxLength) {
             throw new Iso20022Exception(what + " must have 1 to " + maxLength + " characters: " + value);
         }

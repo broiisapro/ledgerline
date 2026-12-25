@@ -4,6 +4,7 @@ import static dev.ledgerline.db.jooq.Tables.OUTBOX_EVENTS;
 
 import dev.ledgerline.api.auth.NotFoundException;
 import dev.ledgerline.api.common.MerchantId;
+import dev.ledgerline.api.payments.PaymentIntents;
 import dev.ledgerline.api.versioning.ApiVersion;
 import dev.ledgerline.core.Cursor;
 import dev.ledgerline.core.Page;
@@ -46,7 +47,7 @@ public class EventFeedService {
         if (limit < MIN_LIMIT || limit > MAX_LIMIT) {
             throw new IllegalArgumentException("limit must be between " + MIN_LIMIT + " and " + MAX_LIMIT);
         }
-        Condition condition = OUTBOX_EVENTS.MERCHANT_ID.eq(merchant.value());
+        Condition condition = visibleTo(merchant);
         if (type != null && !type.isBlank()) {
             condition = condition.and(OUTBOX_EVENTS.TYPE.eq(type));
         }
@@ -71,12 +72,18 @@ public class EventFeedService {
 
     public StoredEvent get(MerchantId merchant, String id, ApiVersion requestVersion) {
         Record row = dsl.selectFrom(OUTBOX_EVENTS)
-                .where(OUTBOX_EVENTS.ID.eq(id).and(OUTBOX_EVENTS.MERCHANT_ID.eq(merchant.value())))
+                .where(OUTBOX_EVENTS.ID.eq(id).and(visibleTo(merchant)))
                 .fetchOne();
         if (row == null) {
             throw new NotFoundException("No such event: " + id);
         }
         return view(row, requestVersion);
+    }
+
+    /** The merchant's events, without the internal ones that carry a payment's state. */
+    private static Condition visibleTo(MerchantId merchant) {
+        return OUTBOX_EVENTS.MERCHANT_ID.eq(merchant.value())
+                .and(OUTBOX_EVENTS.AGGREGATE_TYPE.ne(PaymentIntents.STATE_AGGREGATE));
     }
 
     private static StoredEvent view(Record row, ApiVersion requestVersion) {

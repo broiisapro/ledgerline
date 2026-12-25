@@ -1,6 +1,7 @@
 package dev.ledgerline.api.recon;
 
 import static dev.ledgerline.db.jooq.Tables.DISPUTES;
+import static dev.ledgerline.db.jooq.Tables.MONEY_REQUESTS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.PAYOUTS;
 import static dev.ledgerline.db.jooq.Tables.PROCESSOR_ATTEMPTS;
@@ -39,8 +40,8 @@ import org.springframework.stereotype.Component;
  * {@code refunds}, {@code payouts} and {@code disputes}, and the only writes are the settlement
  * bookkeeping columns of those tables plus the reconciliation tables themselves.
  *
- * <p>{@link #claimRun(LocalDate, String, Instant)} is the run's database guard: a concurrent
- * second card run for the same date waits for the first to commit and then gets its row, so two of
+ * <p>{@link #claimRun} is the run's database guard: a concurrent
+ * second run of the same type and date waits for the first to commit and then gets its row, so two of
  * them can never both import and settle the same file.
  */
 @Component
@@ -48,7 +49,6 @@ class ReconciliationRepository {
 
     private static final String RECON_RUN_CURSOR_PREFIX = "rr:";
     private static final String RECON_BREAK_CURSOR_PREFIX = "brk:";
-    private static final String CARD_RUN = "card";
     private static final int MIN_LIMIT = 1;
     private static final int MAX_LIMIT = 100;
 
@@ -61,14 +61,14 @@ class ReconciliationRepository {
     }
 
     /**
-     * Creates the date's card run or, when it already has one, returns that run's id. The bank rail
-     * sends its own settlement file, so a rail run of the same date is never taken for this one.
+     * Creates the date's run of this type or, when it already has one, returns that run's id. The card
+     * processor and the bank rail send a file each, so a date can have one run of either type.
      */
-    String claimRun(LocalDate settlementDate, String fileSha256, Instant now) {
+    String claimRun(ReconRunType type, LocalDate settlementDate, String fileSha256, Instant now) {
         dsl.insertInto(RECON_RUNS)
                 .columns(RECON_RUNS.ID, RECON_RUNS.SETTLEMENT_DATE, RECON_RUNS.RUN_TYPE, RECON_RUNS.STATUS,
                         RECON_RUNS.FILE_SHA256, RECON_RUNS.STARTED_AT)
-                .values(ids.next("rr"), settlementDate, CARD_RUN, "running", fileSha256, offsetDateTime(now))
+                .values(ids.next("rr"), settlementDate, type.wireName(), "running", fileSha256, offsetDateTime(now))
                 // names no index, so it works with whichever unique rule the table has; the insert
                 // waits for a concurrent run of the same date to commit or roll back
                 .onConflictDoNothing()
@@ -76,7 +76,7 @@ class ReconciliationRepository {
         // a separate statement, so it sees the row that run committed; the lock keeps it to one run
         String id = dsl.select(RECON_RUNS.ID).from(RECON_RUNS)
                 .where(RECON_RUNS.SETTLEMENT_DATE.eq(settlementDate))
-                .and(RECON_RUNS.RUN_TYPE.eq(CARD_RUN))
+                .and(RECON_RUNS.RUN_TYPE.eq(type.wireName()))
                 .forUpdate()
                 .fetchOne(RECON_RUNS.ID);
         return Objects.requireNonNull(id, "the date must have a run after claiming it");
@@ -146,6 +146,16 @@ class ReconciliationRepository {
                 .set(REFUNDS.SETTLEMENT_ENTRY_ID, entryId)
                 .where(REFUNDS.ID.eq(refundId))
                 .and(REFUNDS.SETTLEMENT_ENTRY_ID.isNull())
+                .execute() == 1;
+    }
+
+    /** Marks an accepted money request settled under the same conditional-update guard. */
+    boolean settleMoneyRequest(String moneyRequestId, String entryId, Instant now) {
+        return dsl.update(MONEY_REQUESTS)
+                .set(MONEY_REQUESTS.POSTED_ENTRY_ID, entryId)
+                .set(MONEY_REQUESTS.UPDATED_AT, offsetDateTime(now))
+                .where(MONEY_REQUESTS.ID.eq(moneyRequestId))
+                .and(MONEY_REQUESTS.POSTED_ENTRY_ID.isNull())
                 .execute() == 1;
     }
 
@@ -258,7 +268,34 @@ class ReconciliationRepository {
                 row.get(SETTLEMENT_RECORDS.MATCHED_ENTRY_ID)));
     }
 
-    /** The ledger items of one UTC business date, whatever their settlement state. */
+    /** The money requests accepted on one UTC business date, whatever their settlement state. */
+    List<LedgerItem> moneyRequestsOf(LocalDate businessDate) {
+        return dsl.selectFrom(MONEY_REQUESTS)
+                // the rail's own time of the acceptance, which is what puts it in that day's file
+                .where(MONEY_REQUESTS.STATUS.eq("accepted")
+                        .and(MONEY_REQUESTS.RESOLVED_AT.ge(offsetDateTime(
+                                businessDate.atStartOfDay(ZoneOffset.UTC).toInstant())))
+                        .and(MONEY_REQUESTS.RESOLVED_AT.lt(offsetDateTime(
+                                businessDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()))))
+                .orderBy(MONEY_REQUESTS.RESOLVED_AT.asc(), MONEY_REQUESTS.ID.asc())
+                .fetch(ReconciliationRepository::moneyRequestItem);
+    }
+
+    /** The accepted money request with the rail's reference. */
+    Optional<LedgerItem> findMoneyRequest(String railRef) {
+        return dsl.selectFrom(MONEY_REQUESTS)
+                .where(MONEY_REQUESTS.RAIL_REF.eq(railRef).and(MONEY_REQUESTS.STATUS.eq("accepted")))
+                .fetchOptional(ReconciliationRepository::moneyRequestItem);
+    }
+
+    private static LedgerItem moneyRequestItem(Record row) {
+        return new LedgerItem("money_request", row.get(MONEY_REQUESTS.ID), row.get(MONEY_REQUESTS.MERCHANT_ID),
+                row.get(MONEY_REQUESTS.RAIL_REF), CurrencyCode.valueOf(row.get(MONEY_REQUESTS.CURRENCY)),
+                row.get(MONEY_REQUESTS.AMOUNT_MINOR), 0L, row.get(MONEY_REQUESTS.ENTRY_ID),
+                row.get(MONEY_REQUESTS.POSTED_ENTRY_ID) != null);
+    }
+
+    /** The card processor's ledger items of one UTC business date, whatever their settlement state. */
     List<LedgerItem> ledgerItemsOf(LocalDate businessDate) {
         OffsetDateTime start = offsetDateTime(businessDate.atStartOfDay(ZoneOffset.UTC).toInstant());
         OffsetDateTime end = offsetDateTime(businessDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
@@ -450,7 +487,8 @@ class ReconciliationRepository {
     }
 
     private static ReconRun run(Record row) {
-        return new ReconRun(row.get(RECON_RUNS.ID), row.get(RECON_RUNS.SETTLEMENT_DATE),
+        return new ReconRun(row.get(RECON_RUNS.ID), ReconRunType.fromWire(row.get(RECON_RUNS.RUN_TYPE)).orElseThrow(),
+                row.get(RECON_RUNS.SETTLEMENT_DATE),
                 row.get(RECON_RUNS.STATUS), row.get(RECON_RUNS.FILE_SHA256),
                 row.get(RECON_RUNS.MATCHED_COUNT), ReconJson.breaksByType(row.get(RECON_RUNS.SUMMARY)),
                 row.get(RECON_RUNS.STARTED_AT).toInstant(),

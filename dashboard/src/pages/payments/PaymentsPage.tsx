@@ -10,6 +10,7 @@ import { problemDetail } from "../../api/errors";
 import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { IntentStateBadge } from "../../components/IntentStateBadge";
+import { ReviewStatusBadge } from "../../components/ReviewStatusBadge";
 import { Timestamp } from "../../components/Timestamp";
 
 type PaymentIntent = components["schemas"]["PaymentIntent"];
@@ -101,7 +102,12 @@ export function PaymentsPage() {
       {
         header: "Status",
         accessorKey: "state",
-        cell: ({ row }) => <IntentStateBadge state={row.original.state} />,
+        cell: ({ row }) => (
+          <span className="inline-flex flex-wrap gap-1">
+            <IntentStateBadge state={row.original.state} />
+            {row.original.review_status === "pending" && <ReviewStatusBadge status="pending" />}
+          </span>
+        ),
       },
       {
         header: "Refunded",

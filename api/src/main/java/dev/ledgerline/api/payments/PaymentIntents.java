@@ -2,6 +2,7 @@ package dev.ledgerline.api.payments;
 
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENT_TRANSITIONS;
+import static dev.ledgerline.db.jooq.Tables.REFUNDS;
 
 import dev.ledgerline.api.auth.NotFoundException;
 import dev.ledgerline.api.common.IdGenerator;
@@ -11,6 +12,7 @@ import dev.ledgerline.api.ledger.ConcurrencyConflictException;
 import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
+import dev.ledgerline.api.outbox.EventsAtCommit;
 import dev.ledgerline.core.CurrencyCode;
 import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
@@ -60,6 +62,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Component
 public class PaymentIntents {
 
+    /** The aggregate type of the internal events that carry a payment's state after a change. */
+    public static final String STATE_AGGREGATE = "payment_intent_state";
+
     private static final DateTimeFormatter RFC_3339 = DateTimeFormatter.ISO_INSTANT;
 
     private final DSLContext dsl;
@@ -69,9 +74,11 @@ public class PaymentIntents {
     private final ConcurrencyRetryPolicy retryPolicy;
     private final TransactionHelper transactions;
     private final PaymentIntentRows rows;
+    private final EventsAtCommit atCommit;
 
     public PaymentIntents(DSLContext dsl, IdGenerator ids, Clock clock, EventPublisher publisher,
-            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows) {
+            ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions, PaymentIntentRows rows,
+            EventsAtCommit atCommit) {
         this.dsl = Objects.requireNonNull(dsl, "dsl");
         this.ids = Objects.requireNonNull(ids, "ids");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -79,6 +86,7 @@ public class PaymentIntents {
         this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.rows = Objects.requireNonNull(rows, "rows");
+        this.atCommit = Objects.requireNonNull(atCommit, "atCommit");
     }
 
     /** Creates an intent in {@code requires_payment_method}. */
@@ -104,6 +112,7 @@ public class PaymentIntents {
                     .set(PAYMENT_INTENTS.CREATED_AT, offsetDateTime(now))
                     .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(now))
                     .execute();
+            changed(id);
             return find(merchant, id).orElseThrow();
         });
     }
@@ -185,6 +194,7 @@ public class PaymentIntents {
             throw new ConcurrencyConflictException(
                     "payment intent " + id + " changed version since it was read; the transaction must be retried");
         }
+        changed(id);
 
         dsl.insertInto(PAYMENT_INTENT_TRANSITIONS)
                 .columns(PAYMENT_INTENT_TRANSITIONS.ID, PAYMENT_INTENT_TRANSITIONS.PAYMENT_INTENT_ID,
@@ -284,6 +294,7 @@ public class PaymentIntents {
         if (updated == 0) {
             throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
         }
+        changed(id);
         return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
@@ -337,6 +348,7 @@ public class PaymentIntents {
             throw new ConcurrencyConflictException(
                     "payment intent " + intent.id() + " changed version since it was read");
         }
+        changed(intent.id());
         return require(intent.merchantId(), intent.id());
     }
 
@@ -365,6 +377,7 @@ public class PaymentIntents {
         if (updated == 0) {
             throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
         }
+        changed(id);
         return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
@@ -395,6 +408,7 @@ public class PaymentIntents {
         if (updated == 0) {
             throw new ConcurrencyConflictException("payment intent " + id + " changed version since it was read");
         }
+        changed(id);
         return find(new MerchantId(row.get(PAYMENT_INTENTS.MERCHANT_ID)), id).orElseThrow();
     }
 
@@ -409,6 +423,75 @@ public class PaymentIntents {
                 .where(PAYMENT_INTENTS.ID.eq(id)
                         .and(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR.ge(amountMinor)))
                 .execute();
+        changed(id);
+    }
+
+    /**
+     * Moves an intent on after one of its refunds succeeded; the refund's own row must say so
+     * already. The intent is {@code refunded} only when nothing is left and no other refund is still
+     * open, because an open one can be declined and give its amount back.
+     *
+     * <p>While the refund was at the processor, the customer may have opened a dispute. The money is
+     * paid back all the same, so this never refuses: the dispute keeps the status, and winning it
+     * leads back to a refunded intent.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordRefundSucceeded(String id) {
+        // Of two refunds that finish at once, the second must see the first as finished, or neither
+        // would complete the refund. Their ledger entries already make them take turns at the
+        // merchant's balance; the lock keeps this right without relying on that.
+        Record row = dsl.selectFrom(PAYMENT_INTENTS).where(PAYMENT_INTENTS.ID.eq(id)).forUpdate().fetchOne();
+        if (row == null) {
+            throw new NotFoundException("No payment intent " + id + ".");
+        }
+        PiState state = PiState.fromWire(row.get(PAYMENT_INTENTS.STATUS)).orElseThrow();
+        if (PaymentIntentStateMachine.allowedActions(state).contains(PiAction.REFUND_PARTIAL)) {
+            if (isRefundedInFull(row)) {
+                transition(id, PiAction.REFUND_FULL, "api", "Refunded in full");
+            } else {
+                transition(id, PiAction.REFUND_PARTIAL, "api", "Partially refunded");
+            }
+            return;
+        }
+        dsl.update(PAYMENT_INTENTS)
+                .set(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE, state == PiState.DISPUTED
+                        ? PiState.PARTIALLY_REFUNDED.wireName()
+                        : row.get(PAYMENT_INTENTS.STATUS_BEFORE_DISPUTE))
+                .set(PAYMENT_INTENTS.VERSION, PAYMENT_INTENTS.VERSION.plus(1L))
+                .set(PAYMENT_INTENTS.UPDATED_AT, offsetDateTime(truncatedNow()))
+                .where(PAYMENT_INTENTS.ID.eq(id))
+                .execute();
+        changed(id);
+    }
+
+    /**
+     * Announces a change to readers that keep a copy of the payment, with the state the transaction
+     * commits. The event is internal: merchants don't see it.
+     */
+    private void changed(String id) {
+        atCommit.publish(id, () -> {
+            MerchantId merchant = new MerchantId(requireRow(id).get(PAYMENT_INTENTS.MERCHANT_ID));
+            return new DomainEvent("payment_intent.changed", STATE_AGGREGATE, id, merchant,
+                    canonicalObject(require(merchant, id)), truncatedNow());
+        });
+    }
+
+    /**
+     * Ends a dispute the merchant won. The intent gets back the status it had, or becomes
+     * {@code refunded} if refunds that were under way have used up the rest in the meantime.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDisputeWon(String id, String reason) {
+        PaymentIntent restored = transition(id, PiAction.DISPUTE_WON, "processor", reason);
+        if (restored.state() == PiState.PARTIALLY_REFUNDED && isRefundedInFull(requireRow(id))) {
+            transition(id, PiAction.REFUND_FULL, "processor", "Refunded in full during the dispute");
+        }
+    }
+
+    private boolean isRefundedInFull(Record intent) {
+        long left = intent.get(PAYMENT_INTENTS.AMOUNT_CAPTURED_MINOR) - intent.get(PAYMENT_INTENTS.AMOUNT_REFUNDED_MINOR);
+        return left == 0 && !dsl.fetchExists(REFUNDS, REFUNDS.PAYMENT_INTENT_ID.eq(intent.get(PAYMENT_INTENTS.ID))
+                .and(REFUNDS.STATUS.eq("pending")));
     }
 
     /** The merchant of an intent, for callers that only have the id (the recovery worker). */

@@ -6,6 +6,7 @@ package dev.ledgerline.db.jooq;
 
 import dev.ledgerline.db.jooq.tables.AccountBalances;
 import dev.ledgerline.db.jooq.tables.Accounts;
+import dev.ledgerline.db.jooq.tables.ApiKeyRateBuckets;
 import dev.ledgerline.db.jooq.tables.ApiKeys;
 import dev.ledgerline.db.jooq.tables.ConsumerDedupe;
 import dev.ledgerline.db.jooq.tables.ConsumerOffsets;
@@ -20,6 +21,7 @@ import dev.ledgerline.db.jooq.tables.Merchants;
 import dev.ledgerline.db.jooq.tables.MoneyRequests;
 import dev.ledgerline.db.jooq.tables.OutboxBrokerOffsets;
 import dev.ledgerline.db.jooq.tables.OutboxEvents;
+import dev.ledgerline.db.jooq.tables.PaymentIntentEvents;
 import dev.ledgerline.db.jooq.tables.PaymentIntentTransitions;
 import dev.ledgerline.db.jooq.tables.PaymentIntents;
 import dev.ledgerline.db.jooq.tables.PayoutSchedules;
@@ -73,6 +75,11 @@ public class DefaultSchema extends SchemaImpl {
      * The table <code>accounts</code>.
      */
     public final Accounts ACCOUNTS = Accounts.ACCOUNTS;
+
+    /**
+     * The table <code>api_key_rate_buckets</code>.
+     */
+    public final ApiKeyRateBuckets API_KEY_RATE_BUCKETS = ApiKeyRateBuckets.API_KEY_RATE_BUCKETS;
 
     /**
      * The table <code>api_keys</code>.
@@ -144,6 +151,11 @@ public class DefaultSchema extends SchemaImpl {
      * The table <code>outbox_events</code>.
      */
     public final OutboxEvents OUTBOX_EVENTS = OutboxEvents.OUTBOX_EVENTS;
+
+    /**
+     * The table <code>payment_intent_events</code>.
+     */
+    public final PaymentIntentEvents PAYMENT_INTENT_EVENTS = PaymentIntentEvents.PAYMENT_INTENT_EVENTS;
 
     /**
      * The table <code>payment_intent_transitions</code>.
@@ -268,6 +280,7 @@ public class DefaultSchema extends SchemaImpl {
         return Arrays.asList(
             AccountBalances.ACCOUNT_BALANCES,
             Accounts.ACCOUNTS,
+            ApiKeyRateBuckets.API_KEY_RATE_BUCKETS,
             ApiKeys.API_KEYS,
             ConsumerDedupe.CONSUMER_DEDUPE,
             ConsumerOffsets.CONSUMER_OFFSETS,
@@ -282,6 +295,7 @@ public class DefaultSchema extends SchemaImpl {
             MoneyRequests.MONEY_REQUESTS,
             OutboxBrokerOffsets.OUTBOX_BROKER_OFFSETS,
             OutboxEvents.OUTBOX_EVENTS,
+            PaymentIntentEvents.PAYMENT_INTENT_EVENTS,
             PaymentIntentTransitions.PAYMENT_INTENT_TRANSITIONS,
             PaymentIntents.PAYMENT_INTENTS,
             PayoutSchedules.PAYOUT_SCHEDULES,

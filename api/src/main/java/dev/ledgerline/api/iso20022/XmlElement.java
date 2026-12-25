@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -86,6 +87,12 @@ final class XmlElement {
             current = found.getFirst();
         }
         return current;
+    }
+
+    /** Like {@link #at}, for an element that may be missing. */
+    Optional<XmlElement> optional(String step) {
+        return children.stream().anyMatch(child -> child.name.equals(step)) ? Optional.of(at(step))
+                : Optional.empty();
     }
 
     String text(String... path) {

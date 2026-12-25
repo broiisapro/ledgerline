@@ -3,6 +3,7 @@ package dev.ledgerline.api.web.recon;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.ledgerline.api.recon.ReconBreakType;
 import dev.ledgerline.api.recon.ReconRun;
+import dev.ledgerline.api.recon.ReconRunType;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
@@ -12,7 +13,7 @@ import java.time.format.DateTimeFormatter;
  * as the specification documents them.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record ReconciliationRunResponse(String id, LocalDate settlementDate, String status, String startedAt,
+public record ReconciliationRunResponse(String id, LocalDate settlementDate, String runType, String status, String startedAt,
                                         String completedAt, int matchedCount, int breaksCount,
                                         BreaksByType breaksByType) {
 
@@ -22,7 +23,9 @@ public record ReconciliationRunResponse(String id, LocalDate settlementDate, Str
     }
 
     public static ReconciliationRunResponse from(ReconRun run) {
-        return new ReconciliationRunResponse(run.id(), run.settlementDate(), run.status(),
+        return new ReconciliationRunResponse(run.id(), run.settlementDate(),
+                // the contract: absent means card
+                run.type() == ReconRunType.CARD ? null : run.type().wireName(), run.status(),
                 format(run.startedAt()), run.completedAt() == null ? null : format(run.completedAt()),
                 run.matchedCount(), run.breaksCount(), new BreaksByType(
                         count(run, ReconBreakType.MISSING_IN_LEDGER),

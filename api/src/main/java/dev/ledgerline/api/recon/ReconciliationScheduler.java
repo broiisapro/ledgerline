@@ -4,8 +4,9 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,12 +16,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * The daily reconciliation of FR-1.24: once the injected clock's UTC time has passed 06:00, the
- * previous UTC business date is reconciled. Time comes from the {@link Clock} bean, so the demo
+ * previous UTC business date is reconciled, for the card processor and for the bank rail. Time comes from the {@link Clock} bean, so the demo
  * clock and the tests move the due moment without waiting, and {@link #runDue()} is a plain method
  * a test can call directly.
  *
  * <p>The due check runs on a fixed delay; {@code lastRun} remembers the most recent date this
- * instance triggered, so each simulated day reconciles once. A failed run leaves the reference
+ * instance triggered for each of them, so each simulated day reconciles once. A failed run leaves the reference
  * unchanged and the next poll retries, and because a run is idempotent per date, an overlapping
  * instance or a retry can never post twice. The scheduler only wakes the work up:
  * {@link ReconciliationService#run(LocalDate)} owns the fetch and the transaction.
@@ -34,7 +35,7 @@ public class ReconciliationScheduler {
 
     private final ReconciliationService reconciliation;
     private final Clock clock;
-    private final AtomicReference<LocalDate> lastRun = new AtomicReference<>();
+    private final Map<ReconRunType, LocalDate> lastRun = new ConcurrentHashMap<>();
 
     public ReconciliationScheduler(ReconciliationService reconciliation, Clock clock) {
         this.reconciliation = Objects.requireNonNull(reconciliation, "reconciliation");
@@ -49,16 +50,24 @@ public class ReconciliationScheduler {
             return;
         }
         LocalDate due = businessDate.minusDays(1);
-        LocalDate previous = lastRun.get();
+        for (ReconRunType type : ReconRunType.values()) {
+            runOnce(type, due);
+        }
+    }
+
+    /** A file that can't be reconciled doesn't hold up the other one. */
+    private void runOnce(ReconRunType type, LocalDate due) {
+        LocalDate previous = lastRun.get(type);
         if (previous != null && !previous.isBefore(due)) {
             return;
         }
         try {
-            ReconRun run = reconciliation.run(due);
-            lastRun.set(due);
-            LOG.info("scheduled reconciliation of {} completed with {} break(s)", due, run.breaksCount());
+            ReconRun run = reconciliation.run(type, due);
+            lastRun.put(type, due);
+            LOG.info("scheduled {} reconciliation of {} completed with {} break(s)", type.wireName(), due,
+                    run.breaksCount());
         } catch (RuntimeException failure) {
-            LOG.warn("scheduled reconciliation of {} failed; the next poll retries", due, failure);
+            LOG.warn("scheduled {} reconciliation of {} failed; the next poll retries", type.wireName(), due, failure);
         }
     }
 }

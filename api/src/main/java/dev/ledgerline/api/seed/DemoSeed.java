@@ -1,5 +1,6 @@
 package dev.ledgerline.api.seed;
 
+import static dev.ledgerline.db.jooq.Tables.API_KEYS;
 import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 import static dev.ledgerline.db.jooq.Tables.USERS;
 
@@ -60,6 +61,11 @@ final class DemoSeed {
             "dispute.opened", "dispute.won", "dispute.lost",
             "payout.paid", "payout.failed", "reconciliation.completed");
     private static final Duration POLL_TIMEOUT = Duration.ofSeconds(90);
+    /**
+     * Far more than one machine sends. The seed, the load test, the smoke check and the contract
+     * fuzzer are meant to reach the API, not the limit that protects it.
+     */
+    static final int REQUESTS_PER_SECOND = 10_000;
 
     private final SeedProperties properties;
     private final SeedApi api;
@@ -237,7 +243,7 @@ final class DemoSeed {
     Provisioned provision() {
         MerchantId merchantId = provisioner.create(properties.name(), properties.email(),
                 properties.password(), List.of(DEMO_CURRENCIES));
-        IssuedApiKey key = apiKeys.issue(merchantId, "smoke key");
+        IssuedApiKey key = issueKey(merchantId, "smoke key");
         LOG.info("provisioned merchant {} with API key {}", merchantId.value(), key.displayPrefix());
         return new Provisioned(merchantId.value(), properties.email(), "Bearer " + key.secret());
     }
@@ -249,13 +255,22 @@ final class DemoSeed {
     }
 
     /** The load test's own merchant, its chart of accounts and one bearer key. */
-    private String provisionLoadMerchant() {
+    String provisionLoadMerchant() {
         MerchantId merchantId = provisioner.create("Ledgerline Load Test", "loadtest@ledgerline.test",
                 properties.password(), List.of(DEMO_CURRENCIES));
-        IssuedApiKey key = apiKeys.issue(merchantId, "load test key");
+        IssuedApiKey key = issueKey(merchantId, "load test key");
         LOG.info("provisioned the load-test merchant {} with API key {}", merchantId.value(),
                 key.displayPrefix());
         return "Bearer " + key.secret();
+    }
+
+    private IssuedApiKey issueKey(MerchantId merchantId, String name) {
+        IssuedApiKey key = apiKeys.issue(merchantId, name);
+        dsl.update(API_KEYS)
+                .set(API_KEYS.RATE_LIMIT_PER_SECOND, REQUESTS_PER_SECOND)
+                .where(API_KEYS.ID.eq(key.id()))
+                .execute();
+        return key;
     }
 
     private void seedDisputes(List<SeedPlan.PlannedPayment> todays, String authorization) {

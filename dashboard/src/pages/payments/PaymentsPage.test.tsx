@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { endOfUtcDay, toLocalDateTimeInput } from "../../api/clock";
 import { FOOTER_TEXT } from "../../components/AppLayout";
+import type { PaymentIntent } from "../../mocks/handlers";
+import { specExamples } from "../../mocks/handlers.generated";
 import { server } from "../../mocks/node";
 import { navItems, pages } from "../../router/pages";
 import { renderApp, signIn } from "../../test/app";
@@ -25,9 +27,12 @@ describe("AppLayout and routing", () => {
       "Balances",
       "Ledger explorer",
       "Payouts",
+      "Money requests",
       "Webhooks",
       "API keys",
       "Reconciliation",
+      "Risk backtest",
+      "Reports",
       "Simulator",
     ]);
   });
@@ -195,6 +200,30 @@ describe("payments list", () => {
     await user.type(screen.getByLabelText("Created from"), "2030-01-01T00:00");
     expect(await screen.findByText("No payment intents match these filters.", undefined, FIND_TIMEOUT)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+  });
+
+  it("marks only the payments whose review is pending", async () => {
+    const example = specExamples.reviewPaymentIntent as PaymentIntent;
+    server.use(
+      http.get("/v1/payment_intents", () =>
+        HttpResponse.json({
+          data: [
+            { ...example, id: "pi_held", state: "processing", review_status: "pending" },
+            { ...example, id: "pi_approved", review_status: "approved" },
+            { ...example, id: "pi_rejected", state: "failed", review_status: "rejected" },
+            { ...example, id: "pi_never_held", review_status: undefined },
+          ],
+          next_cursor: null,
+        }),
+      ),
+    );
+    renderApp("/payments");
+    await signIn();
+
+    const held = await screen.findByRole("row", { name: /pi_held/ }, FIND_TIMEOUT);
+    expect(within(held).getByText("processing")).toBeInTheDocument();
+    expect(within(held).getByText("in review")).toBeInTheDocument();
+    expect(screen.getAllByText("in review")).toHaveLength(1);
   });
 
   it("defaults the created-to filter to the end of the API's simulated business day", async () => {

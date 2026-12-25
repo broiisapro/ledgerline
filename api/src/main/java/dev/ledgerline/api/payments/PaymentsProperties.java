@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Payments configuration ({@code ledgerline.payments.*}). The recovery worker's backoff is the
- * Retry schedule: 1 s, 2 s, 4 s … capped at 60 s on the injected clock.
+ * retry schedule: 1 s, 2 s, 4 s … capped at 60 s on the injected clock.
  */
 @ConfigurationProperties("ledgerline.payments")
 public record PaymentsProperties(Recovery recovery) {
