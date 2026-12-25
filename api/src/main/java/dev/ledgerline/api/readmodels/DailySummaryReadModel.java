@@ -6,11 +6,11 @@ import static dev.ledgerline.db.jooq.Tables.RM_MERCHANT_DAILY_SUMMARY;
 
 import dev.ledgerline.api.streaming.ConsumedEvent;
 import dev.ledgerline.api.streaming.Topics;
-import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Set;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,11 +27,9 @@ class DailySummaryReadModel implements ReadModel {
     static final String REFUND_SUCCEEDED = "refund.succeeded";
 
     private final DSLContext dsl;
-    private final Clock clock;
 
-    DailySummaryReadModel(DSLContext dsl, Clock clock) {
+    DailySummaryReadModel(DSLContext dsl) {
         this.dsl = dsl;
-        this.clock = clock;
     }
 
     @Override
@@ -65,9 +63,15 @@ class DailySummaryReadModel implements ReadModel {
         }
     }
 
+    @Override
+    public void clear() {
+        dsl.deleteFrom(RM_MERCHANT_DAILY_SUMMARY).execute();
+    }
+
     private void add(ConsumedEvent event, String merchantId, String currency, long gross, long fees, long refunds,
             int payments, int refundCount) {
-        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        // the time of the event and not of its handling, so that a rebuild gives the same row
+        OffsetDateTime changed = event.created().atOffset(ZoneOffset.UTC);
         var table = RM_MERCHANT_DAILY_SUMMARY;
         dsl.insertInto(table)
                 .set(table.MERCHANT_ID, merchantId)
@@ -79,7 +83,7 @@ class DailySummaryReadModel implements ReadModel {
                 .set(table.NET_MINOR, gross - fees - refunds)
                 .set(table.PAYMENTS_COUNT, payments)
                 .set(table.REFUNDS_COUNT, refundCount)
-                .set(table.UPDATED_AT, now)
+                .set(table.UPDATED_AT, changed)
                 .onConflict(table.MERCHANT_ID, table.SUMMARY_DATE, table.CURRENCY)
                 .doUpdate()
                 .set(table.GROSS_MINOR, table.GROSS_MINOR.plus(gross))
@@ -88,7 +92,7 @@ class DailySummaryReadModel implements ReadModel {
                 .set(table.NET_MINOR, table.NET_MINOR.plus(gross - fees - refunds))
                 .set(table.PAYMENTS_COUNT, table.PAYMENTS_COUNT.plus(payments))
                 .set(table.REFUNDS_COUNT, table.REFUNDS_COUNT.plus(refundCount))
-                .set(table.UPDATED_AT, now)
+                .set(table.UPDATED_AT, DSL.greatest(table.UPDATED_AT, DSL.val(changed)))
                 .execute();
     }
 }

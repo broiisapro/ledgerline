@@ -27,6 +27,7 @@ public class EventConsumers implements SmartLifecycle {
     private static final Duration POLL = Duration.ofMillis(500);
     /** Between two attempts when the broker or the database is away, or a topic doesn't exist yet. */
     private static final Duration PAUSE = Duration.ofSeconds(1);
+    private static final Duration CATCH_UP_PATIENCE = Duration.ofSeconds(30);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(10);
 
     private final boolean enabled;
@@ -80,6 +81,16 @@ public class EventConsumers implements SmartLifecycle {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Lets the handler consume, in the calling thread, everything it has not handled yet. In the
+     * caller's transaction, if there is one, it is all or nothing.
+     */
+    public void catchUp(EventHandler handler) {
+        try (EventConsumer consumer = new EventConsumer(handler, this::connect, dsl, transactions, clock)) {
+            consumer.readToTheEnd(CATCH_UP_PATIENCE);
         }
     }
 
