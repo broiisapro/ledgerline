@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { api, newIdempotencyKey } from "../../api/client";
 import { problemDetail } from "../../api/errors";
@@ -15,7 +15,13 @@ const PRIMARY_BUTTON =
   "rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white outline-none hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white";
 const ALERT = "rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300";
 
-/** One money request with every field, its ledger entries, cancel and the bank message. */
+/** Often enough to see the payer answer, and light enough for a request that stays open for days. */
+const PAYER_INTERVAL_MS = 5_000;
+
+/**
+ * One money request with every field, its ledger entries, cancel and the bank message. While it
+ * waits for the payer the page asks again by itself; every other status is final.
+ */
 export function MoneyRequestDetailPage() {
   const { moneyRequestId } = useParams({ from: "/money-requests/$moneyRequestId" });
   // The key drops an open dialog and old messages when the address changes to another request.
@@ -35,6 +41,7 @@ function MoneyRequestDetail({ id }: { id: string }) {
       }
       return data;
     },
+    refetchInterval: ({ state }) => (state.data?.status === "requested" ? PAYER_INTERVAL_MS : false),
   });
 
   const cancel = useMutation({
@@ -72,6 +79,24 @@ function MoneyRequestDetail({ id }: { id: string }) {
   });
 
   const request = query.data;
+
+  const status = request?.status;
+  const lastStatus = useRef(status);
+  useEffect(() => {
+    const before = lastStatus.current;
+    lastStatus.current = status;
+    if (before !== "requested" || status === "requested") {
+      return;
+    }
+    // The answer also changes the list, and an accepted request posts a ledger entry.
+    for (const key of ["money-requests", "merchant-balances", "account-balances", "journal-entries", "trial-balance"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  }, [queryClient, status]);
+
+  // The request changed while the question was still open. The dialog stays, so that it doesn't
+  // vanish under the reader, but there is nothing left to cancel.
+  const answeredMeanwhile = status !== undefined && status !== "requested" && cancel.isIdle;
 
   return (
     <section aria-labelledby="money-request-title" className="space-y-6">
@@ -185,11 +210,21 @@ function MoneyRequestDetail({ id }: { id: string }) {
         <p className="text-sm text-slate-600 dark:text-slate-400">
           The payer can no longer accept it afterwards. If the payer has just answered, that answer stands.
         </p>
+        {answeredMeanwhile && (
+          <p role="status" className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            The request is {status} by now, so it can no longer be cancelled.
+          </p>
+        )}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className={BUTTON} disabled={cancel.isPending} onClick={() => setConfirmOpen(false)}>
-            Keep request
+            {answeredMeanwhile ? "Close dialog" : "Keep request"}
           </button>
-          <button type="button" className={PRIMARY_BUTTON} disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+          <button
+            type="button"
+            className={PRIMARY_BUTTON}
+            disabled={cancel.isPending || answeredMeanwhile}
+            onClick={() => cancel.mutate()}
+          >
             {cancel.isPending ? "Cancelling…" : "Cancel request"}
           </button>
         </div>

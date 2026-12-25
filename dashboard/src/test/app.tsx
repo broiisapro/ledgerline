@@ -12,11 +12,12 @@ export function renderApp(path: string) {
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 /** Signs in through the mocked login form and waits for the signed-in shell. */

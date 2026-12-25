@@ -39,11 +39,20 @@ const EXPAND_BUTTON =
 export function Timeline({ items, accounts }: { items: TimelineItem[]; accounts: AccountIndex }) {
   return (
     <ol aria-label="Payment timeline" className="space-y-3">
-      {items.map((item, index) => (
-        <TimelineEntry key={`${item.type}-${item.occurred_at}-${index}`} item={item} accounts={accounts} />
+      {items.map((item) => (
+        <TimelineEntry key={itemKey(item)} item={item} accounts={accounts} />
       ))}
     </ol>
   );
+}
+
+/**
+ * Identifies an item by itself and not by its position. A reload can put new items in front of it,
+ * and with a new key React would build the item again and close what the reader had expanded.
+ */
+function itemKey(item: TimelineItem): string {
+  const id = item.entry_id ?? item.webhook_delivery_id ?? item.refund_id ?? `${item.occurred_at}-${item.summary}`;
+  return `${item.type}-${id}`;
 }
 
 function TimelineEntry({ item, accounts }: { item: TimelineItem; accounts: AccountIndex }) {
