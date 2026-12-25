@@ -1,8 +1,8 @@
 import { createRoute } from "@tanstack/react-router";
 
 import type { PageMeta } from "../../router/pages";
+import { lazyPage } from "../../router/lazyPage";
 import { rootRoute } from "../../router/root";
-import { ReportsPage } from "./ReportsPage";
 
 export const meta: PageMeta = {
   path: "/reports",
@@ -14,5 +14,5 @@ export const meta: PageMeta = {
 export const route = createRoute({
   getParentRoute: () => rootRoute,
   path: "/reports",
-  component: ReportsPage,
+  component: lazyPage(() => import("./ReportsPage").then((page) => page.ReportsPage)),
 });
