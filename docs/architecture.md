@@ -45,6 +45,13 @@ releases expired holds under the same claim pattern; the payout scheduler runs e
 merchant's daily payout; and the reconciliation scheduler reconciles the previous UTC business date
 once per simulated day after 06:00.
 
+**Payment event log.** `payment_intent_events` holds every change of a payment as a numbered event, and the
+`payment_intents` row is what those events give. `PaymentEvents` is the only code that writes the row: in one
+transaction it locks the row, computes the state from the events, adds the next event and updates the row.
+Queries keep reading the row. `EventSourcedRebuild` replays all events and reports every row that differs; it
+changes rows only with `--write`. [Epic 10](epic-10-event-sourcing-rotation-rate-limits.md) shows the events
+and the command, and describes the rotation of webhook secrets and the request limits.
+
 **Risk check.** `RiskEngine` takes a lock per merchant and card first, so the attempts of a burst are judged
 one after another and each one counts those before it. It always runs at `READ COMMITTED`, whatever the
 ledger's strategy is, because an attempt that waited has to see the decision it waited for. `risk_decisions`
@@ -74,8 +81,10 @@ journal_entries ─► LedgerRelay ───► ledgerline.ledger.v1
 - A consumer writes its rows, the ids of the events and its position in one transaction. A repeated event
   therefore changes nothing, and a crash continues where the last commit ended.
 
-With `LEDGERLINE_READ_MODELS` on, the daily summary is answered from `rm_merchant_daily_summary` instead of
-from the source tables. `GET /v1/read_models/status` says how far a read model is behind.
+With `LEDGERLINE_READ_MODELS` on, the payments list and the daily summary are answered from
+`rm_payments_list` and `rm_merchant_daily_summary` instead of from the source tables, with the same bytes.
+`GET /v1/read_models/status` says how far a read model is behind, and `ReadModelRebuild` empties the tables
+and builds them again from the first message. [Epic 09](epic-09-streaming-and-read-models.md) has the details.
 
 **Failover.** With the `failover` profile the API knows two PostgreSQL servers and connects only to the one
 that accepts writes. The primary confirms a commit after the standby has it on disk, so a `201` survives the
@@ -121,6 +130,7 @@ every one of those paths is a `404`.
 | A settlement date reconciles exactly once per run type (`card`, `rail`) | Unique `recon_runs (settlement_date, run_type)` claim; conditional `settlement_entry_id IS NULL` updates; replay returns the stored report | `ReconciliationRerunIdempotentIT`, `ReconciliationRunIT` |
 | Webhook authenticity | HMAC-SHA256 per Standard Webhooks, constant-time compare, 5-minute tolerance, cross-verified with the reference library | `WebhookSignatureTest`, `tools/webhook-sink` tests |
 | No confirmed event is lost or overtaken on its way to the broker | Recorded as sent only after the broker's confirmation; at most one event per key in flight | `BrokerKillMidBatchIT` (needs `-Pledgerline.streaming=true`) |
+| A payment's row is what its events give | One writer, a row lock, `UNIQUE (intent_id, seq)`, append-only events | `EventSourcedRebuildIT` (10,000 random payments) |
 | A payment that the risk check holds or blocks is not charged | The gate runs before the payment changes and before the processor is called | `RiskEngineIT` |
 | A money request is booked once | Row lock on the request; a final status never changes | `MoneyRequestFlowIT` |
 | A confirmed write survives the loss of the primary | Synchronous replication, `synchronous_commit=on` | `AcknowledgedWriteSurvivesFailoverIT` (needs `-Pledgerline.failover=true`) |
@@ -170,7 +180,7 @@ Added for the optional broker, the request limits, the event log, the bank rail 
 | `rm_payments_list`, `rm_merchant_daily_summary (PK(merchant_id, summary_date, currency))` | V501 | Read models built from the event stream, which can be emptied and built again |
 | `webhook_endpoint_secrets` | V531 | An endpoint's previous signing secret, encrypted, until the time it stops being used |
 | `api_keys.rate_limit_per_second`, `api_key_rate_buckets (PK(key_id))` | V532 | A key's own request limit, and one token bucket per key that all API instances share |
-| `payment_intent_events (UNIQUE(intent_id, seq))` | V533 | Every change of a payment in order, numbered per payment. Append-only: a trigger stops every role, and the app role has only `SELECT` and `INSERT` |
+| `payment_intent_events (UNIQUE(intent_id, seq))` | V533 | Every change of a payment in order, numbered per payment. Append-only: a trigger stops every role, and the app role has only `SELECT` and `INSERT`. V534 imports older payments |
 | `money_requests (rail_ref UNIQUE)` | V580 | A merchant's requests for money over the bank rail |
 | `risk_decisions` | V600 | Every answer of the risk check with its reasons; the card only as a fingerprint |
 | `risk_labels` | V601 | What a simulated payment really was, for backtests |
