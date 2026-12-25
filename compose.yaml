@@ -62,9 +62,9 @@ services:
     restart: unless-stopped
 
   # The Kafka-compatible broker, only with `docker compose --profile streaming up`. One node with a
-  # small fixed memory budget; the data lives in the container, because every topic can be rebuilt
-  # from the database. Other containers reach it as redpanda:9092, the host as localhost on
-  # LEDGERLINE_KAFKA_PORT.
+  # small fixed memory budget. Its data lives in the container, so `docker compose down` deletes it for
+  # good: the relay does not send an event twice. The read models go on after that, but can no longer be
+  # rebuilt. Other containers reach it as redpanda:9092, the host as localhost on LEDGERLINE_KAFKA_PORT.
   redpanda:
     profiles: [streaming]
     image: redpandadata/redpanda:v26.2.8@sha256:4c1941bf2ed85373bca4fc1a290b0462738e0ef2369c018ef006e56461f77f5d
