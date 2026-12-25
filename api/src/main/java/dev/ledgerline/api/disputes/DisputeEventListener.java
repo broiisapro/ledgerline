@@ -18,7 +18,6 @@ import dev.ledgerline.core.EntryRequest;
 import dev.ledgerline.core.EntryType;
 import dev.ledgerline.core.JournalEntry;
 import dev.ledgerline.core.Layer;
-import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PostResult;
 import dev.ledgerline.core.PostingRequest;
 import java.time.Instant;
@@ -145,7 +144,7 @@ public class DisputeEventListener implements ProcessorEventListener {
                 .set(DISPUTES.OPENED_ENTRY_ID, entry.id().value())
                 .where(DISPUTES.ID.eq(disputeId))
                 .execute();
-        intents.transition(intentId, PiAction.DISPUTE_OPENED, "processor",
+        intents.recordDisputeOpened(intentId, disputeId,
                 overdrawn
                         ? "Dispute " + disputeRef + " opened; the forced debit overdrew the merchant balance"
                         : "Dispute " + disputeRef + " opened");
@@ -184,7 +183,7 @@ public class DisputeEventListener implements ProcessorEventListener {
                 .set(DISPUTES.RESOLUTION_ENTRY_ID, entry.id().value())
                 .where(DISPUTES.PROCESSOR_DISPUTE_REF.eq(disputeRef))
                 .execute();
-        intents.recordDisputeWon(dispute.get(DISPUTES.PAYMENT_INTENT_ID),
+        intents.recordDisputeWon(dispute.get(DISPUTES.PAYMENT_INTENT_ID), dispute.get(DISPUTES.ID),
                 "Dispute " + disputeRef + " won; the reversal keeps the fee");
     }
 
@@ -204,7 +203,7 @@ public class DisputeEventListener implements ProcessorEventListener {
             return;
         }
         // No entry: the debit is permanent.
-        intents.transition(dispute.get(DISPUTES.PAYMENT_INTENT_ID), PiAction.DISPUTE_LOST, "processor",
+        intents.recordDisputeLost(dispute.get(DISPUTES.PAYMENT_INTENT_ID), dispute.get(DISPUTES.ID),
                 "Dispute " + disputeRef + " lost");
     }
 

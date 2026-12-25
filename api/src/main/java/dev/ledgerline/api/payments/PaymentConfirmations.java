@@ -14,7 +14,6 @@ import dev.ledgerline.core.EntryType;
 import dev.ledgerline.core.FeeCalculator;
 import dev.ledgerline.core.JournalEntry;
 import dev.ledgerline.core.Layer;
-import dev.ledgerline.core.PiAction;
 import dev.ledgerline.core.PiState;
 import dev.ledgerline.core.PaymentIntentStateMachine;
 import dev.ledgerline.core.PostResult;
@@ -111,8 +110,7 @@ public class PaymentConfirmations {
             throw PaymentException.invalidStateTransition(intent.state(),
                     PaymentIntentStateMachine.allowedActions(intent.state()));
         }
-        intents.recordPaymentMethod(intentId, card.brand(), card.last4(), card.expMonth(), card.expYear());
-        intents.transition(intentId, PiAction.CONFIRM, "api", "Confirmation accepted");
+        intents.confirm(intent, card, "Confirmation accepted");
         return openAttempt(merchant, intent, card.processorPaymentMethod());
     }
 
@@ -212,9 +210,8 @@ public class PaymentConfirmations {
                 Optional.empty(), Map.of("payment_intent_id", completion.intentId()));
         JournalEntry entry = posted(ledgers.forMerchant(completion.merchant()).post(capture));
 
-        intents.recordChargeApproved(completion.intentId(), split.feeMinor(), completion.amountMinor(),
-                entry.id().value());
-        return intents.transition(completion.intentId(), PiAction.SUCCEED, actor, "Charge approved");
+        return intents.recordChargeApproved(completion.intentId(), split.feeMinor(), completion.amountMinor(),
+                entry.id().value(), actor);
     }
 
     private PaymentIntent completeDeclined(ChargeCompletion completion, String declineCode, Integer latencyMs,
@@ -223,9 +220,7 @@ public class PaymentConfirmations {
             return intents.require(completion.merchant(), completion.intentId());
         }
         attempts.recordResolution(completion.attemptId(), "declined", null, null, declineCode, latencyMs);
-        intents.recordChargeDeclined(completion.intentId(), declineCode);
-        return intents.transition(completion.intentId(), PiAction.FAIL, actor,
-                "Charge declined (" + declineCode + ")");
+        return intents.recordChargeDeclined(completion.intentId(), declineCode, actor);
     }
 
     private PaymentIntent finishUnknown(ChargeCompletion completion, String errorClass, int latencyMs) {
