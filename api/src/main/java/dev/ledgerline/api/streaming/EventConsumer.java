@@ -94,6 +94,24 @@ class EventConsumer implements AutoCloseable {
         }
     }
 
+    /**
+     * Handles every message the topics hold at the time of the call.
+     *
+     * @param patience how long to wait for the next message before giving up
+     * @throws IllegalStateException when the messages stop coming before the end
+     */
+    void readToTheEnd(Duration patience) {
+        if (!connect()) {
+            throw new IllegalStateException("a topic of " + handler.consumer() + " does not exist");
+        }
+        Map<TopicPartition, Long> ends = connection.endOffsets(positions.keySet());
+        while (ends.entrySet().stream().anyMatch(end -> positions.get(end.getKey()) < end.getValue())) {
+            if (pollOnce(patience) == 0) {
+                throw new IllegalStateException("no more messages for " + handler.consumer() + " before the end");
+            }
+        }
+    }
+
     /** False after a failure, and while a topic doesn't exist. */
     boolean isConnected() {
         return connection != null;

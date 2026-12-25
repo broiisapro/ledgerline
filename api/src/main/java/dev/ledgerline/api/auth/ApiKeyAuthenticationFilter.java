@@ -26,6 +26,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * is rejected here with {@code 400 unknown_api_version}, because the version applies to every
  * response and the controllers should never have to think about it.
  *
+ * <p>The key's request limit is checked as soon as the key is known, so every answer to a valid key
+ * carries the {@code RateLimit-*} headers, whatever its status, and a request over the limit costs
+ * nothing beyond the key lookup.
+ *
  * <p>Constructed by {@link SecurityConfig} rather than declared as a bean: a {@code Filter} bean
  * would also be registered with the servlet container, outside the security chain, and run twice.
  */
@@ -36,10 +40,12 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER = "Bearer ";
 
     private final ApiKeyService apiKeys;
+    private final ApiKeyRateLimiter limiter;
     private final ProblemResponses problems;
 
-    ApiKeyAuthenticationFilter(ApiKeyService apiKeys, ProblemResponses problems) {
+    ApiKeyAuthenticationFilter(ApiKeyService apiKeys, ApiKeyRateLimiter limiter, ProblemResponses problems) {
         this.apiKeys = apiKeys;
+        this.limiter = limiter;
         this.problems = problems;
     }
 
@@ -52,14 +58,24 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        Optional<MerchantPrincipal> authenticated = apiKeys.authenticate(header.substring(BEARER.length()).trim());
+        Optional<ApiKeyService.AuthenticatedKey> authenticated = apiKeys.authenticateKey(header.substring(BEARER.length()).trim());
         if (authenticated.isEmpty()) {
             // anonymous; authorization rejects /v1 paths and the entry point shapes the 401
             chain.doFilter(request, response);
             return;
         }
 
-        ApiVersion version = authenticated.get().apiVersion();
+        ApiKeyService.AuthenticatedKey key = authenticated.get();
+        ApiKeyRateLimiter.Decision decision = limiter.check(key.keyId(), key.requestsPerSecond());
+        response.setHeader("RateLimit-Limit", Integer.toString(decision.limit().burst()));
+        response.setHeader("RateLimit-Remaining", Long.toString(decision.remaining()));
+        response.setHeader("RateLimit-Reset", Long.toString(decision.resetSeconds()));
+        if (!decision.allowed()) {
+            problems.rateLimited(response, decision, requestId(request));
+            return;
+        }
+
+        ApiVersion version = key.principal().apiVersion();
         String requested = request.getHeader(VERSION_HEADER);
         if (requested != null && !requested.isBlank()) {
             Optional<ApiVersion> parsed = ApiVersion.parse(requested);
@@ -72,7 +88,7 @@ class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                new MerchantPrincipal(authenticated.get().merchantId(), version), null,
+                new MerchantPrincipal(key.principal().merchantId(), version), null,
                 List.of(new SimpleGrantedAuthority(Authorities.API_KEY))));
         SecurityContextHolder.setContext(context);
         try {

@@ -6,6 +6,8 @@ spring:
     property-naming-strategy: SNAKE_CASE
 
 server:
+  # another program can take the same port on 127.0.0.1 from a server that listens on every address
+  address: 127.0.0.1
   port: 0
 
 # The simulator app started inside the api's test JVM for the HTTP adapter contract test. The clock

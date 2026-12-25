@@ -22,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Every endpoint of the simulated bank rail, over a random port with a real client. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        // another program can take the same port on 127.0.0.1 from a server on every address
+        "server.address=127.0.0.1",
         "processor-sim.seed=20261017",
         "processor-sim.delays.timeout-hold-ms=400",
 })
@@ -199,7 +201,7 @@ class RailHttpTest {
 
     private Response call(String method, String path, String idempotencyKey, String body, Duration timeout)
             throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(timeout);
         if (body != null) {
             builder.header("Content-Type", "application/json");

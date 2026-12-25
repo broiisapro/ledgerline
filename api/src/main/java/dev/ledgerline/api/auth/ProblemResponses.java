@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.stream.Collectors;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -42,6 +43,14 @@ final class ProblemResponses {
         write(response, ApiProblem.of(HttpStatus.FORBIDDEN, "csrf_token_invalid",
                 "Session-authenticated mutating requests must send the X-CSRF-Token header from GET /auth/me.",
                 requestId));
+    }
+
+    void rateLimited(HttpServletResponse response, ApiKeyRateLimiter.Decision decision, String requestId)
+            throws IOException {
+        response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(decision.retryAfterSeconds()));
+        write(response, ApiProblem.of(HttpStatus.TOO_MANY_REQUESTS, "rate_limited",
+                "This API key may send " + decision.limit().perSecond() + " requests per second; retry in "
+                        + decision.retryAfterSeconds() + " s.", requestId));
     }
 
     void unknownApiVersion(HttpServletResponse response, String requested, String requestId) throws IOException {
