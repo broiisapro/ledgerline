@@ -38,7 +38,7 @@ fi
 mkdir -p assets/readme
 # ffmpeg normalises the recording to the README's frame size and rate without audio; gifski does
 # the palette and dithering.
-ffmpeg -hide_banner -loglevel error -y -i "${video}" \
+ffmpeg -hide_banner -loglevel error -y -ss "$(cat "${workdir}/video/lead-seconds")" -i "${video}" \
   -vf "scale=960:-2:flags=lanczos,fps=12" -an "${workdir}/demo.mp4"
 gifski --fps 12 --width 960 --quality 82 \
   --output assets/readme/ledgerline-demo.gif "${workdir}/demo.mp4"
