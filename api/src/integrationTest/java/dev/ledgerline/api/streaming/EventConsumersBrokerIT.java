@@ -80,6 +80,41 @@ class EventConsumersBrokerIT extends PostgresIT {
         }
     }
 
+    /**
+     * A frozen broker keeps its connections open and answers nothing, unlike a killed one. The client
+     * gives up on it after a few seconds and has to read on where it was when the broker is back.
+     */
+    @Test
+    void aBrokerThatStopsAnsweringForAWhileIsReadOn() throws Exception {
+        try (RedpandaBroker broker = new RedpandaBroker().start()) {
+            StreamingProperties settings = new StreamingProperties(broker.bootstrapServers(), 3,
+                    Duration.ofSeconds(5), Duration.ofMinutes(10));
+            CountingHandler handler = new CountingHandler(ids.next("test"));
+            EventConsumers consumers = consumers(handler, settings);
+            KafkaBrokerSender sender = new KafkaBrokerSender(settings);
+            try {
+                List<Message> messages = messages();
+                send(sender, messages.subList(0, 200));
+                consumers.start();
+                await(handler, count -> count >= 200);
+
+                broker.freeze();
+                Thread.sleep(12_000);
+                broker.thaw();
+                // in two parts, because the first answer after the outage can still be a good one
+                send(sender, messages.subList(200, 300));
+                await(handler, count -> count > 200);
+                send(sender, messages.subList(300, 400));
+
+                await(handler, count -> count >= 400);
+                assertEquals(400, handler.count());
+            } finally {
+                consumers.stop();
+                sender.close();
+            }
+        }
+    }
+
     private EventConsumers consumers(EventHandler handler, StreamingProperties settings) {
         return new EventConsumers(true, List.of(handler), settings, dsl, transactions, clock);
     }
