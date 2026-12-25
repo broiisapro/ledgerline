@@ -76,8 +76,9 @@ gitleaks detect --source . --log-opts="--all" # expect "no leaks found"
 
 `./scripts/verify-dod.sh 1` runs all of these commands with their own settings, ports and compose
 project, checks the text each one has to print, and reports PASS or FAIL line by line. Add `--no-load`
-to leave out the load test, whose floors need an idle machine. `./scripts/verify-dod.sh 3`, `4` and `5`
-do the same for the bank rail, the risk check and the failover drill.
+to leave out the load test, whose floors need an idle machine. `./scripts/verify-dod.sh 2`, `3`, `4` and
+`5` do the same for the event stream with the three concurrency strategies, the bank rail, the risk check
+and the failover drill.
 
 Every command above is part of the definition of done, and the CI workflows (`ci.yml`, `nightly.yml`
 and `load.yml`) run all of them except the last: CI scans only the new commits for secrets, and the
@@ -172,6 +173,31 @@ Medians of three rounds on a laptop that was also doing other work, so they comp
 do not show how fast the ledger can be. A failed transfer lost all 8 attempts, got a `503`, and wrote
 nothing. [The comparison](docs/benchmarks/concurrency-comparison.md) has every run, how it was measured
 and which strategy fits which traffic.
+
+## Event stream and read models
+
+With the `streaming` profile every committed event also goes to a Kafka-compatible broker. The relay
+records an event as sent only after the broker has confirmed it, so a crash can repeat a message but not
+lose one, and the consumers skip a repeated id. `BrokerKillMidBatchIT` kills the broker in the middle of
+batches: no event is lost or out of order, while a version that does not wait for the confirmation loses
+some.
+
+The payments list and the daily summary can be answered from tables that are built from those events.
+The tests compare both answers byte for byte with those from the source tables, and
+`ReadModelRebuildIT` throws the tables away and gets identical rows back from the first message on. Both
+features are off by default.
+
+```bash
+LEDGERLINE_OUTBOX_MODE=both LEDGERLINE_READ_MODELS=on \
+  docker compose --profile streaming up -d --build --wait
+./scripts/smoke.sh --streaming
+# [smoke] daily summary payments=20 gross=… net=…
+# [smoke] read model lag_ms=… (< 2000)
+```
+
+In ten runs on a busy laptop the read models were at most 711 ms behind.
+[Epic 09](docs/epic-09-streaming-and-read-models.md) describes the topics, the order guarantee and the
+rebuild.
 
 ## Bank rail and ISO 20022 messages
 
