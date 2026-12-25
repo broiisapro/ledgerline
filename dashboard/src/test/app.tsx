@@ -2,21 +2,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 
-import { routeTree } from "../router";
+import { routerOptions } from "../router";
 import { FIND_TIMEOUT, setupUser } from "./user";
 
 /** Renders the whole app at `path` against the MSW server from `src/test/setup.ts`. */
 export function renderApp(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createRouter({
-    routeTree,
+    ...routerOptions,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 /** Signs in through the mocked login form and waits for the signed-in shell. */

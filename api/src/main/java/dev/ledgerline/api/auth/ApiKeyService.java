@@ -19,7 +19,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.jooq.DSLContext;
 import org.jooq.Record;
-import org.jooq.Record3;
+import org.jooq.Record4;
 import org.jooq.SelectField;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -106,12 +106,17 @@ public class ApiKeyService {
      * unauthenticated} response as a missing one, so a probe cannot tell the cases apart.
      */
     public Optional<MerchantPrincipal> authenticate(String presentedSecret) {
+        return authenticateKey(presentedSecret).map(AuthenticatedKey::principal);
+    }
+
+    /** Like {@link #authenticate}, with what the request limit needs to know about the key. */
+    Optional<AuthenticatedKey> authenticateKey(String presentedSecret) {
         if (presentedSecret == null || !presentedSecret.startsWith(KEY_PREFIX)) {
             return Optional.empty();
         }
 
-        Record3<String, String, String> key = dsl
-                .select(API_KEYS.ID, API_KEYS.MERCHANT_ID, API_KEYS.API_VERSION)
+        Record4<String, String, String, Integer> key = dsl
+                .select(API_KEYS.ID, API_KEYS.MERCHANT_ID, API_KEYS.API_VERSION, API_KEYS.RATE_LIMIT_PER_SECOND)
                 .from(API_KEYS)
                 .where(API_KEYS.KEY_HASH.eq(hash(presentedSecret)))
                 .and(API_KEYS.REVOKED_AT.isNull())
@@ -123,7 +128,12 @@ public class ApiKeyService {
         usage.recordUse(key.value1());
 
         ApiVersion pinned = ApiVersion.parse(key.value3()).orElse(ApiVersion.DEFAULT);
-        return Optional.of(new MerchantPrincipal(MerchantId.of(key.value2()), pinned));
+        return Optional.of(new AuthenticatedKey(key.value1(),
+                new MerchantPrincipal(MerchantId.of(key.value2()), pinned), key.value4()));
+    }
+
+    /** A verified key; {@code requestsPerSecond} is its own limit, or null for the default. */
+    record AuthenticatedKey(String keyId, MerchantPrincipal principal, Integer requestsPerSecond) {
     }
 
     /** One page of the merchant's keys, newest first. {@code limit} is validated against the contract. */

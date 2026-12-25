@@ -6,16 +6,17 @@
  *
  * The story is performed against a freshly seeded compose stack: sign in, create a test payment in
  * the Simulator console, watch its timeline fill in, see the webhook delivery the reference sink
- * accepted after verifying the signature, advance the simulated clock, reconcile the payment's
- * business day, see its settlement entry POSTED, see the scheduled payout paid, and end on the
- * trial balance's "All layers balance".
+ * accepted after verifying the signature, approve a payment the risk check held, ask a payer for
+ * money and accept the request as their bank, advance the simulated clock, reconcile the payment's
+ * business day, see its settlement entry POSTED, see the scheduled payout paid, open the daily
+ * report, and end on the trial balance's "All layers balance".
  *
  * The recorder never reads or prints the demo password: it signs in through the real
  * `POST /auth/login` endpoint with the browser context's request client, so no credential is typed
  * on camera and the login screen's documented-credential hint never appears. It adds a caption
  * banner to the page (a recording overlay, not product UI) so the GIF explains itself.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,10 +68,19 @@ async function caption(page, text) {
         pointerEvents: "none",
       });
       document.body.appendChild(element);
-      document.body.style.paddingBottom = "120px";
+      // room to scroll the last item of a page above the caption
+      document.body.style.paddingBottom = "360px";
     }
     element.textContent = value;
   }, text);
+}
+
+/** Scrolls to the top of an element, so the caption bar at the bottom doesn't cover it. */
+async function show(locator) {
+  await locator.evaluate((element) => {
+    element.style.scrollMarginTop = "24px";
+    element.scrollIntoView({ block: "start" });
+  });
 }
 
 async function apiJson(page, route) {
@@ -79,6 +89,23 @@ async function apiJson(page, route) {
   });
   if (!response.ok()) {
     throw new Error(`GET ${route} answered ${response.status()}: ${await response.text()}`);
+  }
+  return response.json();
+}
+
+async function apiPost(page, route, data) {
+  const cookies = await page.context().cookies();
+  const response = await page.context().request.post(`${BASE_URL}${route}`, {
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": `ik_${crypto.randomUUID()}`,
+      "Ledgerline-Version": "2027-02-01",
+      "X-CSRF-Token": cookies.find((cookie) => cookie.name === "ll_csrf")?.value ?? "",
+    },
+    data,
+  });
+  if (!response.ok()) {
+    throw new Error(`POST ${route} answered ${response.status()}: ${await response.text()}`);
   }
   return response.json();
 }
@@ -108,6 +135,7 @@ const context = await browser.newContext({
 
 try {
   const page = await context.newPage();
+  const videoStart = Date.now();
   page.setDefaultTimeout(30_000);
 
   // Sign in through the real endpoint; the cookie jar is shared with the browser context.
@@ -121,7 +149,10 @@ try {
 
   await page.goto("/");
   await page.getByRole("navigation", { name: "Sections" }).waitFor();
+  await page.getByRole("row", { name: /pi_/ }).first().waitFor();
   await caption(page, "Signed in as the demo merchant");
+  // the wrapper cuts the blank page the video starts with
+  writeFileSync(path.join(OUT_DIR, "lead-seconds"), ((Date.now() - videoStart) / 1000).toFixed(2));
   await sleep(page, 2200);
 
   // 0. The demo's payout schedule is manual; turn on the daily run so the flow can end on a paid
@@ -158,6 +189,7 @@ try {
   await timeline.waitFor();
   await page.getByText("PENDING capture entry posted").waitFor();
   await caption(page, "The timeline fills in: processing → succeeded, PENDING capture");
+  await show(timeline);
   await sleep(page, PAUSE);
 
   const pendingEntry = timeline
@@ -184,9 +216,72 @@ try {
   await delivery.getByRole("button", { name: /Show delivery attempts/ }).click();
   await delivery.getByText("HTTP 204").waitFor();
   await caption(page, "Webhook delivered — the reference sink verified the signature (HTTP 204)");
+  await show(delivery);
   await sleep(page, 2400);
 
-  // 4. Advance the simulated clock.
+  // 4. A payment the risk check holds: the card's country and the buyer's country differ. The
+  //    simulator console has no fields for them, so the payment comes from the API.
+  const held = await apiPost(page, "/v1/payment_intents", {
+    amount_minor: 4200,
+    currency: "CAD",
+    metadata: { simulated_card_country: "US", simulated_ip_country: "CA" },
+  });
+  await apiPost(page, `/v1/payment_intents/${held.id}/confirm`, { payment_method: "pm_test_visa" });
+  await page.getByRole("link", { name: "Payments", exact: true }).click();
+  const heldRow = page.getByRole("row", { name: new RegExp(held.id) });
+  await heldRow.getByText("in review").waitFor();
+  await caption(page, "A US card used from Canada: the risk check holds the payment");
+  await sleep(page, 1600);
+  await heldRow.getByRole("link", { name: held.id }).click();
+  const riskCheck = page.getByRole("region", { name: "Risk check" });
+  await riskCheck.getByText("REVIEW", { exact: true }).waitFor();
+  await caption(page, "The rule that fired, with its inputs. Nothing has been charged yet");
+  await show(riskCheck);
+  await sleep(page, 2400);
+  await caption(page, "A person decides");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await sleep(page, 700);
+  await page
+    .getByRole("dialog", { name: "Approve payment" })
+    .getByRole("button", { name: "Approve and charge" })
+    .click();
+  const approved = page.getByText("Approved. The payment succeeded.");
+  await approved.waitFor();
+  await caption(page, "Approved, then charged once");
+  await sleep(page, 2000);
+
+  // 5. Ask a payer for money and accept as their bank.
+  await page.getByRole("link", { name: "Money requests" }).click();
+  await caption(page, "Ask a payer for money over the simulated bank rail");
+  await page.getByRole("button", { name: "New request" }).click();
+  const requestForm = page.getByRole("dialog", { name: "New money request" });
+  await requestForm.getByLabel("Payer").fill("payer@example.test");
+  await requestForm.getByLabel("Amount").fill("25.10");
+  await requestForm.getByLabel(/^Memo/).fill("Lunch");
+  await sleep(page, PAUSE);
+  await requestForm.getByRole("button", { name: "Send request" }).click();
+  await page.getByRole("link", { name: "View the request" }).click();
+  const requestTitle = page.getByRole("heading", { level: 1, name: /^mr_/ });
+  await requestTitle.waitFor();
+  const requestId = (await requestTitle.innerText()).trim();
+  await sleep(page, PAUSE);
+  await page.getByRole("link", { name: "Simulator" }).click();
+  const accept = page.getByRole("button", { name: `Accept ${requestId}` });
+  await accept.waitFor();
+  await accept.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await caption(page, "Accept it as the payer's bank");
+  await sleep(page, PAUSE);
+  await accept.click();
+  const answers = page.getByRole("list", { name: "Answers sent" });
+  await answers.getByText("is now accepted").waitFor();
+  await sleep(page, 700);
+  await answers.getByRole("link", { name: requestId }).click();
+  await requestTitle.waitFor();
+  await page.getByText("accepted", { exact: true }).waitFor();
+  await caption(page, "Accepted: the money is in the ledger");
+  await sleep(page, 2200);
+
+  // 6. Advance the simulated clock.
   await page.getByRole("link", { name: "Simulator" }).click();
   await page.getByRole("heading", { name: "Simulated clock" }).waitFor();
   await caption(page, "Advance the simulated clock");
@@ -196,7 +291,7 @@ try {
   await page.getByText(/Clock advanced by 3600 s/).waitFor();
   await sleep(page, 1200);
 
-  // 5. Reconcile the payment's business day.
+  // 7. Reconcile the payment's business day.
   await page.getByLabel("Settlement date (UTC)").fill(businessDate);
   await caption(page, `Reconcile the payment's business day (${businessDate})`);
   await page.getByRole("button", { name: "Run settlement" }).click();
@@ -212,7 +307,7 @@ try {
   }
   await sleep(page, 2400);
 
-  // 6. The settlement entry is POSTED.
+  // 8. The settlement entry is POSTED.
   await page.goto(`/payments/${paymentId}`);
   const postedTimeline = page.getByRole("list", { name: "Payment timeline" });
   await postedTimeline.waitFor();
@@ -221,13 +316,12 @@ try {
     .filter({ hasText: "settlement entry posted" })
     .first();
   await settlement.getByRole("button", { name: /Show postings/ }).click();
-  const postedRow = settlement.getByText("POSTED").first();
-  await postedRow.waitFor();
-  await postedRow.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await settlement.getByText("POSTED").first().waitFor();
   await caption(page, "The settlement entry is POSTED");
+  await show(settlement);
   await sleep(page, 2400);
 
-  // 7. The scheduled payout is paid.
+  // 9. The scheduled payout is paid.
   await page.getByRole("link", { name: "Simulator" }).click();
   await page.getByRole("heading", { name: "Simulated clock" }).waitFor();
   await caption(page, "Advance to the next payout run");
@@ -243,6 +337,7 @@ try {
 
   await page.getByRole("link", { name: "Payouts" }).click();
   await page.getByRole("heading", { name: "Payouts" }).waitFor();
+  await caption(page, "The daily payout run starts");
   await waitFor(page, "a payout created by the advance and paid", async () => {
     const body = await apiJson(page, "/v1/payouts?status=paid&limit=20");
     return body.data.some((payout) => Date.parse(payout.created_at) >= advancedAt - 60_000);
@@ -254,13 +349,21 @@ try {
   await caption(page, "Payout paid");
   await sleep(page, 2400);
 
-  // 8. The trial balance still balances across every layer.
+  // 10. The daily report.
+  await page.getByRole("link", { name: "Reports" }).click();
+  const chart = page.getByRole("img", { name: "Net per day in CAD" });
+  await chart.waitFor();
+  await caption(page, "The daily report: totals, net per day and a table");
+  await show(page.getByRole("region", { name: "CAD", exact: true }));
+  await sleep(page, 2600);
+
+  // 11. The trial balance still balances across every layer.
   await page.getByRole("link", { name: "Ledger explorer" }).click();
   await caption(page, "The trial balance nets to zero in every layer");
   const balance = page.getByRole("status").filter({ hasText: /^All layers balance$/ });
   await balance.waitFor();
-  await balance.evaluate((element) => element.scrollIntoView({ block: "center" }));
-  await sleep(page, 8000);
+  await show(balance);
+  await sleep(page, 5000);
 
   const sink = SINK_URL === "" ? "" : `; sink ${SINK_URL}`;
   console.log(`[readme] recorded ${paymentId} on ${businessDate}${sink}`);

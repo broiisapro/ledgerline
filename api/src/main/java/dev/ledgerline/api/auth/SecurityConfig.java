@@ -51,9 +51,10 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain ledgerlineSecurity(HttpSecurity http, RequestIdFilter requestIdFilter,
-            ApiKeyService apiKeys, ObjectMapper json, SecurityContextRepository sessions) throws Exception {
+            ApiKeyService apiKeys, ApiKeyRateLimiter limiter, ObjectMapper json,
+            SecurityContextRepository sessions) throws Exception {
         ProblemResponses problems = new ProblemResponses(json);
-        ApiKeyAuthenticationFilter apiKeyFilter = new ApiKeyAuthenticationFilter(apiKeys, problems);
+        ApiKeyAuthenticationFilter apiKeyFilter = new ApiKeyAuthenticationFilter(apiKeys, limiter, problems);
         ApiVersionHeaderFilter versionFilter = new ApiVersionHeaderFilter(problems);
 
         CookieCsrfTokenRepository csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
