@@ -32,7 +32,8 @@ repeated answer can all arrive and the money is still booked once.
 the request up by that key. If the rail has never seen it, it is sent again with the same key.
 
 **Cancelling.** The rail has the last word here too. If the payer accepted first, the cancellation is refused
-with 409 and the money is booked. If the rail doesn't say, the answer is 503 and the request stays open.
+with 409 and the money is booked. If the rail doesn't say, the answer is 503 `rail_unavailable` and the request
+stays open.
 
 **Settlement.** The rail has its own daily file, for the UTC day on which each request was accepted. A run of
 type `rail` matches it to the accepted requests and moves the money from `PENDING` to `POSTED`; anything that

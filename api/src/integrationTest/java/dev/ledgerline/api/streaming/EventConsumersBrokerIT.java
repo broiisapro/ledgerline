@@ -72,6 +72,17 @@ class EventConsumersBrokerIT extends PostgresIT {
                 await(handler, count -> count >= EVENTS);
                 Thread.sleep(1_000);
                 assertEquals(EVENTS, handler.count());
+
+                // from the first message again, while the two instances keep running
+                transactions.inTransaction(() -> {
+                    OutboxLog.rewind(dsl, handler.consumer());
+                    handler.clear();
+                    first.catchUp(handler);
+                    assertEquals(EVENTS, handler.count());
+                });
+                send(sender, messages.subList(500, EVENTS));
+                Thread.sleep(2_000);
+                assertEquals(EVENTS, handler.count(), "repeats after starting again");
             } finally {
                 first.stop();
                 second.stop();
@@ -144,6 +155,10 @@ class EventConsumersBrokerIT extends PostgresIT {
                     .doUpdate()
                     .set(RM_MERCHANT_DAILY_SUMMARY.PAYMENTS_COUNT, RM_MERCHANT_DAILY_SUMMARY.PAYMENTS_COUNT.plus(1))
                     .execute();
+        }
+
+        void clear() {
+            dsl.deleteFrom(RM_MERCHANT_DAILY_SUMMARY).where(RM_MERCHANT_DAILY_SUMMARY.MERCHANT_ID.eq(name)).execute();
         }
 
         int count() {

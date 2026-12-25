@@ -76,7 +76,8 @@ gitleaks detect --source . --log-opts="--all" # expect "no leaks found"
 
 `./scripts/verify-dod.sh 1` runs all of these commands with their own settings, ports and compose
 project, checks the text each one has to print, and reports PASS or FAIL line by line. Add `--no-load`
-to leave out the load test, whose floors need an idle machine.
+to leave out the load test, whose floors need an idle machine. `./scripts/verify-dod.sh 3`, `4` and `5`
+do the same for the bank rail, the risk check and the failover drill.
 
 Every command above is part of the definition of done, and the CI workflows (`ci.yml`, `nightly.yml`
 and `load.yml`) run all of them except the last: CI scans only the new commits for secrets, and the
@@ -155,6 +156,88 @@ outcome is compared with a model, every entry is re-read and re-summed from the 
 the trial balance must net to zero after every step. The PR tier runs 100,000+ operations against
 the in-memory model and 10,000+ against PostgreSQL as part of `./gradlew check`; the nightly tier
 does a million of each.
+
+## Three ways to stop a double-spend
+
+`LEDGERLINE_CONCURRENCY` picks how the ledger protects a balance from two simultaneous writers. All
+three run the same test suite; `./scripts/bench-concurrency.sh` measures what each one costs.
+
+| Strategy | How it works | Even traffic, 1,000 accounts | Hot traffic, 2 accounts |
+|---|---|---|---|
+| `optimistic` (default) | version check, retry on conflict | 1,327/s, p99 154 ms, 0.00 % failed | 457/s, p99 277 ms, 3.68 % failed |
+| `serializable` | `SERIALIZABLE` transactions, retry on conflict | 858/s, p99 291 ms, 0.24 % failed | 288/s, p99 312 ms, 7.65 % failed |
+| `pessimistic` | row locks in account order | 1,144/s, p99 187 ms, 0.00 % failed | 588/s, p99 406 ms, 0.00 % failed |
+
+Medians of three rounds on a laptop that was also doing other work, so they compare the strategies and
+do not show how fast the ledger can be. A failed transfer lost all 8 attempts, got a `503`, and wrote
+nothing. [The comparison](docs/benchmarks/concurrency-comparison.md) has every run, how it was measured
+and which strategy fits which traffic.
+
+## Bank rail and ISO 20022 messages
+
+A merchant can ask somebody for Canadian dollars. The payer's bank, which is simulated, answers; an
+accepted request is booked as `PENDING` and becomes `POSTED` when the rail's own settlement file
+matches it. An answer that arrives twice is still booked once.
+
+Payouts and accepted requests can be exported as bank messages, which the tests check against the
+official schemas:
+
+| Field | Payout, `pain.001.001.13`<br/>`GET /v1/payouts/{id}/pain001` | Accepted request, `pacs.008.001.14`<br/>`GET /v1/money_requests/{id}/pacs008` |
+|---|---|---|
+| Message id | `GrpHdr/MsgId` ← payout `id` | `GrpHdr/MsgId` ← request `id` |
+| Amount, in major units | `InstdAmt` ← `amount_minor` | `IntrBkSttlmAmt` ← `amount_minor` |
+| Date | `ReqdExctnDt` ← `payout_date` | `IntrBkSttlmDt` ← UTC day of `resolved_at` |
+| Payer | `Dbtr/Nm`, always `Ledgerline` | `Dbtr/Nm` ← `payer_handle` |
+| Payee | `Cdtr/Nm` ← merchant's name | `Cdtr/Nm` ← merchant's name |
+| Reference | `EndToEndId` ← payout `id` | `TxId` ← `rail_ref` |
+
+[Epic 11](docs/epic-11-canadian-rails.md) lists every field with its full path.
+
+```bash
+./scripts/smoke.sh --rails   # needs xmllint
+# [smoke] money request mr_… accepted; pain.001 valid against XSD
+```
+
+## Risk check before every charge
+
+Each confirmation is judged before the processor is called. The rules are in
+[`rules.yaml`](api/src/main/resources/risk/rules.yaml); the weights of the rules that fire add up to a
+score, 50 holds the payment for a person and 100 blocks it.
+
+| Rule | Fires when | Weight |
+|---|---|---|
+| `velocity_card_fingerprint` | a card was tried more than 30 times in 60 seconds at one merchant | 100 |
+| `amount_zscore` | the amount is far above the merchant's 30-day average | 50 |
+| `country_mismatch` | the card was issued in one country and used from another | 50 |
+| `refund_rate` | more than a quarter of the last 30 days' payments were refunded | 30 |
+| `new_merchant_large_ticket` | a merchant younger than 7 days takes an unusually large payment | 50 |
+
+Every decision is stored with the inputs and limits of each rule, and the payment page shows them. A
+backtest runs edited rules on past payments and reports what would change, with precision and recall,
+without writing outside the risk tables (`RiskBacktestSideEffectFreeIT`).
+
+```bash
+./scripts/smoke.sh --risk
+# [smoke] risk BLOCK reasons=[velocity_card_fingerprint]
+# [smoke] backtest changed=… precision=… recall=…
+```
+
+## Failover drill
+
+A `201` has to survive the loss of the database server. `./scripts/failover-drill.sh` starts a primary
+and a standby PostgreSQL with two API instances, sends transfers, kills the primary with `SIGKILL`,
+promotes the standby, and looks up every confirmed transfer in the new primary.
+
+| Drill | Confirmed transfers | Lost | Recovery time |
+|---|---|---|---|
+| 1 | 3,172 | 0 | 2.4 s |
+| 2 | 2,612 | 0 | 2.8 s |
+| 3 | 3,683 | 0 | 2.4 s |
+
+The drill promotes the standby itself, right after the kill. A real installation adds the time its
+monitoring needs to notice. `AcknowledgedWriteSurvivesFailoverIT` checks the same promise in the test
+suite, and shows that hundreds of confirmed transfers are lost in the same situation when a commit does
+not wait for the standby. Details are in [Epic 14](docs/epic-14-failover-drill.md).
 
 ## API tour
 
@@ -253,9 +336,6 @@ Written by the author; added at release.
 ## Roadmap
 
 - **Phase 2 — Streaming, event sourcing and concurrency engineering.** Broker relay mode, rebuildable read models, and a measured comparison of optimistic, pessimistic and serializable concurrency on the same invariant suite.
-- **Phase 3 — Canadian rails simulation.** Schema-validated ISO 20022 `pain.001` and `pacs.008` messages and request-money flows.
-- **Phase 4 — Explainable risk engine.** A rules-based review step with side-effect-free backtesting.
-- **Phase 5 — Failover drill.** A measured RPO and RTO with a zero trial balance after the primary is killed.
 
 ## License
 

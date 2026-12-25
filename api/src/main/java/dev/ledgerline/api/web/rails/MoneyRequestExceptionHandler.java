@@ -30,8 +30,7 @@ public class MoneyRequestExceptionHandler {
             }
             case RAIL_UNAVAILABLE -> {
                 response.setHeader(HttpHeaders.RETRY_AFTER, "1");
-                // the only code the contract has for "try again shortly"; the detail says what happened
-                yield problem(HttpStatus.SERVICE_UNAVAILABLE, "concurrency_conflict", failure, request);
+                yield problem(HttpStatus.SERVICE_UNAVAILABLE, "rail_unavailable", failure, request);
             }
         };
     }
