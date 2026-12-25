@@ -127,11 +127,12 @@ prints() {
 }
 
 # property_run <Gradle task> <operations>: that task printed a run of at least that many operations,
-# and none of its runs had a violation.
+# and none of its runs had a violation. Only the ledger's runs count operations and violations; the
+# payment aggregate's line has no violation count, because a violation there fails the build.
 property_run() {
   if awk -v task="$1" -v floor="$2" '
       /^> Task / { current = $3 }
-      /PROPERTY RUN: / && current == task {
+      /PROPERTY RUN: [0-9]+ operations/ && current == task {
         for (i = 1; i <= NF; i++) if ($i == "RUN:" && $(i + 1) + 0 >= floor) enough = 1
         if ($0 !~ /violations=0([^0-9]|$)/) broken = 1
       }
