@@ -1,6 +1,6 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { api } from "../../api/client";
 import { problemDetail } from "../../api/errors";
@@ -11,9 +11,28 @@ import { type AccountIndex } from "../../components/PostingsTable";
 import { Timestamp } from "../../components/Timestamp";
 import { ReviewPanel } from "./ReviewPanel";
 import { RiskCheck } from "./RiskCheck";
+import { reloadAffectedByPayment } from "./reload";
 import { Timeline } from "./Timeline";
 
 type Account = components["schemas"]["Account"];
+type PaymentIntent = components["schemas"]["PaymentIntent"];
+
+/** The processor normally answers within seconds, and somebody may be watching for it. */
+const PROCESSING_INTERVAL_MS = 2_000;
+/** A held payment waits for a person, maybe for days, so the page only looks now and then. */
+const REVIEW_INTERVAL_MS = 15_000;
+
+/** True while the processor's answer is outstanding: only then does the timeline grow by itself. */
+function isCharging(payment: PaymentIntent | undefined): boolean {
+  return payment?.state === "processing" && payment.review_status !== "pending";
+}
+
+function paymentInterval(payment: PaymentIntent | undefined): number | false {
+  if (isCharging(payment)) {
+    return PROCESSING_INTERVAL_MS;
+  }
+  return payment?.state === "processing" ? REVIEW_INTERVAL_MS : false;
+}
 
 const LABEL = "text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400";
 
@@ -27,10 +46,12 @@ const RISK_FAILURES = new Map([
  * FR-1.29's payment detail page: the intent header plus one chronological timeline from
  * `GET /v1/payment_intents/{id}/timeline`, with the risk check and its
  * review between them. Everything is read through the typed client; the page
- * never hand-writes an API shape.
+ * never hand-writes an API shape. While the payment is in `processing` the page asks again by
+ * itself.
  */
 export function PaymentDetailPage() {
   const { paymentIntentId } = useParams({ from: "/payments/$paymentIntentId" });
+  const queryClient = useQueryClient();
 
   const intent = useQuery({
     queryKey: ["payment-intent", paymentIntentId],
@@ -43,6 +64,7 @@ export function PaymentDetailPage() {
       }
       return data;
     },
+    refetchInterval: ({ state }) => paymentInterval(state.data),
   });
 
   const timeline = useInfiniteQuery({
@@ -64,7 +86,23 @@ export function PaymentDetailPage() {
       return data;
     },
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
+    refetchInterval: isCharging(intent.data) ? PROCESSING_INTERVAL_MS : false,
   });
+
+  // The timeline is a request of its own, so the last one may have been answered just before the
+  // payment changed. Reading it once more after each change makes sure that it has the end as well.
+  const status = intent.data && `${intent.data.state} ${intent.data.review_status ?? ""}`;
+  const lastSeen = useRef<{ id: string; status: string }>(undefined);
+  useEffect(() => {
+    if (status === undefined) {
+      return;
+    }
+    const before = lastSeen.current;
+    lastSeen.current = { id: paymentIntentId, status };
+    if (before !== undefined && before.id === paymentIntentId && before.status !== status) {
+      void reloadAffectedByPayment(queryClient, paymentIntentId);
+    }
+  }, [paymentIntentId, queryClient, status]);
 
   const items = useMemo(() => {
     const all = timeline.data?.pages.flatMap((page) => page.data) ?? [];
@@ -210,15 +248,17 @@ export function PaymentDetailPage() {
         <h2 id="timeline-title" className="text-lg font-semibold tracking-tight">
           Timeline
         </h2>
+        {timeline.isError && (
+          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+            {timeline.data !== undefined && "The timeline could not be reloaded and may be out of date. "}
+            {timeline.error instanceof Error ? timeline.error.message : "The timeline could not be loaded."}
+          </p>
+        )}
         {timeline.isPending ? (
           <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
             Loading timeline…
           </p>
-        ) : timeline.isError ? (
-          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-            {timeline.error instanceof Error ? timeline.error.message : "The timeline could not be loaded."}
-          </p>
-        ) : items.length === 0 ? (
+        ) : timeline.data === undefined ? null : items.length === 0 ? (
           <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400 dark:border-slate-700 ">
             No timeline items yet.
           </p>

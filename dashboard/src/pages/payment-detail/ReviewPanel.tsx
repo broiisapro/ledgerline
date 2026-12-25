@@ -7,6 +7,7 @@ import { formatMinorUnits } from "../../api/format";
 import type { components } from "../../api/schema";
 import { Dialog } from "../../components/Dialog";
 import { ReviewStatusBadge } from "../../components/ReviewStatusBadge";
+import { reloadAffectedByPayment } from "./reload";
 
 type PaymentIntent = components["schemas"]["PaymentIntent"];
 type Decision = components["schemas"]["ReviewPaymentIntentRequest"]["decision"];
@@ -70,23 +71,17 @@ function outcome(decision: Decision, payment: PaymentIntent): Notice {
 export function ReviewPanel({ payment }: { payment: PaymentIntent }) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState<Decision | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [problem, setProblem] = useState<Notice | null>(null);
+  const [decided, setDecided] = useState<{ decision: Decision; answer: PaymentIntent } | null>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   // The disabled button arrives with the next render, which is too late for a fast second click.
   const sending = useRef(false);
 
   function reload(): Promise<unknown> {
-    return Promise.all(
-      [
-        ["payment-intent", payment.id],
-        ["payment-timeline", payment.id],
-        ["payment-intents"],
-        // An approval that succeeds also posts to the ledger.
-        ["merchant-balances"],
-        ["journal-entries"],
-        ["trial-balance"],
-      ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-    );
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["payment-intent", payment.id] }),
+      reloadAffectedByPayment(queryClient, payment.id),
+    ]);
   }
 
   const review = useMutation({
@@ -103,21 +98,21 @@ export function ReviewPanel({ payment }: { payment: PaymentIntent }) {
       }
       return data;
     },
-    onSuccess: (decided, decision) => {
+    onSuccess: (answer, decision) => {
       // Shown at once, so the buttons can't come back while the reload is on its way.
-      queryClient.setQueryData(["payment-intent", payment.id], decided);
-      setNotice(outcome(decision, decided));
+      queryClient.setQueryData(["payment-intent", payment.id], answer);
+      setDecided({ decision, answer });
       setAsking(null);
       void reload();
     },
     onError: async (error) => {
       if (error instanceof ReviewRefused) {
-        setNotice({ tone: "error", text: error.message });
+        setProblem({ tone: "error", text: error.message });
         if (error.status === 409) {
           setAsking(null);
         }
       } else {
-        setNotice({
+        setProblem({
           tone: "error",
           text: "No answer arrived, so the decision may or may not have been saved. Repeating the same decision is safe.",
         });
@@ -134,21 +129,35 @@ export function ReviewPanel({ payment }: { payment: PaymentIntent }) {
   const pending = payment.review_status === "pending";
   const dialogOpen = asking !== null && (pending || review.isPending);
 
+  let notice = problem;
+  if (notice === null && decided !== null) {
+    // Follows the payment, so "still processing" doesn't stay on screen after the charge is done.
+    // For one render the payment can still be the one from before the decision.
+    notice = outcome(decided.decision, pending ? decided.answer : payment);
+  } else if (notice === null && asking !== null && !dialogOpen) {
+    notice = {
+      tone: "neutral",
+      text: "This payment was decided somewhere else in the meantime. Your decision was not sent.",
+    };
+  }
+  const noticeShown = notice !== null && !dialogOpen;
+
   useEffect(() => {
-    // The button that had the focus is gone or about to go; the message is where to read on.
-    if (notice !== null && !dialogOpen) {
+    // The button that had the focus is gone or about to go; the message is where to read on. Only
+    // when it appears: a later change of its text must not take the focus from somewhere else.
+    if (noticeShown) {
       noticeRef.current?.focus();
     }
-  }, [notice, dialogOpen]);
+  }, [noticeShown]);
 
   function ask(decision: Decision): void {
-    setNotice(null);
+    setProblem(null);
     setAsking(decision);
   }
 
   function close(): void {
     setAsking(null);
-    setNotice(null);
+    setProblem(null);
   }
 
   function send(decision: Decision): void {
@@ -156,7 +165,7 @@ export function ReviewPanel({ payment }: { payment: PaymentIntent }) {
       return;
     }
     sending.current = true;
-    setNotice(null);
+    setProblem(null);
     review.mutate(decision);
   }
 
