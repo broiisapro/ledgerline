@@ -51,7 +51,8 @@ class BalanceMathTest {
 
     @Test
     void theFundsGuardComparesTheAvailableBalanceBeforeAndAfter() {
-        // an account already below its floor: only an entry that lowers it is a breach (K37)
+        // an account already below its floor: only an entry that lowers it is a breach,
+        // otherwise nothing could bring the account back up
         assertFalse(BalanceMath.breachesFundsGuard(NormalSide.DEBIT, -1_500, 0, -1_000, 0, 0),
                 "raising an already-negative balance is accepted");
         assertFalse(BalanceMath.breachesFundsGuard(NormalSide.DEBIT, -1_500, 0, -1_500, 0, 0),

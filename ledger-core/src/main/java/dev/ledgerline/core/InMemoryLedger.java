@@ -35,7 +35,7 @@ import java.util.function.Supplier;
  *   <li>a posting that would take an account below {@code -overdraft_limit_minor} is rejected with
  *       {@link RejectionCode#INSUFFICIENT_FUNDS} unless the entry type is forced (FR-1.6); an entry
  *       that raises an already-negative account's available balance, or leaves it unchanged, is
- *       always accepted (decision K37).
+ *       always accepted, because that is the way back above the limit.
  * </ul>
  *
  * <p>All methods are {@code synchronized}: the reference model serialises writes, and concurrency
@@ -299,8 +299,8 @@ public final class InMemoryLedger implements LedgerService {
     /**
      * Every touched account whose available balance ends below its floor, in posting order. This is
      * the FR-1.6 "forced entry overdraws" flag, not the rejection rule: an already-negative account
-     * may stay negative through a non-forced entry (decision K37), so only the after-state matters
-     * here.
+     * may stay negative through a non-forced entry that does not lower it, so only the after-state
+     * matters here.
      */
     private List<AccountId> belowLimitAccounts(Map<AccountId, Deltas> deltas) {
         List<AccountId> below = new ArrayList<>();
@@ -319,7 +319,7 @@ public final class InMemoryLedger implements LedgerService {
 
     /**
      * The first account, in posting order, that the funds guard rejects: the entry lowers its
-     * available balance and leaves it below {@code -overdraft_limit_minor} (decision K37).
+     * available balance and leaves it below {@code -overdraft_limit_minor}.
      */
     private Optional<AccountId> fundsGuardBreach(Map<AccountId, Deltas> deltas) {
         for (Map.Entry<AccountId, Deltas> entry : deltas.entrySet()) {

@@ -38,7 +38,7 @@ public final class BalanceMath {
     }
 
     /**
-     * FR-1.6's funds guard as corrected by decision K37: an entry breaches it only when it
+     * FR-1.6's funds guard: an entry breaches it only when it
      * <strong>lowers</strong> an account's available balance and leaves that balance below
      * {@code -overdraft_limit_minor}. The comparison is what makes an already-negative account
      * usable again: a capture that debits a receivable a dispute has driven negative does not lower

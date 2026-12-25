@@ -241,8 +241,8 @@ public final class LedgerSession {
     }
 
     /**
-     * True when the entry breaches the funds guard, the rule the ledger applies in flight (FR-1.6,
-     * decision K37): a touched account ends below its overdraft limit <em>and</em> the entry lowered
+     * True when the entry breaches the funds guard, the rule the ledger applies in flight
+     * (FR-1.6): a touched account ends below its overdraft limit <em>and</em> the entry lowered
      * its available balance. An entry that raises an already-negative balance, or leaves it
      * unchanged, is accepted. Forced entry types skip the guard.
      */
