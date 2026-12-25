@@ -5,6 +5,8 @@
 #
 #   ./scripts/verify-dod.sh 1             # everything; the million-operation run alone takes most of an hour
 #   ./scripts/verify-dod.sh 1 --no-load   # without the load test, whose floors need an idle machine
+#   ./scripts/verify-dod.sh 2             # the broker, the read models and the three locking strategies
+#   ./scripts/verify-dod.sh 2 --no-load   # with the benchmark's short runs instead of its full hour
 #   ./scripts/verify-dod.sh 3             # the bank rail and the ISO 20022 messages; needs xmllint
 #   ./scripts/verify-dod.sh 4             # the risk engine
 #   ./scripts/verify-dod.sh 5             # the failover drill
@@ -21,7 +23,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
 usage() {
-  echo "usage: ./scripts/verify-dod.sh 1 [--no-load] | 3 | 4 | 5" >&2
+  echo "usage: ./scripts/verify-dod.sh <1|2> [--no-load] | 3 | 4 | 5" >&2
   exit 2
 }
 
@@ -30,12 +32,12 @@ load=true
 for argument in "$@"; do
   case "${argument}" in
     --no-load) load=false ;;
-    1 | 3 | 4 | 5) [[ -z "${phase}" ]] || usage; phase="${argument}" ;;
+    1 | 2 | 3 | 4 | 5) [[ -z "${phase}" ]] || usage; phase="${argument}" ;;
     *) usage ;;
   esac
 done
 [[ -n "${phase}" ]] || usage
-[[ "${load}" == true || "${phase}" == 1 ]] || usage   # only phase 1 has a load test
+[[ "${load}" == true || "${phase}" == [12] ]] || usage   # only these two put a load on the machine
 
 tools=(docker java node curl git)
 [[ "${phase}" == 5 ]] || tools+=(pnpm)
@@ -64,16 +66,16 @@ project="ll-verify-$$"
 export COMPOSE_PROJECT_NAME="${project}" LEDGERLINE_COMPOSE_PROJECT="${project}"
 export LEDGERLINE_E2E_COMPOSE_PROJECT="${project}"
 # All sockets are open at the same time, so the ports differ.
-read -r api_port db_port sim_port sink_port standby_port < <(node -e '
+read -r api_port db_port sim_port sink_port standby_port kafka_port < <(node -e '
   const net = require("node:net");
-  const servers = Array.from({ length: 5 }, () => net.createServer().listen(0));
+  const servers = Array.from({ length: 6 }, () => net.createServer().listen(0));
   Promise.all(servers.map((server) => new Promise((done) => server.once("listening", done)))).then(() => {
     console.log(servers.map((server) => server.address().port).join(" "));
     servers.forEach((server) => server.close());
   });')
 export LEDGERLINE_API_PORT="${api_port}" LEDGERLINE_DB_PORT="${db_port}"
 export LEDGERLINE_SIM_PORT="${sim_port}" LEDGERLINE_WEBHOOK_SINK_PORT="${sink_port}"
-export LEDGERLINE_DB_STANDBY_PORT="${standby_port}"
+export LEDGERLINE_DB_STANDBY_PORT="${standby_port}" LEDGERLINE_KAFKA_PORT="${kafka_port}"
 base_url="http://localhost:${api_port}"
 export LEDGERLINE_BASE_URL="${base_url}" LEDGERLINE_E2E_BASE_URL="${base_url}"
 export LEDGERLINE_LOAD_BASE_URL="${base_url}"
@@ -84,7 +86,7 @@ clean_up() {
   if [[ "${phase}" == 5 ]]; then
     docker compose -f compose.failover.yaml --profile tools down -v --remove-orphans >/dev/null 2>&1
   fi
-  docker compose down -v --remove-orphans >/dev/null 2>&1
+  docker compose --profile streaming down -v --remove-orphans >/dev/null 2>&1
   rm -f "${settings}/env"
   rmdir "${settings}"
 }
@@ -184,8 +186,9 @@ load_floors() {
 id='[0-9a-hjkmnp-tv-z]{26}'
 date='[0-9]{4}-[0-9]{2}-[0-9]{2}'
 
+# start_stack [options]: options of docker compose itself, such as a profile.
 start_stack() {
-  step compose-up "docker compose up -d --build --wait"
+  step compose-up "docker compose ${1:+$1 }up -d --build --wait"
   step health "curl -fsS ${base_url}/actuator/health"
   prints '"status":"UP"'
 }
@@ -255,6 +258,43 @@ phase_1() {
   step compose-down "docker compose down -v"
   step gitleaks "gitleaks detect --source . --log-opts=--all"
   prints 'no leaks found' "no leaks found"
+}
+
+phase_2() {
+  step gradle-check "./gradlew check -Pledgerline.streaming=true --rerun-tasks --no-build-cache --console=plain"
+  prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
+  ran :api:integrationTest BrokerKillMidBatchIT
+  ran :api:integrationTest ReadModelRebuildIT
+  ran :api:integrationTest WebhookRotationTest
+  # the run above used optimistic, the default
+  local strategy
+  for strategy in serializable pessimistic; do
+    step "strategy-${strategy}" "./gradlew :api:integrationTest --rerun :api:propertyTest --rerun -Pledgerline.concurrency=${strategy} --continue --no-build-cache --console=plain"
+    prints '^BUILD SUCCESSFUL' "BUILD SUCCESSFUL"
+    ran :api:integrationTest TransferRaceIT
+    ran :api:integrationTest IdempotencyRaceIT
+    property_run :api:propertyTest 10000
+  done
+
+  # The benchmark deletes the stack of its compose project, so it runs before this one's own.
+  if [[ "${load}" == true ]]; then
+    step bench "./scripts/bench-concurrency.sh"
+  else
+    step bench "./scripts/bench-concurrency.sh --short"
+  fi
+  for strategy in optimistic serializable pessimistic; do
+    prints "^\| ${strategy} \| [0-9][^|]*\| [0-9][^|]*\|\$" "| ${strategy} | <even traffic> | <hot traffic> |"
+  done
+
+  step pnpm-install "pnpm install --frozen-lockfile"
+  export LEDGERLINE_OUTBOX_MODE=both LEDGERLINE_READ_MODELS=on
+  start_stack "--profile streaming"
+  step smoke-streaming "./scripts/smoke.sh --streaming"
+  prints '^\[smoke\] daily summary payments=[1-9][0-9]* gross=[0-9]+ net=[0-9]+$' \
+    "[smoke] daily summary payments=<n> gross=<n> net=<n>"
+  prints '^\[smoke\] read model lag_ms=1?[0-9]{1,3} \(< 2000\)$' "[smoke] read model lag_ms=<n> (< 2000)"
+  prints '^SMOKE OK$' "SMOKE OK"
+  step compose-down "docker compose --profile streaming down -v"
 }
 
 phase_3() {
