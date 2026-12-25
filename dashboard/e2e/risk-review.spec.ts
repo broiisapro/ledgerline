@@ -3,11 +3,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { confirmPayment, signIn } from "./support";
 
 /** A card issued in one country and used from another is held for a person by the shipped rules. */
-async function openHeldPayment(page: Page): Promise<string> {
-  const intentId = await confirmPayment(page, 4_200, "CAD", {
-    simulated_card_country: "US",
-    simulated_ip_country: "CA",
-  });
+async function openHeldPayment(page: Page, paymentMethod?: string): Promise<string> {
+  const intentId = await confirmPayment(
+    page,
+    4_200,
+    "CAD",
+    { simulated_card_country: "US", simulated_ip_country: "CA" },
+    paymentMethod,
+  );
 
   await page.goto("/payments");
   const row = page.getByRole("row", { name: new RegExp(intentId) });
@@ -53,6 +56,35 @@ test.describe("review of a payment held by the risk check", () => {
     const row = page.getByRole("row", { name: new RegExp(intentId) });
     await expect(row.getByText("succeeded")).toBeVisible();
     await expect(row.getByText("in review")).toHaveCount(0);
+  });
+
+  test("the page follows an approved payment until the processor's answer is known", async ({ page }) => {
+    await signIn(page);
+    // The processor charges this card but answers too late, so the approval itself ends with the
+    // payment still in processing. The API finds the charge a moment later, without the page.
+    await openHeldPayment(page, "pm_test_timeout");
+    const timeline = page.getByRole("list", { name: "Payment timeline" });
+    let pageLoads = 0;
+    page.on("load", () => {
+      pageLoads += 1;
+    });
+
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    const answered = page.waitForResponse((response) => response.url().endsWith("/review"), { timeout: 30_000 });
+    await page
+      .getByRole("dialog", { name: "Approve payment" })
+      .getByRole("button", { name: "Approve and charge" })
+      .click();
+    const answer = (await (await answered).json()) as { state: string; review_status: string };
+    expect(answer).toMatchObject({ state: "processing", review_status: "approved" });
+
+    // The API waits a second or more before it asks the processor, longer when it has to ask again.
+    await expect(page.getByText("Approved. The payment succeeded.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("succeeded", { exact: true })).toBeVisible();
+    await expect(timeline.getByText("processing -> succeeded")).toBeVisible();
+    await expect(timeline.getByText("Processor call")).toHaveCount(1);
+    await expect(timeline.getByText("Ledger entry")).toHaveCount(1);
+    expect(pageLoads).toBe(0);
   });
 
   test("a rejected payment fails and is never charged", async ({ page }) => {
