@@ -5,6 +5,7 @@ import static dev.ledgerline.db.jooq.Tables.PAYMENT_INTENTS;
 
 import dev.ledgerline.api.common.MerchantId;
 import dev.ledgerline.api.common.TransactionHelper;
+import dev.ledgerline.api.ledger.ConcurrencyRetryPolicy;
 import dev.ledgerline.api.outbox.DomainEvent;
 import dev.ledgerline.api.outbox.EventPublisher;
 import dev.ledgerline.api.payments.PaymentIntents;
@@ -25,14 +26,16 @@ class PaymentsBackfill {
     private static final int BATCH = 200;
 
     private final DSLContext dsl;
+    private final ConcurrencyRetryPolicy retryPolicy;
     private final TransactionHelper transactions;
     private final PaymentIntents payments;
     private final EventPublisher publisher;
     private final Clock clock;
 
-    PaymentsBackfill(DSLContext dsl, TransactionHelper transactions, PaymentIntents payments,
-            EventPublisher publisher, Clock clock) {
+    PaymentsBackfill(DSLContext dsl, ConcurrencyRetryPolicy retryPolicy, TransactionHelper transactions,
+            PaymentIntents payments, EventPublisher publisher, Clock clock) {
         this.dsl = dsl;
+        this.retryPolicy = retryPolicy;
         this.transactions = transactions;
         this.payments = payments;
         this.publisher = publisher;
@@ -52,7 +55,8 @@ class PaymentsBackfill {
             if (batch.isEmpty()) {
                 return published;
             }
-            published += transactions.inTransaction(() -> publish(batch));
+            // In a serializable transaction the lock fails when a payment has changed since the start.
+            published += retryPolicy.retry(() -> transactions.inTransaction(() -> publish(batch)));
             after = batch.getLast();
         }
     }
