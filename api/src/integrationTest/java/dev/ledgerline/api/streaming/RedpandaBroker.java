@@ -78,6 +78,15 @@ final class RedpandaBroker implements AutoCloseable {
         }
     }
 
+    /** The broker stops answering while its connections stay open, as on a host that hangs. */
+    void freeze() {
+        container.getDockerClient().pauseContainerCmd(container.getContainerId()).exec();
+    }
+
+    void thaw() {
+        container.getDockerClient().unpauseContainerCmd(container.getContainerId()).exec();
+    }
+
     @Override
     public void close() {
         container.stop();
