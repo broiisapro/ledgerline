@@ -77,8 +77,8 @@ gitleaks detect --source . --log-opts="--all" # expect "no leaks found"
 `./scripts/verify-dod.sh 1` runs all of these commands with their own settings, ports and compose
 project, checks the text each one has to print, and reports PASS or FAIL line by line. Add `--no-load`
 to leave out the load test, whose floors need an idle machine. `./scripts/verify-dod.sh 2`, `3`, `4` and
-`5` do the same for the event stream with the three concurrency strategies, the bank rail, the risk check
-and the failover drill.
+`5` do the same for the event log, the event stream and the three concurrency strategies, the bank rail, the
+risk check, and the failover drill.
 
 Every command above is part of the definition of done, and the CI workflows (`ci.yml`, `nightly.yml`
 and `load.yml`) run all of them except the last: CI scans only the new commits for secrets, and the
@@ -173,6 +173,22 @@ Medians of three rounds on a laptop that was also doing other work, so they comp
 do not show how fast the ledger can be. A failed transfer lost all 8 attempts, got a `503`, and wrote
 nothing. [The comparison](docs/benchmarks/concurrency-comparison.md) has every run, how it was measured
 and which strategy fits which traffic.
+
+## Every change of a payment is an event
+
+`payment_intent_events` keeps every change of a payment as a numbered event that nobody can edit or delete,
+and the payment's row is what those events give. This command replays them all and reports each row that
+differs:
+
+```bash
+docker compose exec api java -Dloader.main=dev.ledgerline.api.payments.EventSourcedRebuild \
+  -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher
+# REBUILD OK: 500 payments replayed, 0 rows differ, 0 without events
+```
+
+With `--write` it also repairs the rows. `EventSourcedRebuildIT` damages 10,000 random payments, rebuilds them
+and compares every column with a separate model. Details are in
+[Epic 10](docs/epic-10-event-sourcing-rotation-rate-limits.md).
 
 ## Event stream and read models
 
@@ -358,10 +374,6 @@ assertions read.
 ## Design decisions
 
 Written by the author; added at release.
-
-## Roadmap
-
-- **Phase 2 — Streaming, event sourcing and concurrency engineering.** Broker relay mode, rebuildable read models, and a measured comparison of optimistic, pessimistic and serializable concurrency on the same invariant suite.
 
 ## License
 
